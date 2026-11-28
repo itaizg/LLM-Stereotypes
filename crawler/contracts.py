@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
@@ -201,6 +202,46 @@ def normalise_url(url: str) -> str:
     if port is not None and (scheme, port) not in {("http", 80), ("https", 443)}:
         host = f"{host}:{port}"
     return urlunsplit((scheme, host, parts.path or "/", parts.query, ""))
+
+
+# Query parameters whose value is a credential (signed URLs, API keys, tokens).
+_SENSITIVE_PARAM = re.compile(
+    r"^(token|access_token|id_token|refresh_token|api_?key|key|sig|signature|auth|"
+    r"password|passwd|secret|credential|x-amz-.*|x-goog-.*)$",
+    re.IGNORECASE,
+)
+_URL_IN_TEXT = re.compile(r"https?://[^\s\"'<>\\)\]]+", re.IGNORECASE)
+
+
+def redact_url(url: str) -> str:
+    """The URL with userinfo removed and credential-looking query values masked.
+
+    Applied wherever a URL leaves the local Postgres for a person or a third party
+    (trace content, review text). The stored URL stays intact: the downloader needs it.
+    """
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+        port = parts.port
+    except ValueError:
+        return url
+    if not parts.scheme or host is None:
+        return url
+    netloc = host if ":" not in host else f"[{host}]"
+    if port is not None:
+        netloc = f"{netloc}:{port}"
+    query = "&".join(
+        f"{quote(name, safe='-._~')}=***" if _SENSITIVE_PARAM.match(name) else raw
+        for raw, name in (
+            (pair, pair.partition("=")[0]) for pair in parts.query.split("&") if pair
+        )
+    )
+    return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
+
+
+def redact_urls_in_text(text: str) -> str:
+    """``redact_url`` over every URL-shaped substring of free text."""
+    return _URL_IN_TEXT.sub(lambda m: redact_url(m.group(0)), text)
 
 
 def proposal_id_for(normalised_url: str) -> str:

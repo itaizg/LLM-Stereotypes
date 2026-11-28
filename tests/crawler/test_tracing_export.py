@@ -100,6 +100,20 @@ def test_secrets_in_content_are_redacted() -> None:
     assert "***" in got["langfuse.observation.input"]
 
 
+def test_credentials_in_urls_are_masked_in_content() -> None:
+    tracing, _, exporter = make()
+    generate(
+        tracing,
+        "fetch https://a.test/f.pdf?X-Amz-Signature=abc123&file=p.pdf",
+        "ok https://u:pw@b.test/x?token=tok999",
+    )
+    tracing.shutdown()
+    got = json.dumps(attrs(exporter, "agent.step"))
+    for leaked in ("abc123", "tok999", "u:pw"):
+        assert leaked not in got
+    assert "file=p.pdf" in got
+
+
 def test_the_root_span_names_the_session() -> None:
     tracing, _, exporter = make()
     with tracing.span("crawler.run") as root:

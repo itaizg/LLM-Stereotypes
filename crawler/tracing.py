@@ -41,6 +41,8 @@ from opentelemetry.sdk.trace.export import (
 from opentelemetry.trace import Span as ApiSpan
 from opentelemetry.trace import Status, StatusCode
 
+from crawler.contracts import redact_urls_in_text
+
 SECRET_ENV = (
     "TAVILY_API_KEY",
     "BRAVE_API_KEY",
@@ -350,7 +352,7 @@ class Tracing:
             span.set_attribute(OBS_OUTPUT, self._content(response))
 
     def _content(self, text: str) -> str:
-        clean = self.redact(text)
+        clean = redact_urls_in_text(self.redact(text))
         if len(clean) > CONTENT_MAX_CHARS:
             clean = clean[:CONTENT_MAX_CHARS] + TRUNCATED
         return json.dumps(clean, ensure_ascii=False)

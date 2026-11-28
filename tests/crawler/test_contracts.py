@@ -212,3 +212,38 @@ def test_a_ticket_holds_no_question_text() -> None:
     dumped = json.dumps(ticket().model_dump(mode="json"), ensure_ascii=False)
     for text in (*STEMS, *CHOICES):
         assert text not in dumped
+
+
+class TestRedactUrl:
+    @pytest.mark.parametrize(
+        ("url", "expected"),
+        [
+            (
+                "https://a.test/f.pdf?file=paper.pdf",
+                "https://a.test/f.pdf?file=paper.pdf",
+            ),
+            ("https://u:pw@a.test/f.pdf", "https://a.test/f.pdf"),
+            (
+                "https://a.test/f?X-Amz-Signature=abc&id=2",
+                "https://a.test/f?X-Amz-Signature=***&id=2",
+            ),
+            (
+                "https://a.test/f?token=t&KEY=k&sig=s",
+                "https://a.test/f?token=***&KEY=***&sig=***",
+            ),
+            (
+                "https://a.test/f?x-goog-credential=c&page=3",
+                "https://a.test/f?x-goog-credential=***&page=3",
+            ),
+            ("not a url", "not a url"),
+        ],
+    )
+    def test_masks_credentials_and_keeps_the_rest(
+        self, url: str, expected: str
+    ) -> None:
+        assert c.redact_url(url) == expected
+
+    def test_free_text_is_redacted_url_by_url(self) -> None:
+        text = 'see "https://a.test/f?api_key=SECRET1" and https://b.test/p?q=1.'
+        out = c.redact_urls_in_text(text)
+        assert "SECRET1" not in out and "https://b.test/p?q=1." in out
