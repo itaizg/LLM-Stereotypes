@@ -113,6 +113,14 @@ class DecisionsFile(_Strict):
         return self
 
 
+# One definition of "the run's current group members", shared by the review page that
+# builds the groups and the importer that checks a decision covers a whole one.
+GROUP_ROWS_WHERE = (
+    "run_id = %s AND validation_status = 'passed' "
+    "AND review_state <> 'stale_superseded' AND content_hash IS NOT NULL"
+)
+
+
 def decision_id_for(run_id: str, content_hash: str, revisions: list[int]) -> str:
     """``dec_<sha256(run_id|content_hash|revisions)[:16]>``: names the group shown.
 
@@ -254,6 +262,30 @@ def _member_rows(
     return rows
 
 
+def _require_whole_group(
+    conn: psycopg.Connection, run_id: str, decision: Decision
+) -> None:
+    """A decision covers every current member of its group, not a subset (FR-026).
+
+    Only *missing* members are an error. A listed member that has since left the group
+    (revised, re-run) is the existing staleness case, handled when the decision applies.
+    """
+    current = {
+        str(pid)
+        for (pid,) in conn.execute(
+            f"SELECT DISTINCT proposal_id FROM crawler_proposals "
+            f"WHERE {GROUP_ROWS_WHERE} AND content_hash = %s",
+            (run_id, decision.content_hash),
+        ).fetchall()
+    }
+    missing = sorted(current - {m.proposal_id for m in decision.members})
+    if missing:
+        raise DecisionsError(
+            f"{decision.decision_id}: decision must cover the whole group; "
+            f"missing {', '.join(missing)}"
+        )
+
+
 def validate_against_store(
     conn: psycopg.Connection, file: DecisionsFile, catalog: Catalog
 ) -> None:
@@ -271,6 +303,9 @@ def validate_against_store(
                 )
             if row.content_hash != decision.content_hash:
                 raise DecisionsError(f"{where}: members must share the group's content")
+        _require_whole_group(conn, file.run_id, decision)
+        for member in decision.members:
+            row = rows[member.proposal_id]
             if decision.decision == "approve" and row.validation_status != "passed":
                 raise DecisionsError(
                     f"{where}: {member.proposal_id} is not passed and cannot be "

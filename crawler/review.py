@@ -32,7 +32,7 @@ from typing import Any
 
 import psycopg
 
-from pipeline.decisions import FORMAT, Decision, decision_id_for
+from pipeline.decisions import FORMAT, GROUP_ROWS_WHERE, Decision, decision_id_for
 from pipeline.manifests import REVIEW_ROLES
 
 
@@ -67,8 +67,7 @@ def load_groups(conn: psycopg.Connection, run_id: str) -> list[Group]:
         raise LookupError(f"unknown run {run_id}")
     rows = conn.execute(
         "SELECT proposal_id, revision, url, labels, checks, content_hash "
-        "FROM crawler_proposals WHERE run_id = %s AND validation_status = 'passed' "
-        "AND review_state <> 'stale_superseded' AND content_hash IS NOT NULL "
+        f"FROM crawler_proposals WHERE {GROUP_ROWS_WHERE} "
         "ORDER BY created_at, proposal_id",
         (run_id,),
     ).fetchall()

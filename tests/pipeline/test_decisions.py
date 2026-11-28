@@ -412,6 +412,42 @@ class TestImport:
             do_import(db, dataset, decision)
         assert len(events(dataset)) == before
 
+    def test_import_refuses_a_decision_that_covers_part_of_a_group(
+        self, db: psycopg.Connection, dataset: DatasetBuilder
+    ) -> None:
+        """FR-026: a group is decided whole; a missing mirror must not slip past."""
+        seed(db, OFFICIAL_URL)
+        seed(db, MIRROR_URL)
+        before = len(events(dataset))
+        with pytest.raises(DecisionsError, match=r"whole group.*missing prop_"):
+            do_import(db, dataset, group((OFFICIAL_URL, 1, "official")))
+        assert len(events(dataset)) == before
+
+    def test_import_a_full_group_still_imports(
+        self, db: psycopg.Connection, dataset: DatasetBuilder
+    ) -> None:
+        seed(db, OFFICIAL_URL)
+        seed(db, MIRROR_URL)
+        summary = do_import(
+            db,
+            dataset,
+            group((OFFICIAL_URL, 1, "official"), (MIRROR_URL, 1, "third_party")),
+        )
+        assert summary.approved == 1
+
+    def test_import_does_not_require_a_superseded_member(
+        self, db: psycopg.Connection, dataset: DatasetBuilder
+    ) -> None:
+        seed(db, OFFICIAL_URL)
+        seed(db, MIRROR_URL)
+        db.execute(
+            "UPDATE crawler_proposals SET review_state = 'stale_superseded' "
+            "WHERE proposal_id = %s",
+            (pid(MIRROR_URL),),
+        )
+        summary = do_import(db, dataset, group((OFFICIAL_URL, 1, "official")))
+        assert summary.approved == 1
+
     def test_import_concurrent_crawler_write_serialises_with_the_import(
         self, db: psycopg.Connection, dataset: DatasetBuilder, schema_dsn: str
     ) -> None:
