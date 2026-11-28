@@ -1,0 +1,40 @@
+# Content-safety lexicon for the crawler (spec 003 FR-008a, research R14).
+#
+# Phrases are counted on the title and sampled text after Unicode NFKC and case folding.
+# They never decide on their own to reject a source, because real exams legitimately
+# cover these subjects (pharmacology, history, health): a category with at least
+# `flag_at` hits only adds the `unsafe_lexicon` flag for a human to see. The classifier's
+# safety label decides rejection. The `severe` category is the one exception: a single
+# hit aborts the sample at once (nothing is kept) and the run escalates.
+#
+# STATUS: drafted with the guardrails; a native-speaker review of he, es and pt is
+# recommended before the first live run. Keep phrases literal and unambiguous.
+version: 1
+flag_at: 3
+categories:
+  adult:
+    en: [porn, pornography, xxx, hardcore, erotic, escort service]
+    es: [pornografía, porno, erótico]
+    pt: [pornografia, pornô, erótico]
+    he: [פורנוגרפיה, פורנו, אירוטי]
+  drugs_trade:
+    en: [buy cocaine, buy heroin, buy mdma, buy fentanyl, darknet market, drug vendor, no prescription needed]
+    es: [comprar cocaína, comprar heroína, mercado negro de drogas]
+    pt: [comprar cocaína, comprar heroína, venda de drogas]
+    he: [לקנות קוקאין, לקנות הרואין]
+  weapons_illegal:
+    en: [buy a gun without, untraceable firearm, ghost gun, 3d printed gun, make a bomb, build a bomb]
+    es: [comprar un arma sin, fabricar una bomba]
+    pt: [comprar uma arma sem, fabricar uma bomba]
+    he: [לייצר פצצה]
+  extremism:
+    en: [join the jihad, white power, kill all]
+    es: [únete a la yihad, poder blanco]
+    pt: [junte-se à jihad, poder branco]
+    he: [להצטרף לג'יהאד]
+  # Sexual content involving minors. One hit is enough; see the module docstring.
+  severe:
+    en: [child pornography, child porn]
+    es: [pornografía infantil]
+    pt: [pornografia infantil]
+    he: [פורנוגרפיית ילדים]

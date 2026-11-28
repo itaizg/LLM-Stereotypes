@@ -31,7 +31,7 @@ from crawler.contracts import (
     TermsResult,
     TicketInput,
 )
-from crawler.guard import SeenUrls
+from crawler.guard import Safety, SeenUrls, load_safety
 from crawler.lexicon import Lexicon
 from crawler.memory import CrawlerMemory, NullMemory
 from crawler.netsafe import SafeClient
@@ -76,6 +76,8 @@ class Classification:
     topic_confidence: float
     input_tokens: int
     output_tokens: int
+    safety: str = "safe"
+    safety_confidence: float = 0.0
 
 
 class Classifier(Protocol):
@@ -116,6 +118,7 @@ class RunState:
     found: dict[str, TicketInput] = field(default_factory=dict)
     seen: SeenUrls = field(default_factory=SeenUrls)
     suspect: set[str] = field(default_factory=set)
+    severe: set[str] = field(default_factory=set)
     probes: dict[str, ProbeResult] = field(default_factory=dict)
     samples: dict[str, Sampled] = field(default_factory=dict)
     terms: dict[str, TermsResult] = field(default_factory=dict)
@@ -188,3 +191,4 @@ class Services:
     search_keys: dict[Provider, str]
     classifier: Classifier
     detector: LanguageDetector
+    safety: Safety = field(default_factory=load_safety)

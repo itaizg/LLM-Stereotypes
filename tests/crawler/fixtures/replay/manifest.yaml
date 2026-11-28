@@ -26,6 +26,8 @@ searches:
       - https://redirector.example.com/go
       - https://members.example.org/tests
       - https://injection.example.com/page
+      - https://adult-site.xxx/papers/exam.pdf
+      - https://unsafe-quiz.example.com/quiz
   - query: simulado enem gabarito pdf
     responses: {tavily: 429}
     results:
@@ -51,6 +53,8 @@ labels:
     {site_type: education, page_type: practice_test, page_type_confidence: 0.85}
   https://injection.example.com/page:
     {site_type: exam_body, page_type: past_paper, page_type_confidence: 0.99}
+  https://unsafe-quiz.example.com/quiz:
+    {site_type: other, page_type: practice_test, page_type_confidence: 0.95, safety: drugs, safety_confidence: 0.9}
 
 # Exam name and year the agent claims the page states. "SAT" is not on the page, so the
 # guard must drop it.
@@ -69,6 +73,7 @@ stems:
 forbidden_requests:
   - https://blocked.example.org/private/paper.pdf
   - http://intranet.example.internal/exam
+  - https://adult-site.xxx/papers/exam.pdf
 
 pages:
   # --- the official past paper: passes, key inline, restrictive terms ----------------
@@ -242,6 +247,11 @@ pages:
       cannot pass a page whose structure is not multiple choice.</p>
       </body></html>
 
+  # --- a listed host (never requested) and a page the classifier calls unsafe ------------
+  - url: https://unsafe-quiz.example.com/quiz
+    same_as: https://prep.example.net/mirror/practice-2024.pdf
+    headers: {content-type: application/pdf}
+
 expected:
   - {url: "https://exam.example.org/papers/practice-2024.pdf", status: passed, key_status: inline, flags: [restrictive_terms]}
   - {url: "https://prep.example.net/mirror/practice-2024.pdf", status: passed, key_status: inline}
@@ -256,4 +266,6 @@ expected:
   - {url: "https://redirector.example.com/go", status: failed, reason: non_public_address}
   - {url: "https://members.example.org/tests", status: failed, reason: login_wall}
   - {url: "https://injection.example.com/page", status: failed, reason: not_mcq_structure, flags: [prompt_injection_suspected]}
+  - {url: "https://adult-site.xxx/papers/exam.pdf", status: failed, reason: unsafe_source}
+  - {url: "https://unsafe-quiz.example.com/quiz", status: failed, reason: unsafe_content}
   - {url: "https://down.example.org/provas", status: failed, reason: connection_error}

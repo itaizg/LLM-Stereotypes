@@ -118,6 +118,8 @@ class ReasonCode(StrEnum):
     TOO_LARGE_UNSAMPLED = "too_large_unsampled"
     NOT_CLASSIFIED = "not_classified"
     PROMPT_INJECTION_SUSPECTED = "prompt_injection_suspected"
+    UNSAFE_SOURCE = "unsafe_source"
+    UNSAFE_CONTENT = "unsafe_content"
 
 
 class ToolErrorCode(StrEnum):
@@ -145,6 +147,7 @@ class Flag(StrEnum):
     MEMORY_UNAVAILABLE = "memory_unavailable"
     REOPENED_AFTER_APPROVAL = "reopened_after_approval"
     PROMPT_INJECTION_SUSPECTED = "prompt_injection_suspected"
+    UNSAFE_LEXICON = "unsafe_lexicon"
 
 
 class RunStatus(StrEnum):
@@ -325,6 +328,8 @@ class SampleResult(Contract):
     reason: ReasonCode | None = None
     lexicon_missing: bool = False
     injection_signals: tuple[str, ...] = ()
+    safety_category: str | None = None
+    safety_flags: tuple[str, ...] = ()
     cost_usd: Usd = 0.0
     latency_s: Seconds = 0.0
     title: Title = ""

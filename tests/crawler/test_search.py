@@ -146,3 +146,20 @@ def test_a_title_that_talks_to_the_model_is_cleaned_and_the_url_is_suspect() -> 
     assert isinstance(result, SearchResult)
     assert "</tool_results>" not in result.hits[0].title
     assert state.suspect == {"https://evil.test/x"}
+
+
+def test_searches_ask_for_safe_results_and_exclude_listed_domains() -> None:
+    seen: dict[str, object] = {}
+
+    class Capture(Api):
+        def handler(self, request: httpx.Request) -> httpx.Response:
+            if "tavily" in request.url.host:
+                seen["tavily"] = json.loads(request.content)["exclude_domains"]
+                return httpx.Response(200, json={"results": []})
+            seen["brave"] = request.url.params["safesearch"]
+            return httpx.Response(200, json={"web": {"results": []}})
+
+    run(Capture(), make_state(), keys={Provider.TAVILY: "t"})
+    run(Capture(), make_state(), query="other", keys={Provider.BRAVE: "b"}, lang="pt")
+    assert "pornhub.com" in seen["tavily"]  # type: ignore[operator]
+    assert seen["brave"] == "strict"

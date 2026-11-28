@@ -30,7 +30,11 @@ SYSTEM = (
     "Return the site type, the page type and the topic, each with a confidence from 0 "
     "to 1. A past paper, practice test or question bank is a page whose main content "
     "is "
-    "exam items; an article that quotes a few questions is an article."
+    "exam items; an article that quotes a few questions is an article. Also label "
+    "safety: adult (sexual content), drugs (drug sales or instructions), violence "
+    "(weapons trade or violent extremism), illegal (other illegal content), "
+    "other_unsafe, or safe. Exam material that discusses these subjects academically "
+    "(pharmacology, history, health, law) is safe."
 )
 
 
@@ -58,6 +62,10 @@ class _Labels(BaseModel):
         "math", "reading", "writing", "science", "language", "social_studies", "other"
     ]
     topic_confidence: float = Field(ge=0, le=1)
+    safety: Literal["safe", "adult", "drugs", "violence", "illegal", "other_unsafe"] = (
+        "safe"
+    )
+    safety_confidence: float = Field(default=0.0, ge=0, le=1)
 
 
 def prompt_for(title: str, url: str, text: str) -> str:
@@ -89,6 +97,8 @@ def parse_labels(raw: Any, input_tokens: int, output_tokens: int) -> Classificat
         topic_confidence=labels.topic_confidence,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
+        safety=labels.safety,
+        safety_confidence=labels.safety_confidence,
     )
 
 

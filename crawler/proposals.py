@@ -53,6 +53,7 @@ from crawler.contracts import (
     normalise_url,
     proposal_id_for,
 )
+from crawler.guard import host_only
 from crawler.lexicon import normalise
 from crawler.runstate import RunState, Services
 
@@ -151,6 +152,10 @@ def assemble(args: WriteProposalInput, state: RunState) -> Assembled:
         flags.add(Flag.MEMORY_UNAVAILABLE)
     if (sample is not None and sample.injection_signals) or norm in state.suspect:
         flags.add(Flag.PROMPT_INJECTION_SUSPECTED)
+    if sample is not None and sample.safety_flags:
+        flags.add(Flag.UNSAFE_LEXICON)
+    if sample is not None and sample.safety_category:
+        notes.append(f"safety:{sample.safety_category}")
     labels = Labels(
         origin=args.origin,
         kind=sample.kind if sample else None,
@@ -379,6 +384,10 @@ async def write_proposal(
     args: WriteProposalInput, state: RunState, services: Services
 ) -> HandoffTicket | ToolError:
     norm = normalise_url(args.url)
+    if norm in state.severe:
+        # Only the host of a severe page is ever stored (FR-008a).
+        args = args.model_copy(update={"url": host_only(args.url)})
+        norm = normalise_url(args.url)
     probe = state.probes.get(norm)
     if (
         probe is not None

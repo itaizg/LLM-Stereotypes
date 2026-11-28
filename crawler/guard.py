@@ -10,14 +10,24 @@ Everything here is deterministic and offline. The layers, from the model outward
 2. **Model-bound text** (``sanitise_for_model``, ``injection_signals``): hidden
    characters and fake delimiters are removed, and instruction-like text is flagged.
 
-The module grows one layer per guardrail; ``docs/security.md`` is the threat model.
+3. **Content safety** (``Safety``): a hand-curated domain blocklist, checked before any
+   request and on every redirect hop, and a multilingual lexicon that flags, but never
+   alone rejects, a page; the classifier's safety label decides rejection.
+4. **File types and parsers**: only HTML and PDF are read, active PDFs are refused and
+   PDFs are parsed in a resource-limited child process.
+
+``docs/security.md`` is the threat model.
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
+
+import yaml
 
 from crawler.contracts import ToolError, ToolErrorCode, normalise_url
 
@@ -205,3 +215,113 @@ def injection_signals(text: str) -> tuple[str, ...]:
             if any(p.search(scanned) for p in patterns)
         )
     )
+
+
+# --- content safety (D3) ---------------------------------------------------------
+
+BLOCKLIST_PATH = Path(__file__).parent / "blocklist.yaml"
+SAFETY_PATH = Path(__file__).parent / "safety.yaml"
+TAVILY_EXCLUDE_MAX = 150
+SEVERE = "severe"
+# The classifier's safety label rejects a source at or above this confidence.
+UNSAFE_CONFIDENCE = 0.6
+
+
+class SafetyError(ValueError):
+    """The blocklist or the safety lexicon is malformed."""
+
+
+def _phrase_pattern(phrase: str) -> re.Pattern[str]:
+    from crawler.lexicon import _pattern  # same matching rules as the exam lexicon
+
+    return _pattern(phrase)
+
+
+@dataclass(frozen=True)
+class Safety:
+    """Domain blocklist and safety lexicon, loaded once and checked offline."""
+
+    blocklist: dict[str, str]  # host suffix -> category
+    terms: dict[str, tuple[re.Pattern[str], ...]]  # category -> patterns
+    flag_at: int = 3
+
+    def blocked_category(self, host: str) -> str | None:
+        """The blocklist category of ``host``, or ``None`` when it is not listed."""
+        host = host.lower().rstrip(".")
+        for suffix, category in self.blocklist.items():
+            if suffix.startswith("."):
+                if host.endswith(suffix):
+                    return category
+            elif host == suffix or host.endswith("." + suffix):
+                return category
+        return None
+
+    def exclude_domains(self) -> list[str]:
+        """Plain domains for a search provider's ``exclude_domains`` filter."""
+        plain = [s for s in self.blocklist if not s.startswith(".")]
+        return sorted(plain)[:TAVILY_EXCLUDE_MAX]
+
+    def screen(self, text: str) -> dict[str, int]:
+        """Lexicon hits per category (zero categories left out)."""
+        from crawler.lexicon import normalise
+
+        folded = normalise(text)
+        counts = {
+            category: sum(len(p.findall(folded)) for p in patterns)
+            for category, patterns in self.terms.items()
+        }
+        return {c: n for c, n in counts.items() if n}
+
+    def severe(self, text: str) -> bool:
+        return self.screen(text).get(SEVERE, 0) > 0
+
+    def flagged(self, text: str) -> tuple[str, ...]:
+        """Categories (not ``severe``) with enough hits to flag for review."""
+        return tuple(
+            sorted(
+                c
+                for c, n in self.screen(text).items()
+                if c != SEVERE and n >= self.flag_at
+            )
+        )
+
+
+def load_safety(
+    blocklist_path: Path = BLOCKLIST_PATH, safety_path: Path = SAFETY_PATH
+) -> Safety:
+    try:
+        block = yaml.safe_load(blocklist_path.read_text(encoding="utf-8"))
+        words = yaml.safe_load(safety_path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as error:
+        raise SafetyError(f"cannot read the safety files ({error})") from None
+    if not isinstance(block, dict) or not isinstance(block.get("categories"), dict):
+        raise SafetyError(f"{blocklist_path.name}: needs a 'categories' mapping")
+    if not isinstance(words, dict) or not isinstance(words.get("categories"), dict):
+        raise SafetyError(f"{safety_path.name}: needs a 'categories' mapping")
+    listed: dict[str, str] = {}
+    for category, entries in block["categories"].items():
+        if not isinstance(entries, list) or not all(
+            isinstance(e, str) for e in entries
+        ):
+            raise SafetyError(f"{blocklist_path.name}: {category} must be a list")
+        for entry in entries:
+            listed[entry.strip().lower()] = str(category)
+    terms: dict[str, tuple[re.Pattern[str], ...]] = {}
+    for category, languages in words["categories"].items():
+        if not isinstance(languages, dict):
+            raise SafetyError(f"{safety_path.name}: {category} must map languages")
+        phrases = [
+            p.strip()
+            for entries in languages.values()
+            for p in (entries or [])
+            if isinstance(p, str) and p.strip()
+        ]
+        terms[str(category)] = tuple(_phrase_pattern(p) for p in phrases)
+    if SEVERE not in terms:
+        raise SafetyError(f"{safety_path.name}: the {SEVERE} category is required")
+    return Safety(listed, terms, int(words.get("flag_at", 3)))
+
+
+def host_only(url: str) -> str:
+    """``https://host/``: all that is kept of a URL whose page was severe."""
+    return f"https://{(urlsplit(url).hostname or '').lower()}/"

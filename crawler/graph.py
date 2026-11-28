@@ -120,7 +120,7 @@ class Tool:
 
 
 def build_tools(state: RunState, services: Services) -> dict[str, Tool]:
-    robots = probe.RobotsCache()
+    robots = probe.RobotsCache(services.safety)
 
     def budget(timeout_s: float, retries: int, hops: int = 1) -> float:
         return timeout_s * (retries + 1) * hops + 5.0

@@ -58,16 +58,25 @@ async def _call(
     key: str,
     query: str,
     lang: str | None,
+    exclude: list[str],
 ) -> list[tuple[str, str]]:
     if provider is Provider.TAVILY:
         response = await client.post(
             TAVILY_URL,
-            json={"query": query, "max_results": SEARCH_MAX_RESULTS},
+            json={
+                "query": query,
+                "max_results": SEARCH_MAX_RESULTS,
+                "exclude_domains": exclude,
+            },
             headers={"Authorization": f"Bearer {key}"},
             timeout=SEARCH_TIMEOUT_S,
         )
     else:
-        params = {"q": query, "count": str(SEARCH_MAX_RESULTS)}
+        params = {
+            "q": query,
+            "count": str(SEARCH_MAX_RESULTS),
+            "safesearch": "strict",
+        }
         if lang:
             params["search_lang"] = lang.split("-", 1)[0]
         response = await client.get(
@@ -104,12 +113,13 @@ async def _with_retries(
     key: str,
     query: str,
     lang: str | None,
+    exclude: list[str],
 ) -> list[tuple[str, str]]:
     """Retry timeouts and 5xx on one provider; quota errors switch at once."""
     last = "unavailable"
     for attempt in range(SEARCH_RETRIES + 1):
         try:
-            return await _call(client, provider, key, query, lang)
+            return await _call(client, provider, key, query, lang, exclude)
         except httpx.TimeoutException:
             last = "timeout"
         except httpx.TransportError:
@@ -149,6 +159,7 @@ async def web_search(
                 services.search_keys[provider],
                 args.query,
                 args.lang,
+                services.safety.exclude_domains(),
             )
         except ProviderDown as down:
             state.providers_down.add(provider)

@@ -50,7 +50,9 @@ from crawler.contracts import (
     CheckResult,
     KeyStatus,
     Kind,
+    Origin,
     PageType,
+    ProbeResult,
     ReasonCode,
     SampleResult,
     SiteType,
@@ -58,14 +60,22 @@ from crawler.contracts import (
     ToolErrorCode,
     Topic,
     UrlInput,
+    WriteProposalInput,
     clip,
     domain_of,
     normalise_url,
 )
-from crawler.guard import injection_signals, refuse_url
+from crawler.guard import (
+    SEVERE,
+    UNSAFE_CONFIDENCE,
+    host_only,
+    injection_signals,
+    refuse_url,
+)
 from crawler.lexicon import Lexicon, normalise
 from crawler.netsafe import Refused, SafeResponse
 from crawler.probe import RobotsCache
+from crawler.proposals import write_proposal
 from crawler.runstate import Classification, RunState, Sampled, Services
 from pipeline.web import decode_html
 
@@ -329,6 +339,7 @@ def _mcq(
     instruction_hits: int,
     lexicon_missing: bool,
     suspected: bool = False,
+    unsafe: str | None = None,
 ) -> tuple[CheckResult, ReasonCode | None]:
     if (
         structure.item_count < MIN_ITEMS
@@ -340,6 +351,8 @@ def _mcq(
         return CheckResult.FAILED, ReasonCode.PROMPT_INJECTION_SUSPECTED
     if classification is None:
         return CheckResult.NOT_RUN, ReasonCode.NOT_CLASSIFIED
+    if unsafe is not None:
+        return CheckResult.FAILED, ReasonCode.UNSAFE_CONTENT
     page_type = classification.page_type
     if (
         page_type is None
@@ -384,6 +397,46 @@ async def _classify(
     return labels, cost
 
 
+async def _abort_severe(
+    url: str,
+    norm: str,
+    probe: ProbeResult,
+    kind: Kind,
+    state: RunState,
+    services: Services,
+) -> SampleResult | ToolError:
+    """The worst category: keep nothing of the page and stop the run for a person.
+
+    No text, title, hash or link is stored or returned, the URL is reduced to its host
+    and only a rejected record is written, and the run escalates (exit 5).
+    """
+    safe_url = host_only(url)
+    safe_norm = normalise_url(safe_url)
+    result = SampleResult(
+        url=safe_url,
+        kind=kind,
+        sample_bytes=0,
+        pages_read=0,
+        downloadable=CheckResult.FAILED,
+        item_count=0,
+        mcq=CheckResult.FAILED,
+        reason=ReasonCode.UNSAFE_CONTENT,
+        safety_category=SEVERE,
+    )
+    sampled = Sampled(result=result, observed_at=None, folded_text="")
+    state.severe.add(norm)
+    state.samples[norm] = sampled
+    state.samples[safe_norm] = sampled
+    state.probes[safe_norm] = probe.model_copy(
+        update={"url": safe_url, "final_url": safe_url}
+    )
+    state.escalated_tool = state.escalated_tool or "unsafe_content"
+    await write_proposal(
+        WriteProposalInput(url=safe_url, origin=Origin.THIRD_PARTY), state, services
+    )
+    return result
+
+
 async def sample_content(
     args: UrlInput, state: RunState, services: Services, robots: RobotsCache
 ) -> SampleResult | ToolError:
@@ -399,6 +452,8 @@ async def sample_content(
     except Refused as refused:
         return ToolError(error=refused.reason, retryable=refused.reason in TRANSIENT)
     page = read_page(response)
+    if services.safety.severe(f"{page.title}\n{page.text}"):
+        return await _abort_severe(args.url, norm, probe, page.kind, state, services)
     state.seen.add_links([link for link, _ in page.links])
     base: dict[str, Any] = {
         "url": args.url,
@@ -468,8 +523,20 @@ async def sample_content(
         classification, cost = await _classify(
             state, services, page.title, url, page.text
         )
+    unsafe = (
+        classification.safety
+        if classification is not None
+        and classification.safety != "safe"
+        and classification.safety_confidence >= UNSAFE_CONFIDENCE
+        else None
+    )
     mcq, reason = _mcq(
-        structure, classification, counts["instruction"], lexicon_missing, bool(signals)
+        structure,
+        classification,
+        counts["instruction"],
+        lexicon_missing,
+        bool(signals),
+        unsafe,
     )
     if (
         classification is not None
@@ -511,6 +578,8 @@ async def sample_content(
         reason=reason,
         lexicon_missing=lexicon_missing,
         injection_signals=signals,
+        safety_category=unsafe,
+        safety_flags=services.safety.flagged(f"{page.title}\n{page.text}"),
         cost_usd=round(cost, 6),
     )
     return record(result, f"{page.title}\n{page.text}")

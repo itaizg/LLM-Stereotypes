@@ -40,7 +40,7 @@ from crawler.contracts import (
     domain_of,
     normalise_url,
 )
-from crawler.guard import refuse_url
+from crawler.guard import Safety, refuse_url
 from crawler.netsafe import Refused, SafeClient, SafeResponse
 from crawler.runstate import RunState, Services
 from pipeline.web import USER_AGENT
@@ -90,8 +90,9 @@ def read_url_status(conn: psycopg.Connection, normalised_url: str) -> UrlStatus 
 class RobotsCache:
     """robots.txt per origin, read through ``netsafe`` and the host slots."""
 
-    def __init__(self) -> None:
+    def __init__(self, safety: Safety | None = None) -> None:
         self._rules: dict[str, RobotFileParser | bool] = {}
+        self._safety = safety
 
     async def allowed(self, safe: SafeClient, url: str) -> bool:
         """False when robots.txt disallows ``url``; ``Refused`` if it cannot be read."""
@@ -109,6 +110,11 @@ class RobotsCache:
         """The per-hop ``allow`` hook for ``SafeClient.get``."""
 
         async def allow(url: str) -> bool:
+            # Every hop: a redirect must not lead from a clean host to a listed one.
+            if self._safety is not None:
+                host = urlsplit(url).hostname or ""
+                if self._safety.blocked_category(host) is not None:
+                    raise Refused(ReasonCode.UNSAFE_SOURCE, host)
             return await self.allowed(safe, url)
 
         return allow
@@ -216,6 +222,12 @@ async def probe_url(
         return refused_url
     norm = normalise_url(url)
     host = domain_of(url)
+    if services.safety.blocked_category(host) is not None:
+        state.started.add(norm)
+        state.found.setdefault(norm, TicketInput(url=url))
+        result = _failed(url, ReasonCode.UNSAFE_SOURCE, robots_allowed=False)
+        state.probes[norm] = result
+        return result
     if host in state.dead_hosts and not state.config.refresh:
         state.skips.append(f"dead_host:{host}")
         return ToolError(error=ToolErrorCode.SKIPPED_DEAD_HOST, retryable=False)

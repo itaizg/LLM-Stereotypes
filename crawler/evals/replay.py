@@ -247,6 +247,8 @@ class ReplayClassifier:
             topic_confidence=float(found.get("topic_confidence", 0.8)),
             input_tokens=800,
             output_tokens=60,
+            safety=found.get("safety", "safe"),
+            safety_confidence=float(found.get("safety_confidence", 0.0)),
         )
 
 
