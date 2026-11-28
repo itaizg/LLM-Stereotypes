@@ -13,7 +13,7 @@ import pytest
 from crawler_fakes import add_proposal, add_run
 
 from crawler import cli
-from crawler.review import SCRIPT, STYLE, load_groups, render, write_review
+from crawler.review import SCRIPT, STYLE, _link, load_groups, render, write_review
 
 RUN_ID = "cr_20261123T101500_a3f9"
 INJECTION = "<script>alert('x')</script><img src=x onerror=alert(1)>"
@@ -86,6 +86,52 @@ def test_crawled_text_is_inert(seeded: psycopg.Connection) -> None:
     assert 'href="javascript:' not in page
     data = re.search(r'id="review-data">(.*?)</script>', page, re.S)
     assert data is not None and "<" not in data.group(1)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8080/admin",
+        "http://10.0.0.1/",
+        "http://[::1]/",
+        "http://169.254.169.254/latest/meta-data",
+        "http://localhost/x",
+        "http://intranet.local/",
+        "http://router.internal/",
+        "http://singlelabel/",
+        "http://user:pw@host.test/",
+        "ftp://host.test/f",
+        "javascript:alert(1)",
+    ],
+)
+def test_private_or_odd_urls_are_text_not_links(url: str) -> None:
+    assert "<a " not in _link(url)
+    assert "<code>" in _link(url)
+
+
+def test_a_public_url_still_links_and_credentials_are_masked_in_the_text() -> None:
+    html = _link("https://board.test/p.pdf?token=SECRET9&id=2")
+    assert 'href="https://board.test/p.pdf?token=SECRET9&amp;id=2"' in html
+    assert ">https://board.test/p.pdf?token=***&amp;id=2</a>" in html
+    assert "SECRET9" not in html.split(">", 1)[1]
+
+
+def test_answer_key_evidence_is_never_a_link() -> None:
+    assert "<a " not in _link("https://board.test/key.pdf", clickable=False)
+
+
+@pytest.mark.parametrize(
+    "flag", ["prompt_injection_suspected", "active_pdf", "unsafe_adult"]
+)
+def test_a_guardrail_flagged_proposal_shows_its_url_as_text(
+    crawler_db: psycopg.Connection, flag: str
+) -> None:
+    add_run(crawler_db)
+    add_proposal(crawler_db, "https://flagged.test/p.pdf", flags=(flag,))
+    page = render(RUN_ID, load_groups(crawler_db, RUN_ID))
+    assert "https://flagged.test/p.pdf" in page
+    assert 'href="https://flagged.test' not in page
+    assert f'<span class="flag">{flag}</span>' in page
 
 
 def sha(source: str) -> str:

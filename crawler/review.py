@@ -23,15 +23,19 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
+import ipaddress
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from string import Template
 from typing import Any
+from urllib.parse import urlsplit
 
 import psycopg
 
+from crawler.contracts import redact_url
+from crawler.netsafe import is_public
 from pipeline.decisions import FORMAT, GROUP_ROWS_WHERE, Decision, decision_id_for
 from pipeline.manifests import REVIEW_ROLES
 
@@ -284,11 +288,61 @@ def csp() -> str:
     )
 
 
-def _link(url: str) -> str:
-    safe = url if url.startswith(("https://", "http://")) else "#"
-    return (
-        f'<a href="{_e(safe)}" rel="noreferrer noopener" target="_blank">{_e(url)}</a>'
+_PRIVATE_SUFFIXES = (".local", ".internal", ".localhost", ".lan", ".home.arpa")
+# Flags that mean a proposal's URLs must not be one click away (guardrails, spec 003
+# FR-008a/b, FR-031a): the reviewer reads the URL as text and decides from there.
+_INERT_FLAGS = frozenset({"active_pdf", "prompt_injection_suspected"})
+
+
+def _is_inert_flag(flag: str) -> bool:
+    return flag in _INERT_FLAGS or flag.startswith("unsafe_")
+
+
+def _linkable(url: str) -> bool:
+    """True only for a public-looking http(s) URL a click could safely open.
+
+    The page is opened on the maintainer's own machine, so a crawled string such as
+    ``http://127.0.0.1:8080/admin`` or ``http://router.local/`` must never become a
+    link. This is a textual check, not a resolution: DNS is the crawler's job, and a
+    reviewer who wants to follow a URL copies it.
+    """
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https") or not host:
+        return False
+    if parts.username is not None or parts.password is not None:
+        return False
+    host = host.lower().rstrip(".")
+    if _is_ip(host):
+        return is_public(host)
+    return not (
+        host == "localhost" or host.endswith(_PRIVATE_SUFFIXES) or "." not in host
     )
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def _link(url: str, *, clickable: bool = True) -> str:
+    """A link when it is safe to click, otherwise the URL as inert text.
+
+    The visible text is always the redacted URL (credentials in the query string are
+    masked); the ``href`` keeps the real one only when the link is clickable.
+    """
+    text = _e(redact_url(url))
+    if clickable and _linkable(url):
+        return (
+            f'<a href="{_e(url)}" rel="noreferrer noopener" target="_blank">{text}</a>'
+        )
+    return f"<code>{text}</code>"
 
 
 def _checks(checks: Mapping[str, Any]) -> str:
@@ -301,7 +355,9 @@ def _checks(checks: Mapping[str, Any]) -> str:
         if name == "key_located":
             status = check.get("key_status")
             evidence = check.get("evidence")
-            detail = f" ({_e(status)})" + (f" {_link(evidence)}" if evidence else "")
+            detail = f" ({_e(status)})" + (
+                f" {_link(evidence, clickable=False)}" if evidence else ""
+            )
         parts.append(f"{_e(name)}: {_e(check.get('result'))}{detail}")
     return "<br>".join(parts)
 
@@ -310,13 +366,16 @@ def _row(index: int, group: Group, skeleton: Mapping[str, Any]) -> str:
     primary = group.primary
     labels = primary.labels
     flags = sorted({f for m in group.members for f in m.labels.get("flags", [])})
+    clickable = not any(_is_inert_flag(f) for f in flags)
     shown = [
         f
         for f in flags
         if f in {"restrictive_terms", "lexicon_missing", "reopened_after_approval"}
+        or _is_inert_flag(f)
     ]
     alternates = "".join(
-        f'<div class="alt">alternate: {_link(m.url)} ({_e(m.origin)})</div>'
+        f'<div class="alt">alternate: {_link(m.url, clickable=clickable)} '
+        f"({_e(m.origin)})</div>"
         for m in group.members[1:]
     )
     terms = ""
@@ -346,7 +405,8 @@ def _row(index: int, group: Group, skeleton: Mapping[str, Any]) -> str:
         f'<tr data-decision="{_e(skeleton["decision_id"])}" '
         f'data-flags="{_e(" ".join(flags))}" '
         f'data-lang="{_e(labels.get("language"))}">'
-        f"<td>{_link(primary.url)} ({_e(primary.origin)}){alternates}"
+        f"<td>{_link(primary.url, clickable=clickable)} ({_e(primary.origin)})"
+        f"{alternates}"
         + "".join(f'<span class="flag">{_e(f)}</span>' for f in shown)
         + f"{terms}</td><td>{label_text}</td><td>{_checks(primary.checks)}</td>"
         '<td class="decision">'
