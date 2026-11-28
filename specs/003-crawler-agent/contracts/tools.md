@@ -12,13 +12,20 @@ through `netsafe` (address and redirect policy) and `slots` (host spacing).
 
 ## Shared rules
 
-- **Errors:** a tool that fails returns `{"error": ReasonCode, "retryable": bool}`. Five
-  consecutive errors from the same tool escalate the run (FR-003). A success resets that
-  tool's counter.
+- **Errors:** every tool's output is `Result | ToolError`. A `ToolError` is
+  `{"error": ToolErrorCode | ReasonCode, "retryable": bool, "detail": Note | None}`
+  (`crawler/contracts.py`). `ToolErrorCode` names refusals that are not a property of
+  the URL (budget, unknown tool, bad input, store error, skipped known query or dead
+  host); `ReasonCode` names a URL-level failure. The agent reads `retryable`: a
+  retryable error may be tried again later, any other error means move on. Five
+  consecutive errors from the same tool escalate the run (FR-003). A success resets
+  that tool's counter.
 - **No question text:** outputs hold counts, hashes, URLs, enums, confidences, titles
   (≤120 chars) and the terms excerpt (≤300 chars) only (FR-020, research R12).
-- **Idempotency:** the four read tools have no side effects beyond the run's in-memory
-  check cache. `write_proposal` is idempotent per (normalised URL, revision).
+- **Idempotency:** a repeated read tool call returns the cached result for the run when
+  there is one. A *retry after a transient failure* is a new request: it reserves a new
+  host slot and is spaced like any other, so a retry never bypasses the host's rate
+  limit. `write_proposal` is idempotent per (normalised URL, revision).
 - **Budget reservation:** tool calls in one iteration run concurrently, so budgets are
   reserved, not just checked. Before a call starts, it atomically reserves its
   worst-case allowance from the run state, under one `asyncio.Lock`: one query for
