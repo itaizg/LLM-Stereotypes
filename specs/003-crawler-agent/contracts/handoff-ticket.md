@@ -36,7 +36,8 @@ The ticket is thin: it holds references and outcomes, not logs.
   "completeness": {
     "checks_run": 4,                         // of 4
     "share": 1.0,                            // unit "1"
-    "notes": []                              // e.g. "memory_unavailable", "stopped_at_limit:cost"
+    "notes": []                              // e.g. "memory_unavailable", "stopped_at_limit:cost",
+                                             // "verified_type:pdf", "safety:drugs"
   }
 }
 ```

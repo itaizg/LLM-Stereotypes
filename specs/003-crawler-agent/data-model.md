@@ -19,9 +19,9 @@ All thresholds live in `crawler/config.py`.
 | `KeyStatus` | `linked_file`, `inline`, `likely`, `not_found` |
 | `CheckResult` | `passed`, `failed`, `not_run` |
 | `ValidationStatus` | `pending`, `passed`, `failed` (constitution ticket enum) |
-| `ReasonCode` (permanent) | `blocked`, `login_wall`, `paywall`, `captcha`, `non_public_address`, `bad_scheme`, `too_many_redirects`, `http_4xx`, `type_mismatch`, `script_only`, `not_mcq_structure`, `not_mcq_page_type`, `no_instruction_phrase`, `not_probed` |
+| `ReasonCode` (permanent) | `blocked`, `login_wall`, `paywall`, `captcha`, `non_public_address`, `bad_scheme`, `too_many_redirects`, `http_4xx`, `type_mismatch`, `script_only`, `not_mcq_structure`, `not_mcq_page_type`, `no_instruction_phrase`, `not_probed`, `prompt_injection_suspected`, `unsafe_source`, `unsafe_content`, `disallowed_type`, `active_pdf`, `parse_aborted` |
 | `ReasonCode` (transient) | `timeout`, `http_5xx`, `connection_error`, `too_large_unsampled`, `not_classified` (classifier skipped for cost) |
-| `Flag` | `lexicon_missing`, `restrictive_terms`, `memory_unavailable`, `reopened_after_approval` |
+| `Flag` | `lexicon_missing`, `restrictive_terms`, `memory_unavailable`, `reopened_after_approval`, `prompt_injection_suspected`, `unsafe_lexicon` |
 | `RunStatus` | `running`, `completed`, `stopped_at_limit`, `escalated`, `failed` |
 | `StopLimit` | `queries`, `cost`, `iterations` |
 | `Decision` | `approve`, `reject` |

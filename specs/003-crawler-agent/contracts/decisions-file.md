@@ -24,7 +24,9 @@ the model to build the page.
       "edition_id": "enem_2024_d1_azul",
       "role": "paper",                       // REVIEW_ROLES, as `pipeline review`
       "published": null,                     // ISO date, required for key_erratum
-      "reason": null                         // required when decision = reject
+      "reason": null,                        // required when decision = reject
+      "acknowledge_flags": false             // required true to approve a group flagged
+                                             // prompt_injection_suspected or unsafe_lexicon
     }
   ]
 }
@@ -41,6 +43,12 @@ the model to build the page.
   proposal (FR-027). A new exam also needs a member whose `key_status` is `linked_file`
   or `inline`, because the `exams` table requires `publishes_keys`.
 - **`reject`:** needs `reason`.
+- **Whole group:** the members must include every current member of the group: the
+  run's `passed`, non-`stale_superseded` proposals with the same `content_hash`. A
+  decision that leaves one out (a mirror, say) is refused, naming the missing
+  proposal. A listed member that has since left the group is the stale case below.
+- **Flags:** an `approve` whose member carries `prompt_injection_suspected` or
+  `unsafe_lexicon` needs `"acknowledge_flags": true`. A `reject` never does.
 - **`exam.key`:** matches `^[a-z][a-z0-9_]{1,40}$`. `new` must agree with the catalog
   view: an existing key with `new: true` is an error.
 - **Members:** every member's `proposal_id` exists and carries an `origin`. All

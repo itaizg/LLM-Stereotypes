@@ -34,10 +34,26 @@ through `netsafe` (address and redirect policy) and `slots` (host spacing).
   call, the unused part of the reservation is released. In-flight calls can therefore
   never push the run past 500 queries or $10 (FR-002).
 
+## Guardrails (FR-008a, FR-008b, FR-031a; `docs/security.md`)
+
+- **URL provenance:** `probe_url`, `sample_content` and `read_terms` accept only a URL
+  (or, for `read_terms`, a host) the run has seen. Anything else returns
+  `ToolError(url_not_from_results)`, which sends no request and does not count toward
+  escalation. A URL over 2,048 characters or with userinfo returns `bad_input`.
+- **Reason codes added** (all permanent): `prompt_injection_suspected`,
+  `unsafe_source`, `unsafe_content`, `disallowed_type`, `active_pdf`, `parse_aborted`.
+- **Redaction:** URLs in trace content and on the review page have userinfo removed and
+  credential-looking query values (`token`, `key`, `sig`, `x-amz-*`, ...) masked. This
+  is redaction on egress: the stored proposal and ticket URLs are intact at rest.
+
 ## 1. `web_search(query: str, provider: "tavily" | "brave" | None, lang: BCP-47 | None) -> list[SearchHit]`
 
 - **Description:** "Search the web for pages or PDFs that may contain exam-style
   multiple-choice questions. Returns ranked URLs and titles only."
+- **Safe results:** Brave requests carry `safesearch=strict`; Tavily requests carry the
+  blocklist's plain domains as `exclude_domains` (at most 150). Titles are cleaned of
+  hidden characters and fake delimiters, and a title that reads like an instruction
+  marks its URL `prompt_injection_suspected`.
 - **Limits:**
   - at most 20 results per call;
   - 10 s timeout;
@@ -62,6 +78,7 @@ through `netsafe` (address and redirect policy) and `slots` (host spacing).
   - at most 5 redirect hops, each re-checked.
 - **Refusals, which are recorded and send no request to the target:**
   - `non_public_address`, `bad_scheme`, `too_many_redirects`;
+  - `unsafe_source` (host on the blocklist, also checked on every redirect hop);
   - `blocked` (robots.txt);
   - a dead host (memory) or a permanent failure (`crawler_url_status`), unless the run
     has `refresh` set.
@@ -90,6 +107,15 @@ through `netsafe` (address and redirect policy) and `slots` (host spacing).
     the classifier is not called: the MCQ check is `not_run` and the reason is
     `not_classified`, a transient reason. A budget shortfall therefore never records a
     permanent failure, and a later run re-checks the URL (FR-016a).
+- **Before parsing:** the type is decided by magic bytes and `Content-Type`. Anything but
+  HTML or PDF is `disallowed_type`; a PDF with active-content markers is `active_pdf`; a
+  PDF is parsed in a child process (10 s, CPU and memory limits), and a hang or crash is
+  `parse_aborted`.
+- **Safety:** a severe-category hit aborts the sample, keeps nothing and escalates the
+  run (FR-008a). Otherwise the classifier's safety label at confidence 0.6 or more is
+  `unsafe_content`, and a lexicon match alone adds the `unsafe_lexicon` flag.
+- **Injection:** a page that reads like an instruction fails with
+  `prompt_injection_suspected` and is not sent to the classifier.
 - **Signals:** structure, question-mark share, language, site type, page type, topic,
   keyword counts and key status (research R13). The thresholds are in
   `crawler/config.py`.

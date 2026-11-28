@@ -218,6 +218,24 @@ proposals.
 - **FR-008**: The crawler MUST refuse any request whose host resolves to a private,
   loopback, link-local, multicast or cloud-metadata address. It MUST check every redirect
   hop again, and follow at most 5 hops.
+- **FR-008a**: The crawler MUST NOT read or propose unsafe sources. It MUST:
+  - ask search providers for safe results (Brave `safesearch=strict`, Tavily
+    `exclude_domains` from the blocklist);
+  - refuse a host on the committed domain blocklist before any request, and again on
+    every redirect hop (`unsafe_source`);
+  - reject a source whose classifier safety label is not `safe` at confidence 0.6 or
+    more (`unsafe_content`), and only flag (`unsafe_lexicon`) a source that matches the
+    multilingual safety lexicon without that verdict, because real exam material covers
+    drugs, violence and health;
+  - on any hit in the `severe` category (sexual content involving minors), keep no
+    excerpt, title, hash or link of the page, store only a rejected record whose URL is
+    reduced to its host, and escalate the run (exit 5).
+- **FR-008b**: The crawler MUST read only HTML and PDF, decided by magic bytes and
+  `Content-Type` (`disallowed_type` otherwise). It MUST refuse a PDF carrying
+  JavaScript, Launch, embedded-file, rich-media, form-submission or encryption markers
+  (`active_pdf`). It MUST parse a PDF in a child process with a 10 s timeout and CPU and
+  memory limits (`parse_aborted` on a hang or crash). Size caps MUST apply to decoded
+  bytes, and TLS certificate verification MUST stay on.
 - **FR-009**: The crawler MUST honour robots.txt for its user agent. It MUST NOT bypass
   logins, paywalls or CAPTCHAs, and MUST NOT retry a source recorded as `blocked`.
 - **FR-010**: Requests to the same host MUST be at least 5 seconds apart across all
@@ -305,7 +323,10 @@ proposals.
   `passed` proposals. It
   MUST show the labels, check results, evidence links, and the restrictive-terms and
   `lexicon_missing` flags. All text derived from crawled content MUST be shown as inert
-  text.
+  text. A URL MUST be a link only when it is public http(s) without userinfo, not
+  `localhost`, `.local`, `.internal` or a private address, and its proposal carries no
+  `prompt_injection_suspected`, `unsafe_*` or `active_pdf` flag; answer-key evidence is
+  always text. Credentials in a URL's query string MUST be masked in the visible text.
 - **FR-025**: The maintainer MUST be able to approve or reject each content group on
   the review page, and one decision MUST cover every URL in the group. Each decision MUST record the proposal identifier, the revision shown and
   the decision. An approval MUST also record the exam and edition it belongs to, and
@@ -314,7 +335,10 @@ proposals.
   superseded revision. It MUST record approved proposals as reviewed sources with their
   labels and evidence, record rejected ones as rejected reviewed sources with their
   reason, and add approved third-party domains to that exam's allowlist. Every
-  decision MUST be recorded in the committed ledger. A later decision on the same group
+  decision MUST be recorded in the committed ledger. A decision MUST list every current
+  member of its content group (a partial decision is refused), and approving a group
+  that carries `prompt_injection_suspected` or `unsafe_lexicon` MUST need an explicit
+  `acknowledge_flags`. A later decision on the same group
   and revision MUST supersede the earlier one. Importing the same decisions twice MUST
   change nothing.
 - **FR-027**: Only proposals approved through the import step MUST be eligible for the
@@ -338,8 +362,18 @@ proposals.
   agent's own code at task boundaries, not through an agent tool.
 - **FR-031**: Content retrieved from the web or from memory MUST be treated as data, and
   instructions found in it MUST NOT be followed.
+- **FR-031a**: The crawler MUST enforce FR-031 in code, not by instruction alone:
+  - a tool MUST fetch only a URL the run has seen in a search hit, a sampled page's
+    links, a terms link or a redirect target, and MUST refuse any other URL, any URL
+    over 2,048 characters and any URL with userinfo before a request is sent;
+  - text that reaches a model MUST have hidden characters and spoofed delimiters
+    removed;
+  - a page or search title that reads like an instruction (English, Hebrew, Spanish,
+    Portuguese) MUST be flagged `prompt_injection_suspected`, and a flagged page MUST NOT
+    be sent to the classifier.
 - **FR-032**: Every agent step and tool call MUST be traced under the run identifier
-  that appears on the hand-off tickets.
+  that appears on the hand-off tickets. URLs in trace content MUST have userinfo
+  removed and credential-looking query values masked; the stored URLs stay intact.
 - **FR-033**: Review pages and decision files MUST be excluded from version control.
 
 **Governance and quality**

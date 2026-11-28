@@ -2,6 +2,9 @@
 Sync Impact Report
 ==================
 Version change: 1.5.1 → 1.5.2 (DRAFT, for the maintainer to review in the PR)
+Also in this draft: adds the subsection "Untrusted input and unsafe content" under "Constraints for
+  agentic work" (spec 003 guardrails, research R16). By this file's convention a new rule is a
+  MINOR change, so the maintainer may prefer to rename this draft 1.6.0 when reviewing.
 Bump rationale: PATCH. Clarifies the HITL rule under "Agent loops and termination":
   a standing approval, given in advance by a person, time-limited and bound to the exact
   models and prices, counts as the human approval before spending (spec 004, analysis D2).
@@ -266,6 +269,11 @@ how that claim stays true as the code grows.
 - Every agent loop defines a **max iterations** limit.
 - Repeated failure of the same agent (N consecutive failures; N is set per agent) stops the loop and escalates instead of retrying again.
 - **HITL:** human approval is required before any irreversible action (deleting data, sending messages, writing to production, spending money, dropping a memory namespace). A standing approval counts, when a person gave it in advance, it expires (at most 30 days), and it is bound to the exact models, prices and limits it covers; a change to any of them voids it.
+
+### Untrusted input and unsafe content
+- Text from the open web is data, enforced in code. A tool fetches only a URL the run has seen (a search hit, a fetched page's links, a redirect target), so a page cannot send an agent to a URL of its choosing.
+- Text that reaches a model has hidden characters and spoofed delimiters removed; text that reads like an instruction is flagged and kept from the model, and a flagged proposal needs an explicit acknowledgement to be approved.
+- An agent that reads the web screens for unsafe content (adult, illegal, severe), reads only the file types it needs, and parses untrusted files in a limited process. A model's verdict rejects a source; a keyword match alone only flags it.
 
 ### Context management
 - Compact context **at task boundaries**, and whenever context passes 50%. Before compacting, persist anything that compaction would discard to episodic memory.

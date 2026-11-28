@@ -42,6 +42,8 @@ On a failed step or tool (`mark_failed`): span status ERROR, `langfuse.observati
 
 Secrets are redacted **when the attribute is set**, so every sink gets redacted values.
 
+URLs inside `full`-mode content (`langfuse.observation.input` / `output`) have userinfo removed and credential-looking query values masked (`token`, `key`, `sig`, `x-amz-*`, `x-goog-*`, ...) by `crawler.contracts.redact_urls_in_text`. The stored proposal and ticket URLs are not changed: redacted on egress, intact at rest.
+
 ## Export failure (FR-012)
 
 - The OTLP exporter is wrapped to count exported and failed spans, and to keep the first error class name.
