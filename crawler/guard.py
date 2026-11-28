@@ -325,3 +325,128 @@ def load_safety(
 def host_only(url: str) -> str:
     """``https://host/``: all that is kept of a URL whose page was severe."""
     return f"https://{(urlsplit(url).hostname or '').lower()}/"
+
+
+# --- file types and parsers (D4) -------------------------------------------------
+
+PDF_PARSE_TIMEOUT_S = 10.0
+PDF_MAX_TEXT_CHARS = 200_000
+WORKER = Path(__file__).with_name("pdf_worker.py")
+
+# Magic numbers of what the crawler never reads: executables, archives, media.
+_REFUSED_MAGIC = (
+    b"MZ",
+    b"\x7fELF",
+    b"\xfe\xed\xfa\xce",
+    b"\xfe\xed\xfa\xcf",
+    b"\xce\xfa\xed\xfe",
+    b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe",
+    b"PK\x03\x04",
+    b"PK\x05\x06",
+    b"Rar!",
+    b"7z\xbc\xaf\x27\x1c",
+    b"\x1f\x8b",
+    b"BZh",
+    b"\xfd7zXZ",
+    b"\x89PNG",
+    b"GIF8",
+    b"\xff\xd8\xff",
+    b"RIFF",
+    b"ID3",
+    b"OggS",
+)
+_HTML_TYPES = ("text/html", "application/xhtml+xml")
+_MARKUP = re.compile(rb"^\s*(?:<!doctype\s+html|<html|<head|<body|<\?xml|<!--)", re.I)
+
+# Names whose presence makes a PDF active content. ``/OpenAction`` and ``/AA`` are not
+# listed: ordinary PDFs use them to open at a page, and what they could *run* is one of
+# the names below.
+_ACTIVE_PDF_NAMES = (
+    "JavaScript",
+    "JS",
+    "Launch",
+    "EmbeddedFile",
+    "RichMedia",
+    "SubmitForm",
+    "ImportData",
+    "Encrypt",
+)
+_NAME_ESCAPE = re.compile(rb"#([0-9a-fA-F]{2})")
+
+
+def detect_type(body: bytes, content_type: str) -> str:
+    """``pdf``, ``html`` or ``disallowed``, from magic bytes first, then the header.
+
+    Only HTML and PDF are ever read. A PDF header with no ``%PDF-`` signature stays
+    ``pdf`` so the existing type-mismatch check reports it.
+    """
+    head = body[:16]
+    if head.startswith(b"%PDF-"):
+        return "pdf"
+    if any(head.startswith(magic) for magic in _REFUSED_MAGIC):
+        return "disallowed"
+    declared = (content_type or "").split(";", 1)[0].strip().lower()
+    if declared == "application/pdf" or "pdf" in declared:
+        return "pdf"
+    if declared in _HTML_TYPES:
+        return "html"
+    if declared in ("", "application/octet-stream") and _MARKUP.match(body[:512]):
+        return "html"
+    return "disallowed"
+
+
+def pdf_active_markers(body: bytes) -> tuple[str, ...]:
+    """Active-content names found in the raw PDF bytes, sorted.
+
+    ``#xx`` escapes inside names are decoded first (``/J#61vaScript``). Markers inside
+    compressed object streams are not visible here; the parser never executes anything,
+    and runs in a limited child process, so this layer is a refusal of the obvious.
+    """
+    decoded = _NAME_ESCAPE.sub(lambda m: bytes([int(m.group(1), 16)]), body)
+    return tuple(
+        name
+        for name in sorted(_ACTIVE_PDF_NAMES)
+        if re.search(rb"/" + name.encode() + rb"(?![A-Za-z0-9])", decoded)
+    )
+
+
+def parse_pdf_isolated(
+    body: bytes, max_pages: int, timeout_s: float = PDF_PARSE_TIMEOUT_S
+) -> tuple[str, int, bool, bool]:
+    """``(text, pages, parsed, aborted)`` from a limited child process.
+
+    ``aborted`` is true when the child timed out, died or hit its memory limit; a PDF
+    that merely fails to parse is ``parsed = False`` and ``aborted = False``.
+    """
+    import json
+    import subprocess
+    import sys
+
+    try:
+        done = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(WORKER),
+                str(max_pages),
+                str(PDF_MAX_TEXT_CHARS),
+            ],
+            input=body,
+            capture_output=True,
+            timeout=timeout_s,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return "", 0, False, True
+    except OSError:
+        return "", 0, False, True
+    if done.returncode == 3:
+        return "", 0, False, False
+    if done.returncode != 0:
+        return "", 0, False, True
+    try:
+        data = json.loads(done.stdout)
+        return str(data["text"]), int(data["pages"]), True, False
+    except (ValueError, KeyError, TypeError):
+        return "", 0, False, True

@@ -22,8 +22,8 @@ a later run re-checks the URL (FR-016a).
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
-import io
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -68,8 +68,11 @@ from crawler.contracts import (
 from crawler.guard import (
     SEVERE,
     UNSAFE_CONFIDENCE,
+    detect_type,
     host_only,
     injection_signals,
+    parse_pdf_isolated,
+    pdf_active_markers,
     refuse_url,
 )
 from crawler.lexicon import Lexicon, normalise
@@ -207,18 +210,7 @@ class Page:
     pages_read: int
     parsed: bool
     script_only: bool
-
-
-def _pdf_text(body: bytes) -> tuple[str, int, bool]:
-    import pdfplumber
-
-    try:
-        with pdfplumber.open(io.BytesIO(body)) as pdf:
-            pages = pdf.pages[:SAMPLE_MAX_PDF_PAGES]
-            text = "\n".join(page.extract_text() or "" for page in pages)
-            return text, len(pages), True
-    except Exception:
-        return "", 0, False
+    aborted: bool = False
 
 
 def _html_page(response: SafeResponse) -> Page:
@@ -251,10 +243,15 @@ def _html_page(response: SafeResponse) -> Page:
 
 
 def read_page(response: SafeResponse) -> Page:
+    """Parse a page of an allowed type (``detect_type``); PDFs in a limited child."""
     content_type = (response.headers.get("content-type") or "").lower()
-    if response.body.startswith(b"%PDF-") or "pdf" in content_type:
-        text, pages, parsed = _pdf_text(response.body)
-        return Page(Kind.PDF, text, "", (), pages, parsed, False)
+    if detect_type(response.body, content_type) == "pdf":
+        if pdf_active_markers(response.body):
+            return Page(Kind.PDF, "", "", (), 0, False, False)
+        text, pages, parsed, aborted = parse_pdf_isolated(
+            response.body, SAMPLE_MAX_PDF_PAGES
+        )
+        return Page(Kind.PDF, text, "", (), pages, parsed, False, aborted)
     return _html_page(response)
 
 
@@ -397,6 +394,31 @@ async def _classify(
     return labels, cost
 
 
+def _refused_type(
+    url: str,
+    response: SafeResponse,
+    reason: ReasonCode,
+    state: RunState,
+    norm: str,
+) -> SampleResult:
+    """A file the crawler will not open: recorded as a failed download, never parsed."""
+    kind = Kind.PDF if reason is ReasonCode.ACTIVE_PDF else Kind.WEB_PAGE
+    result = SampleResult(
+        url=url,
+        kind=kind,
+        sample_bytes=len(response.body),
+        pages_read=0,
+        downloadable=CheckResult.FAILED,
+        item_count=0,
+        reason=reason,
+        latency_s=response.latency_s,
+    )
+    state.samples[norm] = Sampled(
+        result=result, observed_at=response.observed_at, folded_text=""
+    )
+    return result
+
+
 async def _abort_severe(
     url: str,
     norm: str,
@@ -451,7 +473,15 @@ async def sample_content(
         response = await _fetch(services, url, robots)
     except Refused as refused:
         return ToolError(error=refused.reason, retryable=refused.reason in TRANSIENT)
-    page = read_page(response)
+    content_type = (response.headers.get("content-type") or "").lower()
+    kind_found = detect_type(response.body, content_type)
+    if kind_found == "disallowed":
+        return _refused_type(
+            args.url, response, ReasonCode.DISALLOWED_TYPE, state, norm
+        )
+    if kind_found == "pdf" and pdf_active_markers(response.body):
+        return _refused_type(args.url, response, ReasonCode.ACTIVE_PDF, state, norm)
+    page = await asyncio.to_thread(read_page, response)
     if services.safety.severe(f"{page.title}\n{page.text}"):
         return await _abort_severe(args.url, norm, probe, page.kind, state, services)
     state.seen.add_links([link for link, _ in page.links])
@@ -487,7 +517,9 @@ async def sample_content(
                     **base,
                     downloadable=CheckResult.FAILED,
                     item_count=0,
-                    reason=ReasonCode.TOO_LARGE_UNSAMPLED,
+                    reason=ReasonCode.PARSE_ABORTED
+                    if page.aborted
+                    else ReasonCode.TOO_LARGE_UNSAMPLED,
                 ),
                 "",
             )

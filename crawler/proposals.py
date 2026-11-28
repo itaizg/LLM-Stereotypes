@@ -156,6 +156,8 @@ def assemble(args: WriteProposalInput, state: RunState) -> Assembled:
         flags.add(Flag.UNSAFE_LEXICON)
     if sample is not None and sample.safety_category:
         notes.append(f"safety:{sample.safety_category}")
+    if sample is not None:
+        notes.append(f"verified_type:{sample.kind}")
     labels = Labels(
         origin=args.origin,
         kind=sample.kind if sample else None,

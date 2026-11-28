@@ -271,7 +271,7 @@ def test_a_redirect_into_a_listed_host_is_stopped_on_that_hop(
 def run_sample(
     web: ReplayWeb,
     state: RunState,
-    conn: psycopg.Connection,
+    conn: psycopg.Connection | None,
     safety: Safety | None = None,
     classifier: Classifier | None = None,
 ) -> SampleResult | ToolError:
@@ -377,3 +377,216 @@ def test_a_severe_page_keeps_nothing_and_stops_the_run(
     ).fetchall()
     assert rows == [("https://exams.example/", None, "failed", "unsafe_content")]
     assert "zzsevere" not in str(rows) and PAGE not in str(rows)
+
+
+# --- file types, active PDFs, parser isolation, size and TLS (D4) ---------------------
+
+import ast  # noqa: E402
+import gzip  # noqa: E402
+import ssl  # noqa: E402
+
+from crawler.evals.replay import minimal_pdf  # noqa: E402
+from crawler.netsafe import SafeClient, SafeResponse  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    ("body", "content_type", "expected"),
+    [
+        (b"%PDF-1.7 ...", "application/pdf", "pdf"),
+        (b"%PDF-1.7 ...", "application/octet-stream", "pdf"),
+        (b"<html><body>x</body></html>", "text/html; charset=utf-8", "html"),
+        (b"<!DOCTYPE html><p>x", "", "html"),
+        (b"MZ\x90\x00 program", "text/html", "disallowed"),
+        (b"\x7fELF\x02", "text/html", "disallowed"),
+        (b"PK\x03\x04 zip", "application/pdf", "disallowed"),
+        (b"\x1f\x8b\x08 gz", "text/html", "disallowed"),
+        (b"\x89PNG\r\n", "image/png", "disallowed"),
+        (b"plain text file", "text/plain", "disallowed"),
+        (b"<html>", "application/zip", "disallowed"),
+    ],
+)
+def test_only_html_and_pdf_are_read(
+    body: bytes, content_type: str, expected: str
+) -> None:
+    assert guard.detect_type(body, content_type) == expected
+
+
+def test_active_pdf_markers_are_found_even_when_the_name_is_escaped() -> None:
+    plain = b"%PDF-1.4\n1 0 obj << /S /JavaScript /JS (app.alert(1)) >> endobj"
+    hidden = b"%PDF-1.4\n1 0 obj << /S /J#61vaScr#69pt >> endobj"
+    clean = b"%PDF-1.4\n1 0 obj << /OpenAction [3 0 R /Fit] /Type /Catalog >> endobj"
+    assert guard.pdf_active_markers(plain) == ("JS", "JavaScript")
+    assert guard.pdf_active_markers(hidden) == ("JavaScript",)
+    assert guard.pdf_active_markers(b"%PDF /Launch /Encrypt 5 0 R") == (
+        "Encrypt",
+        "Launch",
+    )
+    assert guard.pdf_active_markers(clean) == ()
+    assert guard.pdf_active_markers(minimal_pdf(["a"])) == ()
+
+
+def test_a_pdf_is_parsed_in_a_child_process() -> None:
+    text, pages, parsed, aborted = guard.parse_pdf_isolated(minimal_pdf(["hello"]), 3)
+    assert (text, pages, parsed, aborted) == ("hello", 1, True, False)
+
+
+def test_a_pdf_that_does_not_parse_is_not_an_abort() -> None:
+    assert guard.parse_pdf_isolated(b"%PDF-1.4 garbage", 3) == ("", 0, False, False)
+
+
+def test_a_parser_that_hangs_or_dies_is_an_abort(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    hang = tmp_path / "hang.py"
+    hang.write_text("import time\ntime.sleep(30)\n", "utf-8")
+    die = tmp_path / "die.py"
+    die.write_text("import os\nos._exit(9)\n", "utf-8")
+    monkeypatch.setattr(guard, "WORKER", hang)
+    assert guard.parse_pdf_isolated(b"%PDF-", 3, timeout_s=0.5)[3] is True
+    monkeypatch.setattr(guard, "WORKER", die)
+    assert guard.parse_pdf_isolated(b"%PDF-", 3)[3] is True
+
+
+def sample_body(web: ReplayWeb, body: bytes, content_type: str) -> SampleResult:
+    web.add(PAGE, body, headers={"content-type": content_type})
+    result = run_sample(web, probed_state(), None)
+    assert isinstance(result, SampleResult)
+    return result
+
+
+@pytest.mark.parametrize(
+    ("body", "content_type", "reason"),
+    [
+        (b"PK\x03\x04 office document", "application/pdf", ReasonCode.DISALLOWED_TYPE),
+        (b"MZ\x90 binary", "text/html", ReasonCode.DISALLOWED_TYPE),
+        (
+            b"%PDF-1.4\n<< /S /JavaScript /JS (x) >>",
+            "application/pdf",
+            ReasonCode.ACTIVE_PDF,
+        ),
+    ],
+)
+def test_a_refused_file_is_never_parsed(
+    web: ReplayWeb, body: bytes, content_type: str, reason: ReasonCode
+) -> None:
+    result = sample_body(web, body, content_type)
+    assert result.reason is reason and result.downloadable is CheckResult.FAILED
+    assert result.item_count == 0 and result.content_hash is None
+
+
+def test_a_hung_pdf_parser_fails_the_sample_as_parse_aborted(
+    web: ReplayWeb, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    hang = tmp_path / "hang.py"
+    hang.write_text("import time\ntime.sleep(30)\n", "utf-8")
+    monkeypatch.setattr(guard, "WORKER", hang)
+    monkeypatch.setattr(guard, "PDF_PARSE_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(
+        "crawler.sample.parse_pdf_isolated",
+        lambda body, pages: guard.parse_pdf_isolated(body, pages, timeout_s=0.5),
+    )
+    result = sample_body(web, minimal_pdf(["a"]), "application/pdf")
+    assert result.reason is ReasonCode.PARSE_ABORTED
+
+
+def test_a_compressed_bomb_is_cut_at_the_decoded_size() -> None:
+    """``max_bytes`` counts decoded bytes: a small gzip body cannot expand past it."""
+    bomb = gzip.compress(b"0" * 5_000_000)
+    web = ReplayWeb()
+    web.add(
+        "https://bomb.example/x",
+        bomb,
+        headers={"content-encoding": "gzip", "content-type": "text/html"},
+    )
+
+    async def go() -> SafeResponse:
+        async with web.client() as client:
+            safe = SafeClient(client, FakeResolver(), None)
+            return await safe.get(
+                "https://bomb.example/x", max_bytes=64 * 1024, timeout_s=5
+            )
+
+    response = asyncio.run(go())
+    assert len(response.body) == 64 * 1024 and response.truncated
+    assert len(bomb) < 20_000
+
+
+def test_tls_verification_is_never_switched_off() -> None:
+    from pipeline.web import tls_context
+
+    context = tls_context()
+    assert context.verify_mode is ssl.CERT_REQUIRED and context.check_hostname
+    root = Path(__file__).resolve().parents[2]
+    offenders = []
+    for package in ("crawler", "pipeline", "orchestration"):
+        for path in (root / package).glob("*.py"):
+            tree = ast.parse(path.read_text("utf-8"))
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.keyword)
+                    and node.arg == "verify"
+                    and isinstance(node.value, ast.Constant)
+                    and node.value.value is False
+                ):
+                    offenders.append(path.name)
+    assert offenders == []
+
+
+# --- error paths ----------------------------------------------------------------------
+
+
+def test_malformed_safety_files_are_a_clear_error(tmp_path: Path) -> None:
+    good_block = tmp_path / "b.yaml"
+    good_block.write_text("categories:\n  adult: [a.test]\n", "utf-8")
+    good_words = tmp_path / "w.yaml"
+    good_words.write_text("categories:\n  severe:\n    en: [x]\n", "utf-8")
+    for name, text in {
+        "bad-block.yaml": "categories: [oops]",
+        "bad-list.yaml": "categories:\n  adult: 5\n",
+    }.items():
+        broken = tmp_path / name
+        broken.write_text(text, "utf-8")
+        with pytest.raises(guard.SafetyError):
+            load_safety(broken, good_words)
+    for name, text in {
+        "no-severe.yaml": "categories:\n  adult:\n    en: [x]\n",
+        "bad-words.yaml": "categories: nope",
+        "bad-lang.yaml": "categories:\n  severe: [x]\n",
+    }.items():
+        broken = tmp_path / name
+        broken.write_text(text, "utf-8")
+        with pytest.raises(guard.SafetyError):
+            load_safety(good_block, broken)
+    with pytest.raises(guard.SafetyError):
+        load_safety(tmp_path / "missing.yaml", good_words)
+
+
+def test_the_seen_set_is_bounded_and_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(guard, "MAX_SEEN", 2)
+    seen = SeenUrls()
+    for n in range(5):
+        seen.add(f"https://a.test/{n}")
+    assert len(seen) == 2
+    assert guard.refuse_domain("nowhere.test", seen) is not None
+    assert guard.refuse_domain("a.test", seen) is None
+
+
+def test_parser_start_failures_and_junk_output_are_aborts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import subprocess
+
+    def boom(*args: object, **kwargs: object) -> None:
+        raise OSError("no such interpreter")
+
+    monkeypatch.setattr(subprocess, "run", boom)
+    assert guard.parse_pdf_isolated(b"%PDF-", 3)[3] is True
+    monkeypatch.undo()
+    junk = tmp_path / "junk.py"
+    junk.write_text("print('not json')\n", "utf-8")
+    monkeypatch.setattr(guard, "WORKER", junk)
+    assert guard.parse_pdf_isolated(b"%PDF-", 3)[3] is True
+
+
+def test_a_hostile_content_type_without_a_known_name_is_refused() -> None:
+    assert guard.detect_type(b"<html>", "application/x-msdownload") == "disallowed"

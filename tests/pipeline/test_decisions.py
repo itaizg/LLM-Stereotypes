@@ -665,7 +665,7 @@ class TestFlaggedGroups:
         self, db: psycopg.Connection, dataset: DatasetBuilder
     ) -> None:
         seed(db, OFFICIAL_URL, flags=("prompt_injection_suspected",))
-        reject = {
+        reject: dict[str, object] = {
             "decision_id": decision_id_for(RUN_ID, "sha256:abc", [1]),
             "content_hash": "sha256:abc",
             "members": members((OFFICIAL_URL, 1, "official")),

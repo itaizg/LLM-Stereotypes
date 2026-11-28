@@ -120,6 +120,9 @@ class ReasonCode(StrEnum):
     PROMPT_INJECTION_SUSPECTED = "prompt_injection_suspected"
     UNSAFE_SOURCE = "unsafe_source"
     UNSAFE_CONTENT = "unsafe_content"
+    DISALLOWED_TYPE = "disallowed_type"
+    ACTIVE_PDF = "active_pdf"
+    PARSE_ABORTED = "parse_aborted"
 
 
 class ToolErrorCode(StrEnum):

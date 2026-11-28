@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 
 import httpx
 import pytest
@@ -149,7 +150,7 @@ def test_a_title_that_talks_to_the_model_is_cleaned_and_the_url_is_suspect() -> 
 
 
 def test_searches_ask_for_safe_results_and_exclude_listed_domains() -> None:
-    seen: dict[str, object] = {}
+    seen: dict[str, Any] = {}
 
     class Capture(Api):
         def handler(self, request: httpx.Request) -> httpx.Response:
@@ -161,5 +162,5 @@ def test_searches_ask_for_safe_results_and_exclude_listed_domains() -> None:
 
     run(Capture(), make_state(), keys={Provider.TAVILY: "t"})
     run(Capture(), make_state(), query="other", keys={Provider.BRAVE: "b"}, lang="pt")
-    assert "pornhub.com" in seen["tavily"]  # type: ignore[operator]
+    assert "pornhub.com" in seen["tavily"]
     assert seen["brave"] == "strict"
