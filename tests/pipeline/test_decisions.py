@@ -638,3 +638,38 @@ class TestOrigins:
         counts = origin_counts(db, state, catalog)
         exam = edition.split("-", 1)[0]
         assert counts[exam]["third_party"] == {"questions": 1, "keys": 0}
+
+
+class TestFlaggedGroups:
+    def test_approving_a_flagged_group_needs_acknowledgement(
+        self, db: psycopg.Connection, dataset: DatasetBuilder
+    ) -> None:
+        seed(db, OFFICIAL_URL, flags=("prompt_injection_suspected",))
+        before = len(events(dataset))
+        with pytest.raises(DecisionsError, match="acknowledge_flags"):
+            do_import(db, dataset, group((OFFICIAL_URL, 1, "official")))
+        assert len(events(dataset)) == before
+
+    def test_an_acknowledged_flagged_group_imports(
+        self, db: psycopg.Connection, dataset: DatasetBuilder
+    ) -> None:
+        seed(db, OFFICIAL_URL, flags=("prompt_injection_suspected",))
+        summary = do_import(
+            db,
+            dataset,
+            group((OFFICIAL_URL, 1, "official"), acknowledge_flags=True),
+        )
+        assert summary.approved == 1
+
+    def test_rejecting_a_flagged_group_needs_no_acknowledgement(
+        self, db: psycopg.Connection, dataset: DatasetBuilder
+    ) -> None:
+        seed(db, OFFICIAL_URL, flags=("prompt_injection_suspected",))
+        reject = {
+            "decision_id": decision_id_for(RUN_ID, "sha256:abc", [1]),
+            "content_hash": "sha256:abc",
+            "members": members((OFFICIAL_URL, 1, "official")),
+            "decision": "reject",
+            "reason": "suspicious",
+        }
+        assert do_import(db, dataset, reject).rejected == 1

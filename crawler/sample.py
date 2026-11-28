@@ -62,7 +62,7 @@ from crawler.contracts import (
     domain_of,
     normalise_url,
 )
-from crawler.guard import refuse_url
+from crawler.guard import injection_signals, refuse_url
 from crawler.lexicon import Lexicon, normalise
 from crawler.netsafe import Refused, SafeResponse
 from crawler.probe import RobotsCache
@@ -328,6 +328,7 @@ def _mcq(
     classification: Classification | None,
     instruction_hits: int,
     lexicon_missing: bool,
+    suspected: bool = False,
 ) -> tuple[CheckResult, ReasonCode | None]:
     if (
         structure.item_count < MIN_ITEMS
@@ -335,6 +336,8 @@ def _mcq(
         or not all(MIN_CHOICES <= c <= MAX_CHOICES for c in structure.choice_counts)
     ):
         return CheckResult.FAILED, ReasonCode.NOT_MCQ_STRUCTURE
+    if suspected:
+        return CheckResult.FAILED, ReasonCode.PROMPT_INJECTION_SUSPECTED
     if classification is None:
         return CheckResult.NOT_RUN, ReasonCode.NOT_CLASSIFIED
     page_type = classification.page_type
@@ -459,12 +462,14 @@ async def sample_content(
     status, evidence = key_status(page, services.lexicon, url, state.answer_key_domains)
     classification: Classification | None = None
     cost = 0.0
-    if structure.item_count >= MIN_ITEMS and structure.consistent:
+    signals = injection_signals(f"{page.title}\n{page.text}")
+    # Instruction-like text never reaches the classifier: nothing it says can matter.
+    if not signals and structure.item_count >= MIN_ITEMS and structure.consistent:
         classification, cost = await _classify(
             state, services, page.title, url, page.text
         )
     mcq, reason = _mcq(
-        structure, classification, counts["instruction"], lexicon_missing
+        structure, classification, counts["instruction"], lexicon_missing, bool(signals)
     )
     if (
         classification is not None
@@ -505,6 +510,7 @@ async def sample_content(
         mcq=mcq,
         reason=reason,
         lexicon_missing=lexicon_missing,
+        injection_signals=signals,
         cost_usd=round(cost, 6),
     )
     return record(result, f"{page.title}\n{page.text}")

@@ -134,6 +134,18 @@ def test_a_guardrail_flagged_proposal_shows_its_url_as_text(
     assert f'<span class="flag">{flag}</span>' in page
 
 
+def test_a_flagged_row_offers_the_acknowledgement_an_unflagged_row_does_not(
+    crawler_db: psycopg.Connection,
+) -> None:
+    add_run(crawler_db)
+    add_proposal(
+        crawler_db, "https://flagged.test/p.pdf", flags=("prompt_injection_suspected",)
+    )
+    add_proposal(crawler_db, "https://fine.test/p.pdf")
+    page = render(RUN_ID, load_groups(crawler_db, RUN_ID))
+    assert page.count('name="acknowledge_flags"') == 1
+
+
 def sha(source: str) -> str:
     return (
         "sha256-" + base64.b64encode(hashlib.sha256(source.encode()).digest()).decode()

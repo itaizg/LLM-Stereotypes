@@ -117,6 +117,7 @@ class ReasonCode(StrEnum):
     CONNECTION_ERROR = "connection_error"
     TOO_LARGE_UNSAMPLED = "too_large_unsampled"
     NOT_CLASSIFIED = "not_classified"
+    PROMPT_INJECTION_SUSPECTED = "prompt_injection_suspected"
 
 
 class ToolErrorCode(StrEnum):
@@ -143,6 +144,7 @@ class Flag(StrEnum):
     RESTRICTIVE_TERMS = "restrictive_terms"
     MEMORY_UNAVAILABLE = "memory_unavailable"
     REOPENED_AFTER_APPROVAL = "reopened_after_approval"
+    PROMPT_INJECTION_SUSPECTED = "prompt_injection_suspected"
 
 
 class RunStatus(StrEnum):
@@ -322,6 +324,7 @@ class SampleResult(Contract):
     mcq: CheckResult = CheckResult.NOT_RUN
     reason: ReasonCode | None = None
     lexicon_missing: bool = False
+    injection_signals: tuple[str, ...] = ()
     cost_usd: Usd = 0.0
     latency_s: Seconds = 0.0
     title: Title = ""

@@ -94,3 +94,23 @@ def test_incomplete_choices_are_refused(
 ) -> None:
     with pytest.raises(ValidationError):
         merge_choices(decision_skeletons(RUN_ID, groups)[0], choices)
+
+
+def test_the_acknowledgement_is_kept_on_approve_and_dropped_on_reject(
+    groups: list[Group],
+) -> None:
+    skeleton = decision_skeletons(RUN_ID, groups)[0]
+    approve = merge_choices(
+        skeleton,
+        {
+            "decision": "approve",
+            "exam": {"key": "enem", "new": False},
+            "edition_id": "enem-2024-d1",
+            "role": "paper",
+            "acknowledge_flags": True,
+        },
+    )
+    reject = merge_choices(
+        skeleton, {"decision": "reject", "reason": "no", "acknowledge_flags": True}
+    )
+    assert approve["acknowledge_flags"] is True and reject["acknowledge_flags"] is False

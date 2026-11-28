@@ -149,6 +149,8 @@ def assemble(args: WriteProposalInput, state: RunState) -> Assembled:
         flags.add(Flag.RESTRICTIVE_TERMS)
     if not state.memory.available:
         flags.add(Flag.MEMORY_UNAVAILABLE)
+    if (sample is not None and sample.injection_signals) or norm in state.suspect:
+        flags.add(Flag.PROMPT_INJECTION_SUSPECTED)
     labels = Labels(
         origin=args.origin,
         kind=sample.kind if sample else None,

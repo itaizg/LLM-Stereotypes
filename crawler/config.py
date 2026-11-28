@@ -75,6 +75,7 @@ REASON_CLASS: dict[ReasonCode, Literal["transient", "permanent"]] = {
     ReasonCode.NOT_MCQ_PAGE_TYPE: "permanent",
     ReasonCode.NO_INSTRUCTION_PHRASE: "permanent",
     ReasonCode.NOT_PROBED: "permanent",
+    ReasonCode.PROMPT_INJECTION_SUSPECTED: "permanent",
     ReasonCode.TIMEOUT: "transient",
     ReasonCode.HTTP_5XX: "transient",
     ReasonCode.CONNECTION_ERROR: "transient",

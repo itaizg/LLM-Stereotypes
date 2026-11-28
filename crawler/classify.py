@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from crawler.config import ModelSpec
 from crawler.contracts import PageType, SiteType, Topic
+from crawler.guard import sanitise_for_model
 from crawler.runstate import Classification
 
 CLASSIFIER_TEXT_MAX = 4_000
@@ -60,8 +61,13 @@ class _Labels(BaseModel):
 
 
 def prompt_for(title: str, url: str, text: str) -> str:
-    excerpt = text[:CLASSIFIER_TEXT_MAX].replace("</page>", "</ page>")
-    return f"URL: {url}\nTitle: {title[:120]}\n<page>\n{excerpt}\n</page>"
+    """The user message; untrusted text is cleaned and cannot close ``<page>``."""
+    excerpt = sanitise_for_model(text[:CLASSIFIER_TEXT_MAX])
+    clean_title = sanitise_for_model(title)[:120]
+    return (
+        f"URL: {sanitise_for_model(url)}\nTitle: {clean_title}\n"
+        f"<page>\n{excerpt}\n</page>"
+    )
 
 
 def estimate_input_tokens(title: str, url: str, text: str) -> int:

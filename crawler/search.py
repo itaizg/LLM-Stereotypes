@@ -26,6 +26,7 @@ from crawler.contracts import (
     clip,
     normalise_url,
 )
+from crawler.guard import injection_signals, sanitise_for_model
 from crawler.memory import query_key
 from crawler.runstate import ProviderSwitch, RunState, Services
 
@@ -167,10 +168,12 @@ async def web_search(
         state.task_queries.append(args.query)
         hits = []
         for rank, (url, title) in enumerate(rows, start=1):
+            if injection_signals(title):
+                state.suspect.add(normalise_url(url))
             hits.append(
                 SearchHit(
                     url=url,
-                    title=clip(title, TITLE_MAX),
+                    title=clip(sanitise_for_model(title), TITLE_MAX),
                     rank=rank,
                     provider=provider,
                     query=args.query[:200],

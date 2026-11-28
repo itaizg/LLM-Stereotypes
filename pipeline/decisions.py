@@ -34,6 +34,8 @@ from pipeline.manifests import (
 )
 
 FORMAT = "crawler-decisions/1"
+# Flags a reviewer must acknowledge before a group that carries one can be approved.
+ACKNOWLEDGE_FLAGS = frozenset({"prompt_injection_suspected", "unsafe_lexicon"})
 MAX_FILE_BYTES = 5 * 1024 * 1024
 EXAM_KEY_PATTERN = r"^[a-z][a-z0-9_]{1,40}$"
 
@@ -77,6 +79,8 @@ class Decision(_Strict):
     role: str | None = None
     published: date | None = None
     reason: str | None = Field(default=None, max_length=500)
+    # The reviewer has seen the guardrail flags on this group and approves anyway.
+    acknowledge_flags: bool = False
 
     @model_validator(mode="after")
     def _rules(self) -> Decision:
@@ -310,6 +314,16 @@ def validate_against_store(
                 raise DecisionsError(
                     f"{where}: {member.proposal_id} is not passed and cannot be "
                     f"approved"
+                )
+            raised = ACKNOWLEDGE_FLAGS & set(row.labels.get("flags") or ())
+            if (
+                decision.decision == "approve"
+                and raised
+                and not decision.acknowledge_flags
+            ):
+                raise DecisionsError(
+                    f"{where}: {member.proposal_id} is flagged "
+                    f"{', '.join(sorted(raised))}; set acknowledge_flags to approve"
                 )
         if decision.decision != "approve" or decision.exam is None:
             continue

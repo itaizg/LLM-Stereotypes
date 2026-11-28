@@ -115,6 +115,7 @@ class RunState:
     provider_switches: list[ProviderSwitch] = field(default_factory=list)
     found: dict[str, TicketInput] = field(default_factory=dict)
     seen: SeenUrls = field(default_factory=SeenUrls)
+    suspect: set[str] = field(default_factory=set)
     probes: dict[str, ProbeResult] = field(default_factory=dict)
     samples: dict[str, Sampled] = field(default_factory=dict)
     terms: dict[str, TermsResult] = field(default_factory=dict)

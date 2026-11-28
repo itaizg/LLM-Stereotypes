@@ -36,7 +36,13 @@ import psycopg
 
 from crawler.contracts import redact_url
 from crawler.netsafe import is_public
-from pipeline.decisions import FORMAT, GROUP_ROWS_WHERE, Decision, decision_id_for
+from pipeline.decisions import (
+    ACKNOWLEDGE_FLAGS,
+    FORMAT,
+    GROUP_ROWS_WHERE,
+    Decision,
+    decision_id_for,
+)
 from pipeline.manifests import REVIEW_ROLES
 
 
@@ -141,6 +147,7 @@ def merge_choices(
         "role": choices.get("role") if approve else None,
         "published": choices.get("published") if approve else None,
         "reason": None if approve else choices.get("reason"),
+        "acknowledge_flags": bool(choices.get("acknowledge_flags")) and approve,
     }
     Decision.model_validate(decision)
     return decision
@@ -192,6 +199,7 @@ function choicesOf(row) {
     role: value(row, "role"),
     published: value(row, "published"),
     reason: value(row, "reason"),
+    acknowledge_flags: value(row, "acknowledge_flags") === true,
     origins: origins,
   };
 }
@@ -210,6 +218,7 @@ function merge(skeleton, choices) {
     role: approve ? choices.role : null,
     published: approve ? choices.published : null,
     reason: approve ? null : choices.reason,
+    acknowledge_flags: approve && choices.acknowledge_flags,
   };
 }
 document.getElementById("save").addEventListener("click", () => {
@@ -253,7 +262,9 @@ PAGE = Template(
 <span>$count content group(s) to review</span>
 <label>Flag <select id="flag-filter"><option value="">all</option>
 <option value="restrictive_terms">restrictive_terms</option>
-<option value="lexicon_missing">lexicon_missing</option></select></label>
+<option value="lexicon_missing">lexicon_missing</option>
+<option value="prompt_injection_suspected">prompt_injection_suspected</option>
+</select></label>
 <label>Language <select id="lang-filter"><option value="">all</option>$languages
 </select></label>
 <button id="save" type="button">Save decisions</button>
@@ -390,6 +401,12 @@ def _row(index: int, group: Group, skeleton: Mapping[str, Any]) -> str:
         + "</select></label>"
         for m in group.members
     )
+    acknowledge = (
+        '<label class="flag"><input type="checkbox" name="acknowledge_flags"> '
+        "I have read the flags on this row and approve anyway</label>"
+        if any(f in ACKNOWLEDGE_FLAGS for f in flags)
+        else ""
+    )
     roles = "".join(f'<option value="{r}">{r}</option>' for r in REVIEW_ROLES)
     keywords = json.dumps(labels.get("keyword_counts", {}), ensure_ascii=False)
     label_text = (
@@ -427,7 +444,7 @@ def _row(index: int, group: Group, skeleton: Mapping[str, Any]) -> str:
         '<label>published <input type="text" name="published" '
         'placeholder="YYYY-MM-DD"></label>'
         '<label>reason <input type="text" name="reason"></label>'
-        f"{origin_controls}</td></tr>"
+        f"{acknowledge}{origin_controls}</td></tr>"
     )
 
 
