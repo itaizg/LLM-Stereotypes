@@ -1,0 +1,59 @@
+# Crawler security: threat model
+
+The crawler reads the open web with an LLM agent, so everything it fetches is untrusted:
+a page can try to steer the agent, attack a parser, point at an internal address, or
+simply be something it should not touch. This page lists each hazard, the layer that
+handles it, where it lives, the test that covers it and what a person sees.
+
+Specs: [FR-008a, FR-008b, FR-031a](../specs/003-crawler-agent/spec.md) and
+[research R16](../specs/003-crawler-agent/research.md). Everything in `crawler/guard.py`
+is deterministic and offline.
+
+**Status: all of this is tested offline only.** The guardrails have run against synthetic
+fixtures and a replayed web, never against the live web (T035, the paid live run, is the
+maintainer's). See "Not covered" before relying on any of it.
+
+## Threats and controls
+
+| Hazard | Control | Where | Test | What a person sees |
+|---|---|---|---|---|
+| Request to an internal or private address (SSRF), including through DNS and redirects | Every hop resolves, and every address must be public; the connection is pinned to the checked IP; at most 5 hops | `netsafe.py` | `tests/crawler/test_netsafe.py` | `non_public_address`, `bad_scheme`, `too_many_redirects` |
+| A site that does not allow crawling | robots.txt is read first for every hop; logins, paywalls and CAPTCHAs are not bypassed | `probe.py` | `tests/crawler/test_probe.py` | `blocked`, `login_wall`, `paywall`, `captcha` |
+| A page or search title steers the agent to a URL of its choosing (and data leaves in the query string) | A tool fetches only a URL the run has seen; overlong URLs and URLs with userinfo are refused before any request | `guard.py` (`SeenUrls`, `refuse_url`) | `tests/crawler/test_guard_layers.py` | tool error `url_not_from_results` or `bad_input`; no request in the log |
+| Prompt injection in page text or a search title | Hidden characters and spoofed delimiters removed; instruction-like text (en, he, es, pt) flagged; a flagged page is never sent to the classifier; the classifier's output is schema-constrained | `guard.py`, `classify.py`, `sample.py`, `search.py` | `test_guard_layers.py` with `fixtures/injection/cases.yaml`; the injection page in `fixtures/replay/manifest.yaml` | `prompt_injection_suspected` (a failed proposal for page text; a flag for a title) |
+| Approving a flagged source by accident | A group with `prompt_injection_suspected` or `unsafe_lexicon` needs `acknowledge_flags` to be approved; the review page shows the box only on those rows | `pipeline/decisions.py`, `review.py` | `tests/pipeline/test_decisions.py` (`TestFlaggedGroups`), `test_review.py` | import error naming the proposal |
+| Adult, illegal or other unsafe sources | Safe search at the provider; a hand-curated domain blocklist before any request and on every hop; the classifier's safety label (confidence at least 0.6) rejects; the lexicon only flags, because pharmacology, health and history exams are legitimate | `guard.py` (`Safety`), `blocklist.yaml`, `safety.yaml`, `classify.py`, `search.py`, `probe.py` | `test_guard_layers.py`, `test_search.py`, replay fixtures | `unsafe_source`, `unsafe_content`, flag `unsafe_lexicon` |
+| The worst category (sexual content involving minors) | One lexicon hit aborts the sample; nothing of the page is kept (no excerpt, title, hash or link); the URL is reduced to its host; a rejected record is written; the run escalates (exit 5) | `sample.py` (`_abort_severe`), `proposals.py` | `test_guard_layers.py` (`test_a_severe_page_keeps_nothing_and_stops_the_run`, synthetic marker terms only) | `unsafe_content`, a host-only row, run status `escalated` |
+| An executable, archive or other file served as a page | Only HTML and PDF are read, decided by magic bytes first and `Content-Type` second | `guard.py` (`detect_type`) | `test_guard_layers.py` | `disallowed_type` |
+| A PDF with active content | Raw bytes are scanned for JavaScript, Launch, embedded-file, rich-media, form-submission and encryption markers, with `#xx`-escaped names decoded | `guard.py` (`pdf_active_markers`) | `test_guard_layers.py` | `active_pdf` |
+| A PDF that crashes or exhausts the parser | The PDF is parsed in a child process with a 10 s timeout and CPU and memory limits; the child imports nothing of the crawler | `pdf_worker.py`, `guard.py` (`parse_pdf_isolated`) | `test_guard_layers.py` | `parse_aborted` |
+| A compressed body that expands past the size cap | Caps count decoded bytes (`aiter_bytes`) | `netsafe.py` | `test_guard_layers.py` (`test_a_compressed_bomb_is_cut_at_the_decoded_size`) | a truncated sample |
+| Man-in-the-middle on a fetch | Certificate verification is on for every client; a test fails if any `verify=False` appears | `pipeline/web.py` | `test_guard_layers.py` (`test_tls_verification_is_never_switched_off`) | not applicable |
+| Credentials in a URL leaking to Langfuse or a report | Userinfo removed and credential-looking query values masked (`token`, `key`, `sig`, `x-amz-*`, `x-goog-*`, ...) in trace content and review text; stored URLs are intact at rest | `contracts.py` (`redact_url`), `tracing.py`, `review.py` | `test_contracts.py`, `test_tracing_export.py`, `test_review.py` | `***` in the value |
+| Secrets in traces and logs | API keys and headers are redacted when an attribute is set, so every sink gets the redacted value | `tracing.py` | `tests/crawler/test_tracing.py` | `***` |
+| Script or link injection in the review page | Every crawled string is escaped; a strict CSP blocks remote loads; a link is clickable only for a public http(s) URL without userinfo, and never for evidence or for a flagged proposal | `review.py` | `test_review.py` | the URL as text |
+| A decision that leaves a mirror undecided | An import must list every current member of the group | `pipeline/decisions.py` | `tests/pipeline/test_decisions.py` | import error naming the missing proposal |
+
+## Not covered
+
+- **No malware scanning.** Type and active-content checks look at magic bytes and a fixed
+  set of PDF names. Markers inside compressed PDF object streams are not seen. The
+  parser never executes anything and runs in a limited child process, but a zero-day in
+  the PDF library is not something this page can rule out. On platforms that do not enforce
+  `RLIMIT_AS` (macOS generally does not) only the timeout and CPU limit apply.
+- **The blocklist is hand-curated and incomplete.** It stops the obvious domains. The
+  second layer is the classifier, and the third is a person reading the review page.
+- **The classifier is probabilistic.** A confident wrong "safe" is possible, and so is a
+  false "unsafe" on a legitimate exam. The 0.6 threshold has not been tuned on real
+  data. A false positive costs one source (`--refresh` retries it).
+- **The injection patterns are phrases, not understanding.** A paraphrase or another
+  language gets through; the schema-constrained classifier output and the human review
+  are what bound the damage.
+- **The severe lexicon is small** and needs a native-speaker review; one miss means that
+  page's text passes through the normal sample path (it is still never stored, since
+  the crawler stores no question text).
+- **In `full` trace mode the agent's transcript includes the URLs it was shown**, with
+  credential values masked but the rest intact, because the trace is how a run is
+  debugged. Use `CRAWLER_TRACE_CONTENT=metadata` where that is not acceptable.
+- **No live run has happened.** Everything above is verified against synthetic fixtures
+  and a replayed web only.
