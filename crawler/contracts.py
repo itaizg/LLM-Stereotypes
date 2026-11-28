@@ -134,6 +134,7 @@ class ToolErrorCode(StrEnum):
     BAD_INPUT = "bad_input"
     UNKNOWN_TOOL = "unknown_tool"
     STORE_ERROR = "store_error"
+    URL_NOT_FROM_RESULTS = "url_not_from_results"
     TIMEOUT = "timeout"
 
 

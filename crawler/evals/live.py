@@ -87,6 +87,7 @@ async def _evaluate(
     rows: list[dict[str, object]] = []
     for item in items:
         verdict, reason = "failed", None
+        state.seen.add(item.url)  # the labelled set is the maintainer's own list
         probe = await probe_url(UrlInput(url=item.url), state, services, robots)
         if isinstance(probe, ProbeResult) and probe.reachable is CheckResult.PASSED:
             result = await sample_content(

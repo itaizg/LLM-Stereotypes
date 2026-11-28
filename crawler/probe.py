@@ -40,6 +40,7 @@ from crawler.contracts import (
     domain_of,
     normalise_url,
 )
+from crawler.guard import refuse_url
 from crawler.netsafe import Refused, SafeClient, SafeResponse
 from crawler.runstate import RunState, Services
 from pipeline.web import USER_AGENT
@@ -210,6 +211,9 @@ async def probe_url(
     args: UrlInput, state: RunState, services: Services, robots: RobotsCache
 ) -> ProbeResult | ToolError:
     url = args.url
+    if (refused_url := refuse_url(url, state.seen)) is not None:
+        state.skips.append(f"{refused_url.error}:{normalise_url(url)}")
+        return refused_url
     norm = normalise_url(url)
     host = domain_of(url)
     if host in state.dead_hosts and not state.config.refresh:
@@ -267,6 +271,7 @@ async def probe_url(
         and status.last_size_bytes == size
         and status.last_etag == etag
     )
+    state.seen.add(response.final_url)
     result = ProbeResult(
         url=url,
         final_url=response.final_url,

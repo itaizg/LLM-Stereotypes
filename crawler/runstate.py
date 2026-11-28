@@ -31,6 +31,7 @@ from crawler.contracts import (
     TermsResult,
     TicketInput,
 )
+from crawler.guard import SeenUrls
 from crawler.lexicon import Lexicon
 from crawler.memory import CrawlerMemory, NullMemory
 from crawler.netsafe import SafeClient
@@ -113,6 +114,7 @@ class RunState:
     providers_down: set[Provider] = field(default_factory=set)
     provider_switches: list[ProviderSwitch] = field(default_factory=list)
     found: dict[str, TicketInput] = field(default_factory=dict)
+    seen: SeenUrls = field(default_factory=SeenUrls)
     probes: dict[str, ProbeResult] = field(default_factory=dict)
     samples: dict[str, Sampled] = field(default_factory=dict)
     terms: dict[str, TermsResult] = field(default_factory=dict)

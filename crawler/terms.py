@@ -14,6 +14,7 @@ from bs4 import BeautifulSoup, Tag
 
 from crawler.config import TERMS_MAX_BYTES, TERMS_RETRIES, TERMS_TIMEOUT_S
 from crawler.contracts import EXCERPT_MAX, TermsInput, TermsResult, ToolError, clip
+from crawler.guard import refuse_domain
 from crawler.lexicon import normalise
 from crawler.netsafe import Refused, SafeResponse
 from crawler.probe import RobotsCache
@@ -90,6 +91,8 @@ async def read_terms(
     args: TermsInput, state: RunState, services: Services, robots: RobotsCache
 ) -> TermsResult | ToolError:
     domain = args.domain.lower()
+    if (refused_domain := refuse_domain(domain, state.seen)) is not None:
+        return refused_domain
     cached = state.terms.get(domain)
     if cached is not None:
         return cached
@@ -105,6 +108,7 @@ async def read_terms(
         for node in soup(["script", "style", "noscript"]):
             node.decompose()
         restrictive, excerpt = restrictive_excerpt(soup.get_text(" "))
+        state.seen.add(page.final_url)
         result = TermsResult(
             domain=domain,
             terms_url=page.final_url,

@@ -176,6 +176,7 @@ async def web_search(
                     query=args.query[:200],
                 )
             )
+            state.seen.add(url)
             state.found.setdefault(
                 normalise_url(url),
                 TicketInput(url=url, query=args.query[:200], provider=provider),

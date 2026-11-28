@@ -18,6 +18,7 @@ from psycopg.types.json import Jsonb
 
 from crawler.config import RunConfig
 from crawler.contracts import Provider, normalise_url, proposal_id_for
+from crawler.guard import SeenUrls
 from crawler.lexicon import load_lexicon
 from crawler.memory import DeadHost, QueryTried, QueryYield
 from crawler.netsafe import SafeClient
@@ -174,7 +175,10 @@ class FakeDetector:
 
 def make_state(**config: object) -> RunState:
     return RunState(
-        config=RunConfig.model_validate({"run_id": RUN_ID, **config}), now=lambda: NOW
+        config=RunConfig.model_validate({"run_id": RUN_ID, **config}),
+        now=lambda: NOW,
+        # Tool tests call a tool directly; the provenance gate has its own tests.
+        seen=SeenUrls(strict=False),
     )
 
 

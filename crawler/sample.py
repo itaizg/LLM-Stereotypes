@@ -62,6 +62,7 @@ from crawler.contracts import (
     domain_of,
     normalise_url,
 )
+from crawler.guard import refuse_url
 from crawler.lexicon import Lexicon, normalise
 from crawler.netsafe import Refused, SafeResponse
 from crawler.probe import RobotsCache
@@ -383,6 +384,8 @@ async def _classify(
 async def sample_content(
     args: UrlInput, state: RunState, services: Services, robots: RobotsCache
 ) -> SampleResult | ToolError:
+    if (refused_url := refuse_url(args.url, state.seen)) is not None:
+        return refused_url
     norm = normalise_url(args.url)
     probe = state.probes.get(norm)
     if probe is None or probe.reachable is not CheckResult.PASSED:
@@ -393,6 +396,7 @@ async def sample_content(
     except Refused as refused:
         return ToolError(error=refused.reason, retryable=refused.reason in TRANSIENT)
     page = read_page(response)
+    state.seen.add_links([link for link, _ in page.links])
     base: dict[str, Any] = {
         "url": args.url,
         "kind": page.kind,
