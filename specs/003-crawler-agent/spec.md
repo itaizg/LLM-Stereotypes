@@ -79,9 +79,12 @@ proposal, revision, decision and exam/edition fields.
 1. **Given** a completed run with 12 `passed` and 30 `failed` proposals, **When** the
    review page is generated, **Then** it lists exactly the 12 `passed` proposals, one row
    per content group, with their labels, check results, evidence links and flags.
-2. **Given** a proposal whose site's terms restrict scraping or research use, **When** it
-   is shown for review, **Then** it carries a visible restrictive-terms flag and an
-   excerpt of the terms, and the maintainer may still approve or reject it.
+2. **Given** a proposal whose site's terms restrict scraping or research use and whose
+   domain the maintainer has recorded consent for, **When** it is shown for review,
+   **Then** it carries a visible restrictive-terms flag and an excerpt of the terms, and
+   the maintainer may still approve or reject it. **Given** such a site without recorded
+   consent, **Then** nothing was fetched from it, and its candidates are listed under
+   "Waiting for consent" with no decision controls (FR-012a).
 3. **Given** a crawled page whose title contains markup or script, **When** the review
    page shows it, **Then** the text is shown as inert text and never executed.
 4. **Given** the maintainer approves a proposal, **When** the decision is saved, **Then**
@@ -151,7 +154,18 @@ proposals.
 - A search result redirects through several hosts, and one hop is private or disallowed:
   the request chain stops at that hop and the reason is recorded.
 - A PDF is served with a mismatched content type, for example `text/html` with PDF bytes:
-  the downloadability check fails with a mismatch reason.
+  the downloadability check fails with a mismatch reason. A PDF served with a generic
+  type (`application/octet-stream`) or none passes on its signature (FR-013).
+- A site's terms forbid use without consent and the maintainer has not recorded consent:
+  the candidate is not requested or sampled; it is recorded as `consent_required` and
+  listed for the maintainer, and a later run checks it once consent is recorded
+  (FR-012a).
+- A page's questions are only in a file it links: the page records the file's URL
+  (`linked_file_url`), and the file is checked as a candidate of its own (FR-013a).
+- A URL a person approved is found again by a later run: it is not probed or sampled
+  again unless the maintainer asks for a refresh (FR-016b).
+- A page holds only an answer key, with no questions: it is never proposed on its own.
+  Keys are found only as the key status of a question source (FR-014).
 - A page shows its questions only after a script runs: the downloadability check fails
   with reason `script_only`.
 - A page timed out in one run: it is re-checked in a run at least 7 days later, up to 3
@@ -177,8 +191,8 @@ proposals.
   created from the first approved decision. A later approval for the same exam adds
   editions and does not create a second exam.
 - An approved source's answer key changes after approval, for example a corrected key
-  is published: a new revision is created, the source returns to review, and the
-  questions it keys are marked for reprocessing (FR-021b).
+  is published: a refresh run finds it, a new revision is created, the source returns
+  to review, and the questions it keys are marked for reprocessing (FR-021b).
 - An official and a third-party key disagree for the same question: both stay recorded
   with their origin, and neither overwrites the other.
 
@@ -252,18 +266,35 @@ proposals.
   4. **Answer key located.**
 - **FR-012**: If the reachability check fails, checks 2–4 MUST be recorded as `not_run`,
   and the candidate's content MUST NOT be requested.
+- **FR-012a**: Before a candidate is requested, the crawler MUST read its site's terms of
+  use. If they forbid scraping, copying or research use without consent and the
+  maintainer has not recorded consent for that domain (a committed, reviewed
+  `crawler/consent.yaml`; a listed domain covers its subdomains), the candidate MUST NOT
+  be requested or sampled: it is recorded as `failed` with reason `consent_required` and
+  checks 1–4 `not_run`, and the review page lists it under "Waiting for consent" with no
+  decision controls. A redirect to another site MUST pass the same check before the
+  probe can pass. Such a URL MUST NOT be re-checked until consent for its domain is
+  recorded; the next run then checks it.
 - **FR-013**: The downloadability check MUST pass only if one of these holds:
-  - for a PDF, its file signature and declared content type agree;
+  - for a PDF, it starts with the `%PDF-` signature and its declared content type is a
+    PDF type, a generic one (`application/octet-stream` and the like) or absent; a
+    declared type naming something else (HTML, an image) fails with `type_mismatch`;
   - for a web page, its questions are present in the served page or in a linked file,
     not only after a script runs.
+- **FR-013a**: When a web page links an exam or answer-key PDF, its proposal MUST record
+  that file's URL (`linked_file_url`). The page's own checks never vouch for the file:
+  the file is a candidate of its own and MUST pass checks 1–3 (reachability and robots
+  included) before it is `passed`, so the downloader always has a validated URL.
 - **FR-014**: The multiple-choice check MUST pass only if all three of these hold:
   - the sample has at least 5 items, each a question stem followed directly by a block
-    of 3–5 choices, with the same number of choices across items;
+    of 3–10 choices, with the same number of choices across items;
   - the page is classified as a past paper, practice test, question bank or answer key
     with confidence of at least 0.7;
   - if a lexicon exists for the page's detected language, the sample has at least one
     exam-instruction phrase.
-  A plain numbered list, or an article that only quotes questions, MUST NOT pass.
+  A plain numbered list, or an article that only quotes questions, MUST NOT pass. A
+  standalone answer key (answers without their questions) MUST NOT be proposed on its
+  own; keys are found only as the key status of a question source (FR-015).
 - **FR-015**: The answer-key check MUST record one status with its evidence:
   - `linked_file`: a link whose anchor text or filename matches answer-key terms;
   - `inline`: answer markers appear in the sample;
@@ -277,6 +308,10 @@ proposals.
   type mismatch). A later run MUST re-check a transiently failed URL only after 7 days,
   and at most 3 times in all. A permanently failed URL MUST NOT be re-checked unless the
   maintainer asks for a refresh.
+- **FR-016b**: A URL whose current revision a person approved MUST NOT be probed or
+  sampled again by a later run (`skipped_approved`, with no request sent), unless the
+  maintainer asks for a refresh. Only a refresh run can therefore find the change that
+  FR-021b acts on.
 - **FR-017**: Content sampling MUST be bounded to at most 2 MB or the first 3 PDF pages.
 - **FR-018**: The crawler MUST detect each sampled page's language with a confidence. If
   confidence is below 0.8, the language MUST be `unknown`. If the language is unknown or
@@ -302,8 +337,8 @@ proposals.
 - **FR-021a**: A proposal MUST get a new revision only on a material change: a change in
   the sampled content's hash, its validation status, its failure reason, its key status, or any label value.
   A change in classifier confidence alone MUST NOT create a revision.
-- **FR-021b**: When a new revision of an already-approved source changes its sampled
-  content or its key status, the source MUST go back to review. Every question and key
+- **FR-021b**: When a refresh run (FR-016b) finds a new revision of an already-approved
+  source that changes its sampled content or its key status, the source MUST go back to review. Every question and key
   already derived from it MUST be marked for reprocessing downstream. A changed answer
   key MUST always trigger reprocessing of the questions it keys.
 - **FR-022**: Each hand-off ticket MUST record its input, output, completeness, owner,
@@ -412,6 +447,9 @@ proposals.
 - **Host slot**: a shared reservation that spaces requests to one host by at least 5
   seconds, across all runs and the downloader.
 - **Crawler memory**: queries tried, dead hosts and yield per query, kept across runs.
+- **Recorded consent**: a domain whose restrictive terms the site owner has waived in
+  writing, listed by the maintainer in `crawler/consent.yaml` with the date and where
+  the evidence is kept (FR-012a).
 
 ## Success Criteria *(mandatory)*
 
@@ -462,6 +500,22 @@ proposals.
 - Q: Should later runs check again a URL that failed in an earlier run? → A: Only
   transient failures (timeouts, server errors), after 7 days and at most 3 times;
   permanent failures are never re-checked without a refresh (FR-016a).
+
+### Session 2026-11-30
+
+- Q: May the crawler sample a source whose terms forbid use without consent? → A: No.
+  Terms are read before the candidate is requested; without recorded consent nothing
+  is fetched, and the source waits in a consent list (FR-012a; spec 001 FR-007 is
+  amended to allow only bounded, unstored validation samples before approval).
+- Q: Where does the downloader find a paper that a page only links? → A: The page's
+  proposal records `linked_file_url`; the file is validated as its own candidate
+  (FR-013a).
+- Q: Should a later run process a URL that was already approved? → A: No, unless the
+  maintainer asks for a refresh (FR-016b).
+- Q: Must a PDF's declared content type say PDF? → A: No. A generic or missing type
+  passes on the signature; a type naming something else still fails (FR-013).
+- Q: How many choices may an item have? → A: 3 to 10 (FR-014).
+- Q: Should a standalone answer key be proposed? → A: Never on its own (FR-014).
 
 ## Assumptions
 

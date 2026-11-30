@@ -48,7 +48,12 @@ The ticket is thin: it holds references and outcomes, not logs.
   (FR-016). A ticket is `pending` only in memory, before `write_proposal` commits. A
   stored ticket is always `passed` or `failed`.
 - **`checks_run`:** counts checks whose result is not `not_run`. When reachability fails,
-  `checks_run = 1` and the other three are `not_run` (FR-012).
+  `checks_run = 1` and the other three are `not_run` (FR-012). A `consent_required`
+  ticket has all four `not_run` (`checks_run = 0`): nothing was requested (FR-012a).
+- **`checks.downloadable.linked_file_url`:** present when a web page links its exam or
+  key PDF (FR-013a). It tells the downloader where the paper is; the file's own ticket
+  carries its validation. The downloader fetches only an approved URL, never one that
+  is merely linked from an approved page.
 - **Units:** every quantity field carries its unit in the name and in the schema
   (research R11).
 - **No question text:** there is no free-text field beyond enums, URLs and hashes

@@ -142,10 +142,10 @@ It needs a Postgres (`PIPELINE_DSN`). See `specs/001-exam-data-aggregation/quick
 
 ### The crawler agent
 
-It never approves anything, edits the catalog or downloads a full file.
+It never approves anything, edits the catalog or downloads a full file. It reads a site's terms before anything else on it: a site whose terms forbid use without consent is not sampled until the maintainer records written consent in `crawler/consent.yaml`. A URL that was already approved is not processed again unless the run is a `--refresh`.
 
 1. `uv run python -m crawler run` prints the budget (500 searches, $10 of model spend and 100 turns by default) and asks for approval on the terminal before spending anything. `uv run python -m crawler approve` gives a 30-day *standing* approval for unattended runs; it is bound to the exact models, prices and limits, and a change to any of them voids it.
-2. `uv run python -m crawler review RUN_ID` writes a local review page, one row per group of identical files. Approve or reject each group, then save the decisions file.
+2. `uv run python -m crawler review RUN_ID` writes a local review page, one row per group of identical files. Approve or reject each group, then save the decisions file. Sites waiting for consent are listed separately, with nothing to decide.
 3. `uv run python -m pipeline import-decisions decisions-RUN_ID.json` records the decisions in the ledger. A decision must cover its whole group. Only sources approved this way become fetchable.
 
 **Orchestration and tracing (spec 004).** `uv run python -m crawler trigger` serves a local run trigger on `127.0.0.1:8765` behind a bearer token; the n8n workflow in `orchestration/n8n/` calls it on a schedule or by webhook and sends one email for every outcome except *completed* and *skipped*. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, every run, LLM call and tool step is exported to a self-hosted Langfuse over OTLP. `CRAWLER_TRACE_CONTENT=full` sends prompt and response text too (with credentials in URLs masked); `metadata` sends none. Each finished span also prints one structured console line. Steps: `orchestration/n8n/README.md` and `specs/004-crawler-orchestration/quickstart.md`.

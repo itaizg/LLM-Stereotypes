@@ -19,7 +19,7 @@ All thresholds live in `crawler/config.py`.
 | `KeyStatus` | `linked_file`, `inline`, `likely`, `not_found` |
 | `CheckResult` | `passed`, `failed`, `not_run` |
 | `ValidationStatus` | `pending`, `passed`, `failed` (constitution ticket enum) |
-| `ReasonCode` (permanent) | `blocked`, `login_wall`, `paywall`, `captcha`, `non_public_address`, `bad_scheme`, `too_many_redirects`, `http_4xx`, `type_mismatch`, `script_only`, `not_mcq_structure`, `not_mcq_page_type`, `no_instruction_phrase`, `not_probed`, `prompt_injection_suspected`, `unsafe_source`, `unsafe_content`, `disallowed_type`, `active_pdf`, `parse_aborted` |
+| `ReasonCode` (permanent) | `blocked`, `login_wall`, `paywall`, `captcha`, `non_public_address`, `bad_scheme`, `too_many_redirects`, `http_4xx`, `type_mismatch`, `script_only`, `not_mcq_structure`, `not_mcq_page_type`, `no_instruction_phrase`, `not_probed`, `prompt_injection_suspected`, `unsafe_source`, `unsafe_content`, `disallowed_type`, `active_pdf`, `parse_aborted`, `consent_required` (re-checked once consent is recorded, FR-012a) |
 | `ReasonCode` (transient) | `timeout`, `http_5xx`, `connection_error`, `too_large_unsampled`, `not_classified` (classifier skipped for cost) |
 | `Flag` | `lexicon_missing`, `restrictive_terms`, `memory_unavailable`, `reopened_after_approval`, `prompt_injection_suspected`, `unsafe_lexicon` |
 | `RunStatus` | `running`, `completed`, `stopped_at_limit`, `escalated`, `failed` |
@@ -66,7 +66,8 @@ Field lists are in [contracts/tools.md](contracts/tools.md). In brief:
   - `language`, `language_confidence`;
   - `site_type`, `page_type`, `topic`, each with a confidence;
   - `keyword_counts: dict[category, int]`, `instruction_hits`;
-  - `key_status`, `key_evidence`, `content_hash`, `cost_usd`, `latency_s`.
+  - `key_status`, `key_evidence`, `content_hash`, `cost_usd`, `latency_s`;
+  - `linked_file_url | None`: a web page's linked exam or key PDF (FR-013a).
 - **`TermsResult`**: `terms_url | None`, `excerpt` (≤300), `restrictive`.
 
 ### Labels (FR-019)
@@ -82,11 +83,15 @@ Field lists are in [contracts/tools.md](contracts/tools.md). In brief:
 - **Run and content:** `revision: int ≥ 1`, `run_id`, `content_hash | None`.
 - **Labels:** `labels`.
 - **Checks:** `checks: {reachable, downloadable, mcq, key_located}`, each a
-  `CheckResult` with its evidence.
+  `CheckResult` with its evidence. `downloadable.linked_file_url` is the page's linked
+  exam or key PDF, if any (FR-013a). It is a pointer for the reviewer and the
+  downloader: the file is validated as its own candidate and proposal.
 - **Outcome:** `validation_status`, `reason | None`, `reason_class: transient |
   permanent | None`.
 - **Fingerprint:** `material_fingerprint`, the SHA-256 of `(content_hash,
-  validation_status, reason, reason_class, key_status, labels without confidences)`.
+  validation_status, reason, reason_class, key_status, labels without confidences)`,
+  plus `linked_file_url` when one is set (so proposals without one keep the
+  fingerprint they had before the field existed).
   The reason is included so that a change such as `timeout` → `blocked` writes a new
   revision rather than keeping the old reason.
 
@@ -96,7 +101,7 @@ Field lists are in [contracts/tools.md](contracts/tools.md). In brief:
 - `reachable = failed` ⇒ the other three checks are `not_run`, and `content_hash` is
   null (FR-012).
 - `mcq = passed` requires all three of:
-  - `item_count ≥ 5` and `choices_consistent`, with each choice count in 3–5;
+  - `item_count ≥ 5` and `choices_consistent`, with each choice count in 3–10;
   - a `page_type` among the four exam types, with confidence ≥ 0.7;
   - `instruction_hits ≥ 1`, unless the language is `unknown` or has no lexicon. In that
     case the proposal carries the flag `lexicon_missing` (FR-014, FR-018).
@@ -262,7 +267,10 @@ running ──5 consecutive failures of one tool──> escalated (exit 5)
 running ──unhandled error──> failed
 ```
 
-**URL re-check (FR-016a)**, at planning time in a later run:
+**URL re-check (FR-016a, FR-016b)**, at planning time in a later run:
+- current revision approved by a person: skip (`skipped_approved`, no request), unless
+  `refresh`;
+- `consent_required`: skip until the domain is in `crawler/consent.yaml`, then check;
 - permanent failure: skip, unless `refresh`;
 - transient failure: re-check only if `last_checked_at` is at least 7 days ago and
   `transient_attempts` < 3;

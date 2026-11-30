@@ -250,7 +250,11 @@ store, and compare per-question content hashes and snapshot row counts with the 
   evidence. It MUST also be approved before it is fetched, unless its URL matches an
   `auto_fetch` pattern the maintainer committed for its exam in the catalog. Such a file is
   stored and logged, but it is linked to an edition (FR-009) only by an approval.
-  Candidates may also come from the crawler agent (spec 003). They enter the ledger only
+  The crawler's bounded validation sample (spec 003 FR-017) is not a fetch in this
+  sense: it reads at most 2 MB or the first 3 PDF pages, stores no content (only counts,
+  hashes and URLs), is never used as an artifact or as evidence, and is never taken from
+  a site whose terms forbid use without consent the maintainer has recorded (spec 003
+  FR-012a). Candidates may also come from the crawler agent (spec 003). They enter the ledger only
   through `pipeline import-decisions`, which records the maintainer's approval or
   rejection; a crawler candidate carries its labels, evidence and origin (`official` or
   `third_party`).

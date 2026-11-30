@@ -80,8 +80,16 @@ through `netsafe` (address and redirect policy) and `slots` (host spacing).
   - `non_public_address`, `bad_scheme`, `too_many_redirects`;
   - `unsafe_source` (host on the blocklist, also checked on every redirect hop);
   - `blocked` (robots.txt);
+  - `consent_required` (FR-012a): after robots.txt allows the path, the site's terms
+    are read (the `read_terms` cache), and a site whose terms forbid use without consent
+    the maintainer has recorded in `crawler/consent.yaml` is never requested. The probe
+    result is `reachable = not_run` with that reason. A redirect that lands on another
+    site runs the same check before the probe can pass;
+  - `skipped_approved` (a tool error, not a failure): the URL's current revision was
+    approved by a person, so a later run leaves it alone unless it has `refresh` set
+    (FR-016b);
   - a dead host (memory) or a permanent failure (`crawler_url_status`), unless the run
-    has `refresh` set.
+    has `refresh` set. `consent_required` is re-checked once consent is recorded.
 - **Result:**
   - `reachable = passed` only for a 2xx final status, with robots allowing the path and
     no login, paywall or CAPTCHA signal;
@@ -120,10 +128,16 @@ through `netsafe` (address and redirect policy) and `slots` (host spacing).
   keyword counts and key status (research R13). The thresholds are in
   `crawler/config.py`.
 - **Downloadable:**
-  - **PDF:** the `%PDF-` signature and the content type agree. Otherwise the result is
-    `type_mismatch`.
+  - **PDF:** the `%PDF-` signature, with a declared PDF type, a generic one
+    (`application/octet-stream`, `binary/octet-stream`, `application/x-download`, ...)
+    or none. A declared type that names something else is `type_mismatch`.
   - **Web page:** the items are present in the served HTML, or a linked file has the
-    exam or key terms. Otherwise the result is `script_only`.
+    exam or key terms. Otherwise the result is `script_only`. The first linked PDF with
+    exam or key terms is returned as `linked_file_url` (FR-013a); the agent probes and
+    samples it as a candidate of its own.
+- **Structure:** an item is a stem followed directly by 3–10 choices (A–J, ①–⑩, (1)–(10),
+  and ten-letter Korean and Hebrew sequences). A standalone answer key has no items, so
+  it is never proposed on its own (FR-014).
 
 ## 4. `read_terms(domain: str) -> TermsResult`
 
@@ -131,8 +145,10 @@ through `netsafe` (address and redirect policy) and `slots` (host spacing).
   restricts scraping, copying or research use."
 - **Limits:** 10 s timeout, 1 retry, at most 256 KB read, and an excerpt of at most 300
   characters. The result is cached per domain per run.
-- **Effect:** a source is never failed for its terms. `restrictive = true` adds the flag
-  `restrictive_terms` for the reviewer.
+- **Effect:** `restrictive = true` adds the flag `restrictive_terms` for the reviewer.
+  `probe_url` calls the same code before it requests a candidate (FR-012a), so the
+  agent need not call this tool itself; a site whose restrictive terms have no recorded
+  consent is never sampled.
 
 ## 5. `write_proposal(url: str, origin: Origin, exam_name_stated: str | None, exam_year_stated: int | None) -> HandoffTicket`
 
