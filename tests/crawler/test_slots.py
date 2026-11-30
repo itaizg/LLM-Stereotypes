@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import UTC, datetime
 
 import psycopg
-from crawler_fakes import FakeReserve, VirtualClock
+from crawler_fakes import EPOCH, FakeReserve, VirtualClock
 
-from crawler.slots import HostSlots, postgres_reserve
+from crawler.slots import MAX_REBOOKS, HostSlots, postgres_reserve
 
 
 def run(slots: HostSlots, hosts: list[str]) -> list[datetime]:
@@ -62,3 +62,46 @@ def test_the_postgres_reservation_is_used_as_is(crawler_db: psycopg.Connection) 
     assert wait == 0.0
     assert (second - first).total_seconds() == 5.0
     assert 0 < wait2 <= 5.0
+
+
+class LateClock(VirtualClock):
+    """Wakes ``late_s`` after the requested time, ``times`` times."""
+
+    def __init__(self, late_s: float, times: int) -> None:
+        super().__init__()
+        self.late_s = late_s
+        self.times = times
+
+    async def sleep(self, seconds: float) -> None:
+        extra = self.late_s if self.times > 0 else 0.0
+        self.times -= 1
+        await super().sleep(seconds + extra)
+
+
+def test_a_late_wake_up_books_again_so_sends_stay_spaced() -> None:
+    """Spacing holds between sends, not only between reservations (FR-010)."""
+    clock = LateClock(late_s=6.0, times=1)
+    reserve = FakeReserve(clock)
+    reserve.last["a.test"] = 0.0  # another process sent at t=0
+    slots = HostSlots(reserve, clock, interval_s=5.0, concurrency=8)
+    (slot,) = run(slots, ["a.test"])
+    # Booked t=5 but woke at t=11; booked again and sent at its new slot.
+    assert slots.rebooked == 1
+    assert slot.timestamp() - EPOCH == clock.now() == 11.0
+    assert reserve.last["a.test"] == 11.0
+
+
+def test_a_slight_delay_is_tolerated_and_rebooking_is_bounded() -> None:
+    clock = LateClock(late_s=0.5, times=1)
+    slots = HostSlots(FakeReserve(clock), clock, interval_s=5.0, concurrency=8)
+    run(slots, ["a.test", "a.test"])
+    assert slots.rebooked == 0
+    # A loop that is always late, behind a host someone else keeps booking.
+    stalled = LateClock(late_s=10.0, times=99)
+
+    def busy(host: str, interval_s: float) -> tuple[float, datetime]:
+        return interval_s, datetime.fromtimestamp(EPOCH + stalled.now(), UTC)
+
+    slots = HostSlots(busy, stalled, interval_s=5.0, concurrency=8)
+    run(slots, ["b.test"])
+    assert slots.rebooked == MAX_REBOOKS
