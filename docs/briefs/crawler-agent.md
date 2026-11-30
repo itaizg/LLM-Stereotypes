@@ -11,7 +11,7 @@ Find sources of exam-like multiple-choice questions on the open web, both raw PD
 **Tools (5, each with a contract, a description and its own limits):**
 1. `web_search(query, provider, lang)` returns ranked URLs. ≤20 results per call, 10 s timeout, 2 retries.
 2. `probe_url(url)` returns HTTP status, final URL, content type, size in bytes, the robots.txt verdict, and login/paywall/CAPTCHA signals. 10 s timeout, 2 retries, reads ≤64 KB. It reads the site's terms before the candidate: a site whose terms forbid use without consent is not requested until the maintainer records consent in `crawler/consent.yaml` (`consent_required`). A URL whose current revision was approved is not probed again unless the run is a refresh.
-3. `sample_content(url)` reads a bounded sample: ≤2 MB or the first 3 PDF pages, 30 s timeout, 1 retry. It returns counts, hashes and URLs, never question text:
+3. `sample_content(url)` reads a bounded sample: ≤2 MB; of a PDF the first 3 pages, extended up to 10 until the sample holds 5 items; 30 s timeout, 1 retry. It returns counts, hashes and URLs, never question text:
    - **Structure:** the number of items where a stem is followed directly by a block of 3–10 choices, and whether the choice count is consistent across items.
    - **Question marks:** the share of stems ending in `?` or a full-width `？`. This is a signal only, since many exam stems are not questions.
    - **Language:** the detected page language (BCP-47) with a confidence. Below 0.8 confidence, the language is `unknown`.

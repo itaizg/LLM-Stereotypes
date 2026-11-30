@@ -108,7 +108,8 @@ through `netsafe` (address and redirect policy) and `slots` (host spacing).
 - **Precondition:** a passing `probe_url` for this URL in this run. Otherwise the tool
   returns `not_run_unreachable` and sends no request (FR-012).
 - **Limits:**
-  - at most 2 MB, or the first 3 PDF pages (FR-017);
+  - at most 2 MB; of a PDF, the first 3 pages, extended up to 10 while the sample holds
+    fewer than 5 items (FR-017);
   - 30 s timeout;
   - 1 retry;
   - classifier cost of at most $0.02 per call, checked before the call. Over the budget,

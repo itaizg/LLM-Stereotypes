@@ -141,7 +141,8 @@ Defined in [contracts/handoff-ticket.md](contracts/handoff-ticket.md): `input`,
 | `normalised_url` | text | UNIQUE (`normalised_url`, `revision`) (FR-021) |
 | `url`, `domain` | text | |
 | `run_id` | text | FK → `crawler_runs` |
-| `content_hash` | text NULL | indexed; the content group key (FR-023a) |
+| `content_hash` | text NULL | indexed; the content group key (FR-023a); for a PDF it covers the declared file size |
+| `full_file_sha256` | text NULL | set by `pipeline fetch` when an approved group's full files differ; the group key becomes `content_hash + '+' + its first 16 hex digits` (FR-023b; schema version 5) |
 | `labels`, `checks` | jsonb | |
 | `validation_status`, `reason`, `reason_class` | text | |
 | `material_fingerprint` | text | |
@@ -220,7 +221,7 @@ matches a fresh `schema.sql` store.
 | `review` (existing) | unchanged: `source_id`, `decision`, `edition_id`, `role`, `published`, `reason`; + `decision_id` | import-decisions |
 | `exam_added` (new) | `exam_key`, `name`, `body`, `language`, `domain`, `decision_id`, `proposal_id`, `revision`, `evidence` | import-decisions (FR-028) |
 | `domain_allowlisted` (new) | `exam_key`, `domain`, `origin`, `decision_id` | import-decisions (FR-026) |
-| `review_reopened` (new) | `source_id`, `proposal_id`, `from_revision`, `to_revision`, `changed: [content|key]` | import-decisions' reopen sweep, which runs on every import and on `--reopen-only` (FR-021b) |
+| `review_reopened` (new) | `source_id`, `proposal_id`, `from_revision`, `to_revision`, `changed: [content|key|full_file]` | import-decisions' reopen sweep, which runs on every import and on `--reopen-only` (FR-021b); `full_file` comes from `pipeline fetch` (FR-023b) |
 
 **Dedupe keys** make every repeat import a no-op (FR-026):
 - `exam_added`: `exam_key`;

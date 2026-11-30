@@ -13,7 +13,7 @@ the model to build the page.
   "decisions": [
     {
       "decision_id": "dec_<sha256(run_id|group content_hash|revisions)[:16]>",
-      "content_hash": "sha256:…",           // the content group (FR-023a)
+      "content_hash": "sha256:…",           // the content group key (FR-023a, FR-023b)
       "members": [                           // every URL in the group, with the revision shown
         {"proposal_id": "prop_1f3c…", "revision": 1, "primary": true,  "origin": "official"},
         {"proposal_id": "prop_77ab…", "revision": 2, "primary": false, "origin": "third_party"}
@@ -44,7 +44,9 @@ the model to build the page.
   or `inline`, because the `exams` table requires `publishes_keys`.
 - **`reject`:** needs `reason`.
 - **Whole group:** the members must include every current member of the group: the
-  run's `passed`, non-`stale_superseded` proposals with the same `content_hash`. A
+  run's `passed`, non-`stale_superseded` proposals with the same group key: the
+  `content_hash`, plus `+` and 16 hex digits of the full file's hash once `pipeline
+  fetch` has split a group whose files differ (FR-023b). A
   decision that leaves one out (a mirror, say) is refused, naming the missing
   proposal. A listed member that has since left the group is the stale case below.
 - **Flags:** an `approve` whose member carries `prompt_injection_suspected` or
@@ -52,7 +54,7 @@ the model to build the page.
 - **`exam.key`:** matches `^[a-z][a-z0-9_]{1,40}$`. `new` must agree with the catalog
   view: an existing key with `new: true` is an error.
 - **Members:** every member's `proposal_id` exists and carries an `origin`. All
-  members share `content_hash`.
+  members share the group key.
 
 ## Import outcome per decision (FR-026)
 

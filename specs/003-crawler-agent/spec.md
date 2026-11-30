@@ -253,7 +253,9 @@ proposals.
 - **FR-009**: The crawler MUST honour robots.txt for its user agent. It MUST NOT bypass
   logins, paywalls or CAPTCHAs, and MUST NOT retry a source recorded as `blocked`.
 - **FR-010**: Requests to the same host MUST be at least 5 seconds apart across all
-  concurrent crawler runs and the downloader.
+  concurrent crawler runs and the downloader. The spacing applies to sends, not only to
+  reserved times: a caller that wakes more than 1 s after its reserved slot MUST
+  reserve again before sending (at most 3 times).
 
 **Validation**
 
@@ -312,7 +314,9 @@ proposals.
   sampled again by a later run (`skipped_approved`, with no request sent), unless the
   maintainer asks for a refresh. Only a refresh run can therefore find the change that
   FR-021b acts on.
-- **FR-017**: Content sampling MUST be bounded to at most 2 MB or the first 3 PDF pages.
+- **FR-017**: Content sampling MUST be bounded to at most 2 MB. A PDF sample MUST be its
+  first 3 pages, extended one page at a time up to 10 only while it holds fewer than 5
+  items, so a cover or long instructions do not fail a real paper.
 - **FR-018**: The crawler MUST detect each sampled page's language with a confidence. If
   confidence is below 0.8, the language MUST be `unknown`. If the language is unknown or
   has no lexicon, the proposal MUST be flagged `lexicon_missing`.
@@ -351,9 +355,15 @@ proposals.
 **Review and import**
 
 - **FR-023a**: Proposals whose sampled content has the same hash MUST form one content
-  group. The group's primary URL MUST be an `official` one when there is one, otherwise
+  group. For a PDF the hash also covers the file's declared size (an unencoded
+  `Content-Length`), because the sample covers only its first pages: two papers that
+  share those pages almost always differ in size, while mirrors of one file do not. The group's primary URL MUST be an `official` one when there is one, otherwise
   the first found. The other URLs MUST be kept as alternates, each with its own labels
   and its own origin.
+- **FR-023b**: After `pipeline fetch` has the full files, members of one approved group
+  whose full-file SHA-256 differ MUST each go back to review (`review_reopened` with
+  `changed: [full_file]`), and the review page MUST show each as a group of its own,
+  flagged `full_file_differs`.
 - **FR-024**: Each run MUST generate a review page with one row per content group of
   `passed` proposals. It
   MUST show the labels, check results, evidence links, and the restrictive-terms and
@@ -516,6 +526,14 @@ proposals.
   passes on the signature; a type naming something else still fails (FR-013).
 - Q: How many choices may an item have? → A: 3 to 10 (FR-014).
 - Q: Should a standalone answer key be proposed? → A: Never on its own (FR-014).
+- Q: Why bound the sample at all, and how far? → A: Reading a whole unapproved file is
+  the acquisition approval gates, and the bound also caps cost and exposure to hostile
+  files. A PDF sample is 3 pages, extended up to 10 until it holds 5 items (FR-017).
+- Q: Can papers that share their first pages be approved as one? → A: Not by accident:
+  the PDF group hash covers the file size (FR-023a), and the downloader splits an
+  approved group whose full files differ (FR-023b).
+- Q: Is host spacing between reservations or sends? → A: Sends: a late caller reserves
+  again (FR-010).
 
 ## Assumptions
 

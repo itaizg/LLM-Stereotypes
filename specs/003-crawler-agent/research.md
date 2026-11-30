@@ -118,7 +118,10 @@ when the task that adds them runs, and exact versions are pinned in `uv.lock` th
   ```
 
   The row lock serialises reservations, and the database clock is the one clock for
-  every process. The caller sleeps `max(0, wait_s)` and then sends. Every request goes
+  every process. The caller sleeps `max(0, wait_s)` and then sends. A caller that wakes
+  more than 1 s late (a busy event loop) reserves again and waits for the new slot, up
+  to 3 times, so the spacing holds between sends and not only between reserved times.
+  DNS is resolved before the reservation; only connecting and sending follow it. Every request goes
   through it: probe, robots.txt, sample, terms and each redirect hop. Search API calls
   are exempt, because they have their own rate limits.
 - **Rationale:** FR-010 asks for spacing across *concurrent* runs and the downloader.
@@ -271,7 +274,7 @@ when the task that adds them runs, and exact versions are pinned in `uv.lock` th
 ## R13. Deterministic signals: MCQ structure, language, key status, content hash
 
 - **Decision:**
-  - **Structure:** after de-tagging (HTML) or pdfplumber text of the first 3 pages, a
+  - **Structure:** after de-tagging (HTML) or pdfplumber text of the first 3 pages (up to 10, FR-017), a
     regex-and-scan detector finds stems followed directly by 3–5 choice lines. It covers
     these markers:
     - `A)` / `(A)` / `A.`;
@@ -291,7 +294,12 @@ when the task that adds them runs, and exact versions are pinned in `uv.lock` th
     4. `not_found` otherwise.
   - **Content hash:** SHA-256 of the NFKC-normalised, whitespace-collapsed sample text,
     so a mirror that serves the same PDF bytes or the same text groups with the
-    original (FR-023a).
+    original (FR-023a). For a PDF it also covers the declared file size (an unencoded
+    `Content-Length`). Chunked hashing was considered and rejected: the crawler never
+    reads past its sample, so it cannot fingerprint the rest of a file however it is
+    split. The size is a cheap whole-file signal; the downloader's full-file SHA-256
+    is the final check (FR-023b). A mirror served without a `Content-Length` lands in
+    a group of its own, which costs one extra review row, never a wrong approval.
 - **Rationale:** these are cheap, testable checks on synthetic fixtures. Only site type,
   page type and topic need the LLM.
 - **Alternatives:** an LLM judging MCQ shape (costly; the brief requires structural
