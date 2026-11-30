@@ -39,6 +39,7 @@ from crawler.netsafe import is_public
 from pipeline.decisions import (
     ACKNOWLEDGE_FLAGS,
     FORMAT,
+    GROUP_KEY_SQL,
     GROUP_ROWS_WHERE,
     Decision,
     decision_id_for,
@@ -67,7 +68,12 @@ class Group:
 
 
 def load_groups(conn: psycopg.Connection, run_id: str) -> list[Group]:
-    """The run's current ``passed`` proposals, grouped by sampled-content hash."""
+    """The run's current ``passed`` proposals, grouped by sampled-content hash.
+
+    The key also carries the full file's hash once ``pipeline fetch`` found that an
+    approved group's files differ (FR-023b), so such members come back as rows of
+    their own.
+    """
     if (
         conn.execute(
             "SELECT 1 FROM crawler_runs WHERE run_id = %s", (run_id,)
@@ -76,7 +82,7 @@ def load_groups(conn: psycopg.Connection, run_id: str) -> list[Group]:
     ):
         raise LookupError(f"unknown run {run_id}")
     rows = conn.execute(
-        "SELECT proposal_id, revision, url, labels, checks, content_hash "
+        f"SELECT proposal_id, revision, url, labels, checks, {GROUP_KEY_SQL} "
         f"FROM crawler_proposals WHERE {GROUP_ROWS_WHERE} "
         "ORDER BY created_at, proposal_id",
         (run_id,),
@@ -404,10 +410,18 @@ def _row(index: int, group: Group, skeleton: Mapping[str, Any]) -> str:
     labels = primary.labels
     flags = sorted({f for m in group.members for f in m.labels.get("flags", [])})
     clickable = not any(_is_inert_flag(f) for f in flags)
+    if "+" in group.content_hash:
+        flags = [*flags, "full_file_differs"]
     shown = [
         f
         for f in flags
-        if f in {"restrictive_terms", "lexicon_missing", "reopened_after_approval"}
+        if f
+        in {
+            "restrictive_terms",
+            "lexicon_missing",
+            "reopened_after_approval",
+            "full_file_differs",
+        }
         or _is_inert_flag(f)
     ]
     alternates = "".join(

@@ -123,6 +123,10 @@ GROUP_ROWS_WHERE = (
     "run_id = %s AND validation_status = 'passed' "
     "AND review_state <> 'stale_superseded' AND content_hash IS NOT NULL"
 )
+# A group's key: the sampled-content hash, plus the start of the full file's hash once
+# ``pipeline fetch`` has found that the group's full files differ (FR-023b). It is what
+# a decision's ``content_hash`` names.
+GROUP_KEY_SQL = "content_hash || COALESCE('+' || left(full_file_sha256, 16), '')"
 
 
 def decision_id_for(run_id: str, content_hash: str, revisions: list[int]) -> str:
@@ -178,6 +182,7 @@ class MemberRow:
     review_state: str
     labels: Mapping[str, Any]
     checks: Mapping[str, Any]
+    group_key: str | None = None
 
 
 @dataclass
@@ -244,13 +249,13 @@ def _member_rows(
     for member in decision.members:
         shown = conn.execute(
             "SELECT url, domain, content_hash, validation_status, review_state, "
-            "labels, "
-            "checks FROM crawler_proposals WHERE proposal_id = %s AND revision = %s",
+            f"labels, checks, {GROUP_KEY_SQL} FROM crawler_proposals "
+            "WHERE proposal_id = %s AND revision = %s",
             (member.proposal_id, member.revision),
         ).fetchone()
         if shown is None or member.proposal_id not in latest:
             continue
-        url, domain, digest, status, review_state, labels, checks = shown
+        url, domain, digest, status, review_state, labels, checks, key = shown
         rows[member.proposal_id] = MemberRow(
             member.proposal_id,
             latest[member.proposal_id],
@@ -262,6 +267,7 @@ def _member_rows(
             review_state,
             labels,
             checks,
+            key,
         )
     return rows
 
@@ -278,7 +284,7 @@ def _require_whole_group(
         str(pid)
         for (pid,) in conn.execute(
             f"SELECT DISTINCT proposal_id FROM crawler_proposals "
-            f"WHERE {GROUP_ROWS_WHERE} AND content_hash = %s",
+            f"WHERE {GROUP_ROWS_WHERE} AND {GROUP_KEY_SQL} = %s",
             (run_id, decision.content_hash),
         ).fetchall()
     }
@@ -305,7 +311,7 @@ def validate_against_store(
                     f"{where}: {member.proposal_id} revision {member.revision} not "
                     f"found"
                 )
-            if row.content_hash != decision.content_hash:
+            if row.group_key != decision.content_hash:
                 raise DecisionsError(f"{where}: members must share the group's content")
         _require_whole_group(conn, file.run_id, decision)
         for member in decision.members:
@@ -552,6 +558,81 @@ def reopen_sweep(conn: psycopg.Connection, ledger: Path, at: str) -> int:
             at=at,
         )
         count += 1
+    return count
+
+
+def full_file_sweep(conn: psycopg.Connection, ledger: Path, at: str) -> int:
+    """Split approved crawler groups whose full files differ; return sources reopened.
+
+    A group is formed on the sampled content (FR-023a), which covers only part of a
+    file. After ``pipeline fetch`` has the whole files, members of one approved group
+    whose SHA-256 differ were never the same paper: each is sent back to review
+    (``review_reopened``, ``changed: [full_file]``), and its full-file hash is stored
+    so the review page shows it as a group of its own (FR-023b).
+    """
+    state = replay_ledger(read_ledger(ledger))
+    fetched: dict[str, tuple[str, str]] = {}  # proposal_id -> (source_id, sha256)
+    for sid, source in state.sources.items():
+        if (
+            source.method != "crawler"
+            or source.proposal_id is None
+            or source.decision != "approved"
+        ):
+            continue
+        record = next(
+            (
+                f
+                for f in reversed(source.fetches)
+                if f.outcome == "fetched" and f.sha256
+            ),
+            None,
+        )
+        if record is not None and record.sha256 is not None:
+            fetched[source.proposal_id] = (sid, record.sha256.removeprefix("sha256:"))
+    if not fetched:
+        return 0
+    rows = conn.execute(
+        "SELECT p.proposal_id, p.revision, p.run_id, p.content_hash "
+        "FROM crawler_proposals p WHERE p.proposal_id = ANY(%s) "
+        "AND p.review_state = 'approved' AND p.full_file_sha256 IS NULL "
+        "AND p.content_hash IS NOT NULL AND p.revision = (SELECT max(q.revision) "
+        "FROM crawler_proposals q WHERE q.proposal_id = p.proposal_id) "
+        "ORDER BY p.proposal_id",
+        (list(fetched),),
+    ).fetchall()
+    groups: dict[tuple[str, str], list[tuple[str, int]]] = {}
+    for pid, revision, run_id, digest in rows:
+        groups.setdefault((str(run_id), str(digest)), []).append(
+            (str(pid), int(revision))
+        )
+    count = 0
+    for members in groups.values():
+        if len({fetched[pid][1] for pid, _ in members}) < 2:
+            continue
+        events: list[tuple[str, dict[str, object]]] = []
+        with conn.transaction():
+            for pid, revision in members:
+                sid, digest = fetched[pid]
+                conn.execute(
+                    "UPDATE crawler_proposals SET full_file_sha256 = %s, "
+                    "review_state = 'unreviewed' WHERE proposal_id = %s "
+                    "AND revision = %s",
+                    (digest, pid, revision),
+                )
+                events.append(
+                    (
+                        "review_reopened",
+                        {
+                            "source_id": sid,
+                            "proposal_id": pid,
+                            "from_revision": state.sources[sid].revision or revision,
+                            "to_revision": revision,
+                            "changed": ["full_file"],
+                        },
+                    )
+                )
+            append_events(ledger, events, at=at)
+        count += len(members)
     return count
 
 

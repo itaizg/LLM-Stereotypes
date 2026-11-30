@@ -328,6 +328,10 @@ def _fetch(args: argparse.Namespace) -> int:
             summary = asyncio.run(run())
         except ValueError as error:
             raise UsageError(str(error)) from None
+        # Spec 003 FR-023b: an approved crawler group whose full files differ is split.
+        split = decisions.full_file_sweep(conn, Path(args.ledger), _now())
+    if split:
+        print(f"fetch: {split} source(s) back to review: full files differ in a group")
     print(
         f"fetch: fetched={summary.fetched} unchanged={summary.unchanged} "
         f"refused={summary.refused} errors={summary.errors} skipped={summary.skipped} "

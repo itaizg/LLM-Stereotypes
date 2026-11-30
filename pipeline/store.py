@@ -32,10 +32,11 @@ MIGRATIONS = Path(__file__).parent / "migrations"
 
 # The version ``schema.sql`` creates, and the migrations bringing an older store to it:
 # each (version, file) runs when the store is below that version, in order.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 _MIGRATIONS = (
     (3, MIGRATIONS / "003_crawler.sql"),
     (4, MIGRATIONS / "004_crawler_orchestration.sql"),
+    (5, MIGRATIONS / "005_full_file.sql"),
 )
 
 # A stored request time more than this far ahead of now is clock skew, not a pending

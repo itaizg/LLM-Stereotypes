@@ -728,16 +728,28 @@ class TestSchemaVersion3:
         assert schema_version(db) == SCHEMA_VERSION
         assert apply_schema(db) is False
 
-    def test_a_version_3_store_migrates_to_version_4(
+    def test_a_version_3_store_migrates_to_the_latest(
         self, db: psycopg.Connection
     ) -> None:
         """Spec 004: a spec 003 store gains the approvals table and approval_id."""
         fresh = _shape(db)
         db.execute("ALTER TABLE crawler_runs DROP COLUMN approval_id")
         db.execute("DROP TABLE crawler_budget_approvals")
+        db.execute("ALTER TABLE crawler_proposals DROP COLUMN full_file_sha256")
         db.execute("UPDATE schema_version SET version = 3")
         assert apply_schema(db) is True
-        assert schema_version(db) == 4
+        assert schema_version(db) == SCHEMA_VERSION
+        assert _shape(db) == fresh
+
+    def test_a_version_4_store_gains_the_full_file_column(
+        self, db: psycopg.Connection
+    ) -> None:
+        """Spec 003 FR-023b."""
+        fresh = _shape(db)
+        db.execute("ALTER TABLE crawler_proposals DROP COLUMN full_file_sha256")
+        db.execute("UPDATE schema_version SET version = 4")
+        assert apply_schema(db) is True
+        assert schema_version(db) == 5
         assert _shape(db) == fresh
 
     def test_the_migration_keeps_existing_rows(

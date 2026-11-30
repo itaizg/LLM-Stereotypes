@@ -322,6 +322,8 @@ CREATE TABLE IF NOT EXISTS crawler_proposals (
                                                  'stale_superseded')),
     observed_at          timestamptz NOT NULL,
     created_at           timestamptz NOT NULL DEFAULT now(),
+    -- Set by `pipeline fetch` when an approved group's full files differ (FR-023b).
+    full_file_sha256     text,
     PRIMARY KEY (proposal_id, revision),
     UNIQUE (normalised_url, revision),
     CHECK ((validation_status = 'failed') = (reason IS NOT NULL))
@@ -350,7 +352,7 @@ CREATE TABLE IF NOT EXISTS crawler_url_status (
     last_etag          text
 );
 
-INSERT INTO schema_version (id, version) VALUES (true, 4) ON CONFLICT (id) DO NOTHING;
+INSERT INTO schema_version (id, version) VALUES (true, 5) ON CONFLICT (id) DO NOTHING;
 
 -- ---------------------------------------------------------------------------
 -- questions_flat: one row per live question with its current key and preferred

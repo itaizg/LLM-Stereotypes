@@ -163,13 +163,16 @@ from psycopg.types.json import Jsonb  # noqa: E402
 
 from pipeline import __main__ as pipeline_cli  # noqa: E402
 from pipeline.decisions import (  # noqa: E402
+    GROUP_KEY_SQL,
     ImportSummary,
+    full_file_sweep,
     import_decisions,
     origin_counts,
     suspended_sources,
 )
 from pipeline.manifests import (  # noqa: E402
     LedgerEvent,
+    append_event,
     catalog_view,
     load_catalog,
     read_ledger,
@@ -569,6 +572,74 @@ class TestReopen:
         assert pipeline_cli.main(["import-decisions", "--reopen-only", *args]) == 0
         assert "reopened=1" in capsys.readouterr().out
         assert pipeline_cli.main(["import-decisions", *args]) == 2
+
+
+class TestFullFileSweep:
+    """FR-023b: a group approved on its sample is split when its full files differ."""
+
+    def approve_and_fetch(
+        self, db: psycopg.Connection, dataset: DatasetBuilder, mirror_sha: str
+    ) -> None:
+        seed(db, OFFICIAL_URL)
+        seed(db, MIRROR_URL)
+        do_import(
+            db,
+            dataset,
+            group((OFFICIAL_URL, 1, "official"), (MIRROR_URL, 1, "third_party")),
+        )
+        for url, sha in ((OFFICIAL_URL, "a" * 64), (MIRROR_URL, mirror_sha)):
+            append_event(
+                dataset.ledger_path,
+                "fetch",
+                {
+                    "source_id": source_id_for(url),
+                    "outcome": "fetched",
+                    "sha256": sha,
+                    "media_type": "application/pdf",
+                    "bytes": 10,
+                    "http_status": 200,
+                },
+                at="2026-11-25T00:00:00Z",
+            )
+
+    def sweep(self, db: psycopg.Connection, dataset: DatasetBuilder) -> int:
+        return full_file_sweep(db, dataset.ledger_path, "2026-11-25T01:00:00Z")
+
+    def test_identical_files_stay_approved(
+        self, db: psycopg.Connection, dataset: DatasetBuilder
+    ) -> None:
+        self.approve_and_fetch(db, dataset, "a" * 64)
+        assert self.sweep(db, dataset) == 0
+        assert events(dataset, "review_reopened") == []
+
+    def test_differing_files_are_reopened_once_and_reviewed_apart(
+        self, db: psycopg.Connection, dataset: DatasetBuilder
+    ) -> None:
+        self.approve_and_fetch(db, dataset, "b" * 64)
+        assert self.sweep(db, dataset) == 2
+        assert self.sweep(db, dataset) == 0
+        reopened = events(dataset, "review_reopened")
+        assert [e.fields["changed"] for e in reopened] == [["full_file"]] * 2
+        state = replay_ledger(read_ledger(dataset.ledger_path))
+        assert state.sources[source_id_for(MIRROR_URL)].decision == "pending"
+        keys = db.execute(
+            f"SELECT {GROUP_KEY_SQL} FROM crawler_proposals ORDER BY 1"
+        ).fetchall()
+        assert [k for (k,) in keys] == [
+            "sha256:abc+aaaaaaaaaaaaaaaa",
+            "sha256:abc+bbbbbbbbbbbbbbbb",
+        ]
+        # Each is now its own group: deciding one alone is a whole group.
+        summary = do_import(
+            db,
+            dataset,
+            group((MIRROR_URL, 1, "third_party"), digest="sha256:abc+bbbbbbbbbbbbbbbb"),
+        )
+        assert summary.approved == 1
+        mirror = replay_ledger(read_ledger(dataset.ledger_path)).sources[
+            source_id_for(MIRROR_URL)
+        ]
+        assert mirror.decision == "approved"
 
 
 class TestImportCli:

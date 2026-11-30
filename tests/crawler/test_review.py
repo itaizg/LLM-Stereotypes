@@ -241,3 +241,20 @@ def test_a_linked_file_is_shown_as_text() -> None:
     )
     assert "linked file" in shown and "https://board.test/exam.pdf" in shown
     assert "<a " not in shown
+
+
+def test_a_group_split_by_its_full_files_shows_why(
+    crawler_db: psycopg.Connection,
+) -> None:
+    """FR-023b: members whose full files differ come back as rows of their own."""
+    add_run(crawler_db)
+    add_proposal(crawler_db, "https://a.test/p.pdf", digest="sha256:same")
+    add_proposal(crawler_db, "https://b.test/p.pdf", digest="sha256:same")
+    crawler_db.execute(
+        "UPDATE crawler_proposals SET full_file_sha256 = CASE WHEN url LIKE "
+        "'%%a.test%%' THEN repeat('a', 64) ELSE repeat('b', 64) END"
+    )
+    groups = load_groups(crawler_db, RUN_ID)
+    assert len(groups) == 2
+    page = render(RUN_ID, groups)
+    assert page.count('<span class="flag">full_file_differs</span>') == 2
