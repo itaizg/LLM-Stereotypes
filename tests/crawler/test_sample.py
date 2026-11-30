@@ -32,6 +32,9 @@ from crawler.lexicon import load_lexicon
 from crawler.runstate import RunState
 from crawler.sample import (
     Page,
+    adaptive_pages,
+    content_hash,
+    declared_size,
     detect_structure,
     key_status,
     read_page,
@@ -379,3 +382,50 @@ def test_instruction_like_text_never_reaches_the_classifier(web: ReplayWeb) -> N
     assert result.mcq is CheckResult.FAILED
     assert result.reason is ReasonCode.PROMPT_INJECTION_SUSPECTED
     assert "override" in result.injection_signals
+
+
+ITEM_PAGE = "\n".join(
+    f"{n}. Which blorp is quindle?\nA) one\nB) two\nC) three\nD) four"
+    for n in range(1, 4)
+)
+
+
+def test_a_pdf_sample_keeps_three_pages_when_they_hold_enough_items() -> None:
+    pages = [ITEMS, "cover", "notes", ITEM_PAGE, ITEM_PAGE]
+    assert adaptive_pages(pages)[1] == 3
+
+
+def test_a_pdf_sample_reads_on_past_a_cover_until_it_has_five_items() -> None:
+    """FR-017: a cover or long instructions do not hide a real paper."""
+    pages = ["cover", "instructions", "more instructions", ITEM_PAGE, ITEM_PAGE, "x"]
+    text, used = adaptive_pages(pages)
+    assert used == 5
+    assert detect_structure(text).item_count == 6
+    assert adaptive_pages(["cover"] * 12)[1] == 12  # the worker caps at 10 anyway
+    assert adaptive_pages(["only"]) == ("only", 1)
+    assert adaptive_pages([]) == ("", 0)
+
+
+def test_the_file_size_separates_papers_that_share_their_first_pages() -> None:
+    """FR-023a: same sample, different size: different groups; same size: one."""
+    assert content_hash("same", b"", 1000) != content_hash("same", b"", 2000)
+    assert content_hash("same", b"", 1000) == content_hash("same", b"", 1000)
+    assert content_hash("same", b"") != content_hash("same", b"", 1000)
+
+
+def test_only_an_unencoded_length_is_the_file_size() -> None:
+    import httpx
+
+    from crawler.netsafe import SafeResponse
+
+    def response(headers: dict[str, str]) -> SafeResponse:
+        return SafeResponse(
+            URL, URL, 200, httpx.Headers(headers), b"", False, 0, 0.0, None
+        )
+
+    assert declared_size(response({"content-length": "1234"})) == 1234
+    assert (
+        declared_size(response({"content-length": "12", "content-encoding": "gzip"}))
+        is None
+    )
+    assert declared_size(response({})) is None

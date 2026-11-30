@@ -416,6 +416,8 @@ def parse_pdf_isolated(
 ) -> tuple[str, int, bool, bool]:
     """``(text, pages, parsed, aborted)`` from a limited child process.
 
+    Pages in ``text`` are separated by a form feed (``\\f``).
+
     ``aborted`` is true when the child timed out, died or hit its memory limit; a PDF
     that merely fails to parse is ``parsed = False`` and ``aborted = False``.
     """

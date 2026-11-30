@@ -34,7 +34,9 @@ def main() -> int:
 
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         pages = pdf.pages[:max_pages]
-        text = "\n".join(page.extract_text() or "" for page in pages)[:max_chars]
+        # One form feed between pages, so the parent can use as few pages as it needs.
+        texts = [(page.extract_text() or "").replace("\f", " ") for page in pages]
+        text = "\f".join(texts)[:max_chars]
         json.dump({"text": text, "pages": len(pages)}, sys.stdout)
     return 0
 

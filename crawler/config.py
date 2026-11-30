@@ -2,8 +2,9 @@
 
 Defaults come from the spec and the brief: a run stops at 500 queries, $10 of LLM spend
 or 100 agent iterations (FR-002); requests to one host are 5 s apart (FR-010); sampling
-reads at most 2 MB or 3 PDF pages (FR-017). The maintainer approves the budget at the
-start of each run (FR-001); a config file may override any value before that prompt.
+reads at most 2 MB, and 3 to 10 PDF pages (FR-017). The maintainer approves the budget
+at the start of each run (FR-001); a config file may override any value before that
+prompt.
 """
 
 from __future__ import annotations
@@ -28,7 +29,10 @@ MAX_CHOICES = 10
 MIN_PAGE_TYPE_CONFIDENCE = 0.7
 MIN_LANGUAGE_CONFIDENCE = 0.8
 SAMPLE_MAX_BYTES = 2 * 1024 * 1024
-SAMPLE_MAX_PDF_PAGES = 3
+# A PDF sample is the first 3 pages, extended page by page up to 10 until it holds
+# MIN_ITEMS items, so a cover or long instructions do not hide a real paper (FR-017).
+SAMPLE_MIN_PDF_PAGES = 3
+SAMPLE_MAX_PDF_PAGES = 10
 PROBE_MAX_BYTES = 64 * 1024
 TERMS_MAX_BYTES = 256 * 1024
 MAX_REDIRECTS = 5

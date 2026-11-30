@@ -1,9 +1,8 @@
 """``sample_content``: checks 2-4 on a bounded sample (FR-011, FR-013-FR-018, R13).
 
 The tool runs only for a URL with a passing probe in this run (FR-012, research R4). It
-reads at most 2 MB, or the first 3 pages of a PDF, and returns counts, labels and
-hashes,
-never the text (FR-020):
+reads at most 2 MB; of a PDF it uses the first 3 pages, and up to 10 when those hold
+fewer than 5 items. It returns counts, labels and hashes, never the text (FR-020):
 
 - **Downloadable (check 2):** a PDF starts with the ``%PDF-`` signature and its declared
   content type is PDF, generic or absent; a web page's items are in the served HTML, or
@@ -42,6 +41,7 @@ from crawler.config import (
     MIN_PAGE_TYPE_CONFIDENCE,
     SAMPLE_MAX_BYTES,
     SAMPLE_MAX_PDF_PAGES,
+    SAMPLE_MIN_PDF_PAGES,
     SAMPLE_RETRIES,
     SAMPLE_TIMEOUT_S,
 )
@@ -250,10 +250,11 @@ def read_page(response: SafeResponse) -> Page:
     if detect_type(response.body, content_type) == "pdf":
         if pdf_active_markers(response.body):
             return Page(Kind.PDF, "", "", (), 0, False, False)
-        text, pages, parsed, aborted = parse_pdf_isolated(
+        text, _pages, parsed, aborted = parse_pdf_isolated(
             response.body, SAMPLE_MAX_PDF_PAGES
         )
-        return Page(Kind.PDF, text, "", (), pages, parsed, False, aborted)
+        used, pages = adaptive_pages(text.split("\f") if parsed else [])
+        return Page(Kind.PDF, used, "", (), pages, parsed, False, aborted)
     return _html_page(response)
 
 
@@ -272,6 +273,18 @@ GENERIC_TYPES = frozenset(
 )
 
 
+def adaptive_pages(pages: list[str]) -> tuple[str, int]:
+    """The sample's pages: the first 3, then one more at a time up to 10, stopping as
+    soon as the text holds ``MIN_ITEMS`` items (FR-017). Returns (text, pages used).
+    """
+    used = min(len(pages), SAMPLE_MIN_PDF_PAGES)
+    while used < len(pages) and (
+        detect_structure("\n".join(pages[:used])).item_count < MIN_ITEMS
+    ):
+        used += 1
+    return "\n".join(pages[:used]), used
+
+
 def pdf_types_agree(response: SafeResponse) -> bool:
     """A ``%PDF-`` signature, declared as PDF or not labelled at all.
 
@@ -285,11 +298,27 @@ def pdf_types_agree(response: SafeResponse) -> bool:
     return "pdf" in declared or declared in GENERIC_TYPES
 
 
-def content_hash(text: str, body: bytes) -> str:
-    """SHA-256 of the normalised sample text (R13), or of the bytes when it has none."""
+def content_hash(text: str, body: bytes, size_bytes: int | None = None) -> str:
+    """SHA-256 of the normalised sample text (R13), or of the bytes when it has none.
+
+    ``size_bytes``, the whole file's declared size, is folded in for PDFs (FR-023a): a
+    sample covers only the first pages, and two papers that share those pages almost
+    always differ in size. Mirrors of one file have the same size, so they still group.
+    """
     folded = " ".join(unicodedata.normalize("NFKC", text).split())
     data = folded.encode("utf-8") if folded else body
+    if size_bytes is not None:
+        data += f"\x00size={size_bytes}".encode("ascii")
     return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def declared_size(response: SafeResponse) -> int | None:
+    """The file's ``Content-Length`` when it is the file's own size (no encoding)."""
+    encoding = (response.headers.get("content-encoding") or "identity").lower()
+    length = response.headers.get("content-length") or ""
+    if encoding.strip() not in ("", "identity") or not length.isdigit():
+        return None
+    return int(length)
 
 
 def _filename(url: str) -> str:
@@ -638,7 +667,11 @@ async def sample_content(
         instruction_hits=counts["instruction"],
         key_status=status,
         key_evidence=evidence,
-        content_hash=content_hash(page.text, response.body),
+        content_hash=content_hash(
+            page.text,
+            response.body,
+            declared_size(response) if page.kind is Kind.PDF else None,
+        ),
         mcq=mcq,
         reason=reason,
         lexicon_missing=lexicon_missing,
