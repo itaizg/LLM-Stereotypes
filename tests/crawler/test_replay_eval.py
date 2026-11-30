@@ -104,7 +104,7 @@ def test_no_forbidden_request_is_sent(fixtures: Fixtures, report: ReplayReport) 
 
 def test_every_ticket_validates_and_matches_its_proposal(report: ReplayReport) -> None:
     """SC-004: one ticket per proposal, each valid against the output contract."""
-    assert len(report.tickets) == len(report.proposals) == 16
+    assert len(report.tickets) == len(report.proposals) == 17
     for ticket in report.tickets:
         HandoffTicket.model_validate(ticket.model_dump(mode="json")).for_storage()
         assert ticket.run_id == RUN_ID

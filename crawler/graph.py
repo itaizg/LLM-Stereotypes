@@ -89,6 +89,7 @@ NOT_FAILURES = frozenset(
         ToolErrorCode.TOO_MANY_TOOL_CALLS,
         ToolErrorCode.NOT_RUN_UNREACHABLE,
         ToolErrorCode.URL_NOT_FROM_RESULTS,
+        ToolErrorCode.SKIPPED_APPROVED,
     }
 )
 WORKLIST_SHOWN = 30
@@ -177,10 +178,12 @@ def system_prompt(state: RunState) -> str:
         f"Search these catalog exams first: {exams}. Their open catalog gaps:\n{gaps}\n"
         "Then search for other exam-like sources in any language.\n\n"
         "Work in tasks. A task is one web_search and the work on its results:\n"
-        "1. probe_url the results that look like exam material;\n"
-        "2. sample_content the URLs whose probe passed;\n"
-        "3. read_terms once per site you sampled;\n"
-        "4. write_proposal for every URL you probed, passed or not, with the origin "
+        "1. probe_url the results that look like exam material (it reads the site's "
+        "terms first; a site whose terms need consent the maintainer has not "
+        "recorded is not fetched, and its probe says consent_required);\n"
+        "2. sample_content the URLs whose probe passed; if a sampled page links its "
+        "paper as a file (linked_file_url), probe and sample that file too;\n"
+        "3. write_proposal for every URL you probed, passed or not, with the origin "
         "you "
         "believe (official = the exam body's own site) and the exam name and year only "
         "if the page states them.\n"

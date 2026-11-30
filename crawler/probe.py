@@ -6,9 +6,15 @@ The probe reads robots.txt for the crawler's user agent first; a disallowed path
 It records its result in the run state, which is what unlocks ``sample_content`` for
 that URL (research R4).
 
-It refuses, without sending anything, a URL whose last failure was permanent or whose
-transient re-check is not due yet (FR-016a, ``crawler_url_status``), and a host memory
-marks dead (US4), unless the run has ``refresh`` set.
+It refuses, without sending anything, a URL whose current revision a person approved
+(FR-016b), a URL whose last failure was permanent or whose transient re-check is not
+due yet (FR-016a, ``crawler_url_status``), and a host memory marks dead (US4), unless
+the run has ``refresh`` set.
+
+Terms come before the candidate (FR-012a): the site's terms are read first, and a site
+whose terms are restrictive without recorded consent is never requested. A redirect to
+another site is checked the same way before the probe can pass, so ``sample_content``
+never reads such a site.
 """
 
 from __future__ import annotations
@@ -43,6 +49,7 @@ from crawler.contracts import (
 from crawler.guard import Safety, refuse_url
 from crawler.netsafe import Refused, SafeClient, SafeResponse
 from crawler.runstate import RunState, Services
+from crawler.terms import consent_gate
 from pipeline.web import USER_AGENT
 
 DESCRIPTION = (
@@ -76,12 +83,16 @@ class UrlStatus:
     last_checked_at: datetime
     last_size_bytes: int | None
     last_etag: str | None
+    approved: bool = False
 
 
 def read_url_status(conn: psycopg.Connection, normalised_url: str) -> UrlStatus | None:
     row = conn.execute(
-        "SELECT last_reason, last_reason_class, transient_attempts, last_checked_at, "
-        "last_size_bytes, last_etag FROM crawler_url_status WHERE normalised_url = %s",
+        "SELECT s.last_reason, s.last_reason_class, s.transient_attempts, "
+        "s.last_checked_at, s.last_size_bytes, s.last_etag, COALESCE(("
+        "SELECT p.review_state = 'approved' FROM crawler_proposals p "
+        "WHERE p.normalised_url = s.normalised_url ORDER BY p.revision DESC LIMIT 1"
+        "), false) FROM crawler_url_status s WHERE s.normalised_url = %s",
         (normalised_url,),
     ).fetchone()
     return None if row is None else UrlStatus(*row)
@@ -138,10 +149,18 @@ class RobotsCache:
 
 
 def refusal(
-    status: UrlStatus | None, now: datetime, refresh: bool
+    status: UrlStatus | None, now: datetime, refresh: bool, consented: bool = False
 ) -> ToolErrorCode | None:
-    """FR-016a: skip a permanent failure, and a transient one until it is due."""
-    if status is None or refresh or status.last_reason is None:
+    """Skip an approved URL (FR-016b), a permanent failure, and a transient one until
+    it is due (FR-016a). ``consent_required`` is re-checked once consent is recorded.
+    """
+    if status is None or refresh:
+        return None
+    if status.approved:
+        return ToolErrorCode.SKIPPED_APPROVED
+    if status.last_reason is None:
+        return None
+    if status.last_reason == ReasonCode.CONSENT_REQUIRED and consented:
         return None
     if status.last_reason_class == "permanent":
         return ToolErrorCode.SKIPPED_PERMANENT_FAILURE
@@ -162,6 +181,20 @@ def _signals(response: SafeResponse) -> ReasonCode | None:
     if _PASSWORD.search(body):
         return ReasonCode.LOGIN_WALL
     return None
+
+
+def _consent_required(url: str, final_url: str | None = None) -> ProbeResult:
+    """Not requested (or not passed): the site's terms need consent first (FR-012a)."""
+    return ProbeResult(
+        url=url,
+        final_url=final_url or url,
+        status=None,
+        hops=0,
+        robots_allowed=False,
+        latency_s=0.0,
+        reachable=CheckResult.NOT_RUN,
+        reason=ReasonCode.CONSENT_REQUIRED,
+    )
 
 
 def _failed(
@@ -232,7 +265,9 @@ async def probe_url(
         state.skips.append(f"dead_host:{host}")
         return ToolError(error=ToolErrorCode.SKIPPED_DEAD_HOST, retryable=False)
     status = await services.db.call(lambda conn: read_url_status(conn, norm))
-    skip = refusal(status, state.now(), state.config.refresh)
+    skip = refusal(
+        status, state.now(), state.config.refresh, services.consent.covers(host)
+    )
     if skip is not None:
         state.skips.append(f"{skip}:{norm}")
         return ToolError(error=skip, retryable=False)
@@ -246,6 +281,11 @@ async def probe_url(
         return result
     if not allowed:
         result = _failed(url, ReasonCode.BLOCKED, robots_allowed=False)
+        state.probes[norm] = result
+        return result
+    # Terms before the candidate: a site that needs consent is never requested.
+    if await consent_gate(url, state, services, robots) is not None:
+        result = _consent_required(url)
         state.probes[norm] = result
         return result
     try:
@@ -271,6 +311,14 @@ async def probe_url(
         )
         state.probes[norm] = result
         return result
+    final_host = domain_of(response.final_url)
+    if final_host != host:
+        # A redirect to another site: its terms decide before anything is sampled.
+        state.seen.add(response.final_url)
+        if await consent_gate(response.final_url, state, services, robots) is not None:
+            result = _consent_required(url, response.final_url)
+            state.probes[norm] = result
+            return result
     length = response.headers.get("content-length")
     size = int(length) if length and length.isdigit() else None
     etag = response.headers.get("etag")

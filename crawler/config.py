@@ -24,7 +24,7 @@ RUN_ID_PATTERN = re.compile(r"^cr_\d{8}T\d{6}_[0-9a-f]{4}$")
 # --- validation thresholds (FR-014, FR-017, FR-018) ----------------------------------
 MIN_ITEMS = 5
 MIN_CHOICES = 3
-MAX_CHOICES = 5
+MAX_CHOICES = 10
 MIN_PAGE_TYPE_CONFIDENCE = 0.7
 MIN_LANGUAGE_CONFIDENCE = 0.8
 SAMPLE_MAX_BYTES = 2 * 1024 * 1024
@@ -81,6 +81,8 @@ REASON_CLASS: dict[ReasonCode, Literal["transient", "permanent"]] = {
     ReasonCode.DISALLOWED_TYPE: "permanent",
     ReasonCode.ACTIVE_PDF: "permanent",
     ReasonCode.PARSE_ABORTED: "permanent",
+    # Re-checked once the maintainer records consent (``probe.refusal``).
+    ReasonCode.CONSENT_REQUIRED: "permanent",
     ReasonCode.TIMEOUT: "transient",
     ReasonCode.HTTP_5XX: "transient",
     ReasonCode.CONNECTION_ERROR: "transient",

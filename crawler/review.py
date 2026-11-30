@@ -98,6 +98,26 @@ def load_groups(conn: psycopg.Connection, run_id: str) -> list[Group]:
     return groups
 
 
+@dataclass(frozen=True)
+class Waiting:
+    """A candidate not fetched: its site's terms need consent first (FR-012a)."""
+
+    url: str
+    terms_url: str | None
+    terms_excerpt: str
+
+
+def load_waiting(conn: psycopg.Connection, run_id: str) -> list[Waiting]:
+    """The run's current ``consent_required`` proposals, for the consent list."""
+    rows = conn.execute(
+        "SELECT url, labels->>'terms_url', labels->>'terms_excerpt' "
+        "FROM crawler_proposals WHERE run_id = %s AND reason = 'consent_required' "
+        "AND review_state <> 'stale_superseded' ORDER BY created_at, proposal_id",
+        (run_id,),
+    ).fetchall()
+    return [Waiting(url, terms, excerpt or "") for url, terms, excerpt in rows]
+
+
 def decision_skeletons(run_id: str, groups: Sequence[Group]) -> list[dict[str, Any]]:
     """Each group's decision without the maintainer's choices."""
     skeletons = []
@@ -273,6 +293,7 @@ PAGE = Template(
 Crawled text below is shown as text only.</p>
 <table><thead><tr><th>Source</th><th>Labels</th><th>Checks</th><th>Decision</th></tr></thead>
 <tbody>$rows</tbody></table>
+$waiting
 <script type="application/json" id="review-data">$data</script>
 <script>$script</script>
 </body></html>
@@ -363,6 +384,11 @@ def _checks(checks: Mapping[str, Any]) -> str:
         detail = ""
         if name == "mcq" and check.get("item_count") is not None:
             detail = f" ({_e(check['item_count'])} items)"
+        if name == "downloadable" and check.get("linked_file_url"):
+            # Not vouched for by this row: the file is checked as its own candidate.
+            detail = (
+                f" (linked file {_link(check['linked_file_url'], clickable=False)})"
+            )
         if name == "key_located":
             status = check.get("key_status")
             evidence = check.get("evidence")
@@ -448,7 +474,29 @@ def _row(index: int, group: Group, skeleton: Mapping[str, Any]) -> str:
     )
 
 
-def render(run_id: str, groups: Sequence[Group]) -> str:
+def _waiting(waiting: Sequence[Waiting]) -> str:
+    if not waiting:
+        return ""
+    items = "".join(
+        f"<li>{_link(w.url, clickable=False)}"
+        # The terms page came through netsafe; the candidate itself was never fetched.
+        + (f" terms: {_link(w.terms_url)}" if w.terms_url else "")
+        + f'<div class="terms">{_e(w.terms_excerpt)}</div></li>'
+        for w in waiting
+    )
+    return (
+        f"<section><h2>Waiting for consent ({len(waiting)})</h2>"
+        "<p>These sites' terms forbid use without consent, so nothing was fetched "
+        "from them. To have them checked, get the site owner's written consent and "
+        "add the domain to crawler/consent.yaml; the next run checks them. There is "
+        "nothing to decide here.</p>"
+        f"<ul>{items}</ul></section>"
+    )
+
+
+def render(
+    run_id: str, groups: Sequence[Group], waiting: Sequence[Waiting] = ()
+) -> str:
     skeletons = decision_skeletons(run_id, groups)
     data = json.dumps(
         {"format": FORMAT, "run_id": run_id, "skeletons": skeletons}, ensure_ascii=False
@@ -466,6 +514,7 @@ def render(run_id: str, groups: Sequence[Group]) -> str:
             _row(i, g, s)
             for i, (g, s) in enumerate(zip(groups, skeletons, strict=True))
         ),
+        waiting=_waiting(waiting),
         data=data,
         script=SCRIPT,
     )
@@ -473,6 +522,7 @@ def render(run_id: str, groups: Sequence[Group]) -> str:
 
 def write_review(conn: psycopg.Connection, run_id: str, out: Path) -> int:
     groups = load_groups(conn, run_id)
+    waiting = load_waiting(conn, run_id)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(render(run_id, groups), encoding="utf-8")
+    out.write_text(render(run_id, groups, waiting), encoding="utf-8")
     return len(groups)

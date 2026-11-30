@@ -5,11 +5,12 @@ reads at most 2 MB, or the first 3 pages of a PDF, and returns counts, labels an
 hashes,
 never the text (FR-020):
 
-- **Downloadable (check 2):** a PDF's ``%PDF-`` signature and declared content type
-  agree; a web page's items are in the served HTML, or it links a file with exam or key
-  terms. A page that renders its content with scripts is ``script_only``.
-- **Multiple choice (check 3):** at least 5 items, each a stem followed directly by 3-5
-  choices, with consistent choice counts; a page type among the exam types with
+- **Downloadable (check 2):** a PDF starts with the ``%PDF-`` signature and its declared
+  content type is PDF, generic or absent; a web page's items are in the served HTML, or
+  it links a file with exam or key terms (``linked_file_url``, a candidate of its own).
+  A page that renders its content with scripts is ``script_only``.
+- **Multiple choice (check 3):** at least 5 items, each a stem followed directly by
+  3-10 choices, with consistent choice counts; a page type among the exam types with
   confidence of at least 0.7; and an instruction phrase when the language has a lexicon.
 - **Answer key (check 4):** ``linked_file``, ``inline``, ``likely`` or ``not_found``,
   with evidence. It never fails a candidate.
@@ -100,20 +101,21 @@ _STEM = re.compile(
     r"|^\s*(?:question|questão)\s+\d{1,3}\b",
     re.I,
 )
+# Up to 10 choices (MAX_CHOICES): A-J, circled 1-10, ten Korean and Hebrew letters.
 _CHOICE_MARKERS = (
-    r"\(?[A-Ea-e][).:]",  # A) (A) A. A:
-    r"\([A-Ea-e]\)",
-    r"[①②③④⑤]",
-    r"[ㄱㄴㄷㄹㅁ][.)]",
-    r"[\uff21-\uff25][.)\uff0e]",
-    r"[אבגדה][.)]",
-    r"\(?[1-5]\)",
+    r"\(?[A-Ja-j][).:]",  # A) (A) A. A:
+    r"\([A-Ja-j]\)",
+    r"[①②③④⑤⑥⑦⑧⑨⑩]",
+    r"[ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊ][.)]",
+    r"[\uff21-\uff2a][.)\uff0e]",
+    r"[אבגדהוזחטי][.)]",
+    r"\(?(?:10|[1-9])\)",
 )
 _CHOICE = re.compile(rf"^\s*(?:{'|'.join(_CHOICE_MARKERS)})\s*\S")
 _INLINE_CHOICE = re.compile(rf"(?:^|\s)(?:{'|'.join(_CHOICE_MARKERS)})\s*\S")
 _ANSWER_MARKER = re.compile(
     r"(?:answer|resposta|gabarito|정답|答案|正解|解答|תשובה)\s*[:\uff1a]\s*"
-    r"(?:[A-Ea-e①②③④⑤1-5])\b",
+    r"(?:[A-Ja-j①②③④⑤⑥⑦⑧⑨⑩]|10|[1-9])\b",
     re.I,
 )
 _CHARSET = re.compile(r"charset=\"?([\w.:-]+)", re.I)
@@ -124,7 +126,7 @@ _SCRIPT_APP = re.compile(
 )
 
 
-_CIRCLED = str.maketrans({c: f"({n})" for n, c in enumerate("①②③④⑤", start=1)})
+_CIRCLED = str.maketrans({c: f"({n})" for n, c in enumerate("①②③④⑤⑥⑦⑧⑨⑩", start=1)})
 
 
 @dataclass(frozen=True)
@@ -140,7 +142,7 @@ def _lines(text: str) -> list[str]:
 
 
 def detect_structure(text: str) -> Structure:
-    """Count stems followed directly by a block of 3-5 choices."""
+    """Count stems followed directly by a block of 3-10 choices."""
     # NFKC turns circled numbers into plain digits, which would read as stems.
     lines = _lines(unicodedata.normalize("NFKC", text.translate(_CIRCLED)))
     counts: list[int] = []
@@ -255,11 +257,32 @@ def read_page(response: SafeResponse) -> Page:
     return _html_page(response)
 
 
+# Types servers send for a file they do not label: the signature decides (FR-013).
+GENERIC_TYPES = frozenset(
+    {
+        "",
+        "application/octet-stream",
+        "binary/octet-stream",
+        "application/binary",
+        "application/download",
+        "application/force-download",
+        "application/x-download",
+        "application/unknown",
+    }
+)
+
+
 def pdf_types_agree(response: SafeResponse) -> bool:
+    """A ``%PDF-`` signature, declared as PDF or not labelled at all.
+
+    A generic or missing ``Content-Type`` does not fail a real PDF; a declared type
+    that names something else (HTML, an image) still does.
+    """
+    if not response.body.startswith(b"%PDF-"):
+        return False
     content_type = (response.headers.get("content-type") or "").lower()
-    signature = response.body.startswith(b"%PDF-")
-    declared = "pdf" in content_type or "octet-stream" in content_type
-    return signature and declared
+    declared = content_type.split(";", 1)[0].strip()
+    return "pdf" in declared or declared in GENERIC_TYPES
 
 
 def content_hash(text: str, body: bytes) -> str:
@@ -295,14 +318,20 @@ def key_status(
     return KeyStatus.NOT_FOUND, None
 
 
-def linked_exam_file(page: Page, lexicon: Lexicon) -> bool:
+def linked_exam_file(page: Page, lexicon: Lexicon) -> str | None:
+    """The first linked PDF whose anchor or filename has exam or key terms.
+
+    Its URL is recorded on the proposal (``linked_file_url``) so the reviewer and the
+    downloader know where the paper is. The file is validated as a candidate of its own
+    (probe, robots, sample); the page's proposal never vouches for it (FR-013a).
+    """
     for link, anchor in page.links:
         if not _filename(link).lower().endswith(".pdf"):
             continue
         counts = lexicon.any_language_counts(f"{anchor} {_filename(link)}")
         if counts["exam"] or counts["key"]:
-            return True
-    return False
+            return link
+    return None
 
 
 # --- the tool -------------------------------------------------------------------------
@@ -485,6 +514,9 @@ async def sample_content(
     if services.safety.severe(f"{page.title}\n{page.text}"):
         return await _abort_severe(args.url, norm, probe, page.kind, state, services)
     state.seen.add_links([link for link, _ in page.links])
+    linked = (
+        linked_exam_file(page, services.lexicon) if page.kind is Kind.WEB_PAGE else None
+    )
     base: dict[str, Any] = {
         "url": args.url,
         "kind": page.kind,
@@ -492,6 +524,7 @@ async def sample_content(
         "pages_read": page.pages_read,
         "latency_s": response.latency_s,
         "title": clip(page.title, TITLE_MAX),
+        "linked_file_url": linked,
     }
 
     def record(result: SampleResult, text: str) -> SampleResult:
@@ -523,7 +556,7 @@ async def sample_content(
                 ),
                 "",
             )
-    elif page.script_only and not linked_exam_file(page, services.lexicon):
+    elif page.script_only and linked is None:
         return record(
             SampleResult(
                 **base,

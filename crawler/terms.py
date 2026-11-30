@@ -1,25 +1,39 @@
 """``read_terms``: find a site's terms of use and flag restrictive ones (FR-019).
 
-A source is never failed for its terms. A restrictive page (scraping, copying or
-research use forbidden without consent) adds the ``restrictive_terms`` flag and a short
-excerpt for the reviewer, who decides. Results are cached per domain per run.
+A restrictive page (scraping, copying or research use forbidden without consent) adds
+the ``restrictive_terms`` flag and a short excerpt for the reviewer. Terms come first:
+``probe_url`` calls ``consent_gate`` before it requests a candidate, and a restrictive
+site without recorded consent (``crawler/consent.yaml``) is not requested or sampled at
+all; its candidates are recorded as ``consent_required`` (FR-012a). Results are cached
+per domain per run.
 """
 
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup, Tag
 
 from crawler.config import TERMS_MAX_BYTES, TERMS_RETRIES, TERMS_TIMEOUT_S
-from crawler.contracts import EXCERPT_MAX, TermsInput, TermsResult, ToolError, clip
+from crawler.contracts import (
+    EXCERPT_MAX,
+    TermsInput,
+    TermsResult,
+    ToolError,
+    clip,
+    domain_of,
+)
 from crawler.guard import refuse_domain
 from crawler.lexicon import normalise
 from crawler.netsafe import Refused, SafeResponse
-from crawler.probe import RobotsCache
 from crawler.runstate import RunState, Services
 from pipeline.web import decode_html
+
+if TYPE_CHECKING:
+    # Only a type here: ``probe`` imports this module for the consent gate.
+    from crawler.probe import RobotsCache
 
 DESCRIPTION = (
     "Find the site's terms of use or licence page and say whether it restricts "
@@ -118,3 +132,27 @@ async def read_terms(
         break
     state.terms[domain] = result
     return result
+
+
+async def consent_gate(
+    url: str, state: RunState, services: Services, robots: RobotsCache
+) -> TermsResult | None:
+    """The site's restrictive terms when consent is missing, else ``None`` (FR-012a).
+
+    Reads the terms of ``url``'s domain first (cached per run). Only the terms pages
+    are requested, never the candidate itself.
+    """
+    domain = domain_of(url)
+    if services.consent.covers(domain):
+        return None
+    terms = state.terms.get(domain)
+    if terms is None:
+        try:
+            args = TermsInput(domain=domain)
+        except ValueError:
+            return None  # not a name a terms page can live under (no gate to apply)
+        found = await read_terms(args, state, services, robots)
+        if isinstance(found, ToolError):
+            return None
+        terms = found
+    return terms if terms.restrictive else None

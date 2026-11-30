@@ -14,9 +14,10 @@ from crawler_fakes import (
 )
 
 from crawler.contracts import TermsInput, TermsResult, ToolError
+from crawler.guard import SeenUrls
 from crawler.probe import RobotsCache
 from crawler.runstate import RunState
-from crawler.terms import read_terms, restrictive_excerpt
+from crawler.terms import consent_gate, read_terms, restrictive_excerpt
 
 HOME = "https://site.example/"
 
@@ -74,3 +75,37 @@ def test_no_terms_found_is_not_a_failure(web: ReplayWeb) -> None:
 )
 def test_restrictive_wording(text: str, restrictive: bool) -> None:
     assert restrictive_excerpt(text)[0] is restrictive
+
+
+def gate(web: ReplayWeb, state: RunState, url: str) -> TermsResult | None:
+    async def go() -> TermsResult | None:
+        async with web.client() as client:
+            services = make_services(client, FakeResolver(), VirtualClock())
+            return await consent_gate(url, state, services, RobotsCache())
+
+    return asyncio.run(go())
+
+
+def test_the_gate_returns_restrictive_terms_and_reuses_the_cache(
+    web: ReplayWeb,
+) -> None:
+    web.add("https://site.example/terms", "<p>Scraping is prohibited.</p>")
+    state = make_state()
+    found = gate(web, state, "https://site.example/papers/p.pdf")
+    assert found is not None and found.restrictive
+    sent = len(web.log)
+    assert gate(web, state, "https://site.example/other.pdf") == found
+    assert len(web.log) == sent
+    assert "https://site.example/papers/p.pdf" not in web.log
+
+
+def test_the_gate_applies_nothing_where_no_terms_can_be_read(web: ReplayWeb) -> None:
+    """A host that is no terms-page name, or a site the run has not seen, sends nothing.
+
+    ``probe_url`` only gates URLs it has seen, so the second case is defensive.
+    """
+    assert gate(web, make_state(), "https://ex\u00e4mple.example/p") is None
+    strict = make_state()
+    strict.seen = SeenUrls()
+    assert gate(web, strict, "https://unseen.example/p") is None
+    assert not any("unseen.example" in url for url in web.log)

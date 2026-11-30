@@ -13,7 +13,16 @@ import pytest
 from crawler_fakes import add_proposal, add_run
 
 from crawler import cli
-from crawler.review import SCRIPT, STYLE, _link, load_groups, render, write_review
+from crawler.review import (
+    SCRIPT,
+    STYLE,
+    _checks,
+    _link,
+    load_groups,
+    load_waiting,
+    render,
+    write_review,
+)
 
 RUN_ID = "cr_20261123T101500_a3f9"
 INJECTION = "<script>alert('x')</script><img src=x onerror=alert(1)>"
@@ -189,3 +198,46 @@ def test_the_cli_writes_the_page_and_refuses_unknown_runs(
     block = re.search(r'id="review-data">(.*?)</script>', out.read_text(), re.S)
     assert block is not None
     assert json.loads(block.group(1))["run_id"] == RUN_ID
+
+
+def test_sites_waiting_for_consent_are_listed_with_nothing_to_decide(
+    crawler_db: psycopg.Connection, tmp_path: Path
+) -> None:
+    """FR-012a: listed so the maintainer can ask for consent; no decision controls."""
+    add_run(crawler_db)
+    add_proposal(crawler_db, "https://site.test/exam.pdf")
+    add_proposal(crawler_db, "https://locked.test/exam.pdf", status="failed")
+    crawler_db.execute(
+        "UPDATE crawler_proposals SET reason = 'consent_required', labels = labels || "
+        '\'{"terms_url": "https://locked.test/terms", '
+        '"terms_excerpt": "<b>No copying</b>"}\'::jsonb '
+        "WHERE url = 'https://locked.test/exam.pdf'"
+    )
+    waiting = load_waiting(crawler_db, RUN_ID)
+    assert [w.url for w in waiting] == ["https://locked.test/exam.pdf"]
+    out = tmp_path / "review.html"
+    assert write_review(crawler_db, RUN_ID, out) == 1
+    page = out.read_text(encoding="utf-8")
+    section = page.split("Waiting for consent (1)", 1)[1]
+    assert "crawler/consent.yaml" in section
+    assert 'href="https://locked.test/exam.pdf' not in page  # never fetched
+    assert 'href="https://locked.test/terms"' in section
+    assert "&lt;b&gt;No copying&lt;/b&gt;" in section
+    assert 'type="radio"' not in section.split("</section>", 1)[0]
+
+
+def test_no_consent_section_when_nothing_waits(seeded: psycopg.Connection) -> None:
+    assert "Waiting for consent" not in render(RUN_ID, load_groups(seeded, RUN_ID))
+
+
+def test_a_linked_file_is_shown_as_text() -> None:
+    shown = _checks(
+        {
+            "downloadable": {
+                "result": "passed",
+                "linked_file_url": "https://board.test/exam.pdf",
+            }
+        }
+    )
+    assert "linked file" in shown and "https://board.test/exam.pdf" in shown
+    assert "<a " not in shown

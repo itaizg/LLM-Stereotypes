@@ -174,6 +174,26 @@ def test_a_script_page_linking_an_exam_file_is_downloadable(web: ReplayWeb) -> N
     assert (
         isinstance(result, SampleResult) and result.downloadable is CheckResult.PASSED
     )
+    # The file is recorded so the reviewer and the downloader know where it is.
+    assert result.linked_file_url == "https://exams.example/exam-2024.pdf"
+
+
+@pytest.mark.parametrize(
+    "content_type",
+    ["", "application/octet-stream", "binary/octet-stream", "application/x-download"],
+)
+def test_a_pdf_served_without_a_pdf_type_still_passes(
+    web: ReplayWeb, content_type: str
+) -> None:
+    """FR-013: the signature decides when the declared type is generic or absent."""
+    lines = ["Choose the best answer.", *ITEMS.splitlines()]
+    headers = {"content-type": content_type} if content_type else {}
+    web.add(URL, minimal_pdf(lines), headers=headers)
+    state = make_state()
+    passed_probe(state)
+    result = sample(web, state)
+    assert isinstance(result, SampleResult)
+    assert (result.kind, result.downloadable) == (Kind.PDF, CheckResult.PASSED)
 
 
 @pytest.mark.parametrize(
@@ -272,6 +292,30 @@ def test_the_classifier_cost_is_metered(web: ReplayWeb) -> None:
         (
             "\n".join(
                 f"{n}. Q{n}?\n\uff21. a\n\uff22. b\n\uff23. c\n\uff24. d"
+                for n in range(1, 6)
+            ),
+            5,
+            True,
+        ),
+        # Up to 10 choices count (MAX_CHOICES): letters, circled and numbered.
+        (
+            "\n".join(
+                f"{n}. Q{n}?\n" + "\n".join(f"{c}) x" for c in "ABCDEFGHIJ")
+                for n in range(1, 6)
+            ),
+            5,
+            True,
+        ),
+        (
+            "\n".join(
+                f"{n}. Q{n}?\n①a\n②b\n③c\n④d\n⑤e\n⑥f\n⑦g\n⑧h" for n in range(1, 6)
+            ),
+            5,
+            True,
+        ),
+        (
+            "\n".join(
+                f"Question {n}. Q{n}?\n" + "\n".join(f"({c}) x" for c in range(1, 11))
                 for n in range(1, 6)
             ),
             5,

@@ -93,7 +93,9 @@ def _checks(state: RunState, norm: str) -> tuple[Checks, ReasonCode | None, str 
         return Checks(reachable=reachable), None, None
     sample = sampled.result
     downloadable = DownloadableCheck(
-        result=sample.downloadable, sample_bytes=sample.sample_bytes
+        result=sample.downloadable,
+        sample_bytes=sample.sample_bytes,
+        linked_file_url=sample.linked_file_url,
     )
     if sample.downloadable is not CheckResult.PASSED:
         return (
@@ -141,7 +143,10 @@ def assemble(args: WriteProposalInput, state: RunState) -> Assembled:
     sample = sampled.result if sampled else None
     probe = state.probes.get(norm)
     domain = domain_of(norm)
-    terms = state.terms.get(domain)
+    # The terms of the site the URL ends up on (a redirect may change site).
+    terms = (state.terms.get(domain_of(probe.final_url)) if probe else None) or (
+        state.terms.get(domain)
+    )
     name, year, notes = _stated(args, sampled.folded_text if sampled else None)
     flags: set[Flag] = set()
     if sample is not None and sample.lexicon_missing:

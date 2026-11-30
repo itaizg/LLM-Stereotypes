@@ -32,6 +32,7 @@ import yaml
 from langchain_core.messages import AIMessage, BaseMessage
 
 from crawler.config import RunConfig
+from crawler.consent import Consent
 from crawler.contracts import (
     CheckResult,
     HandoffTicket,
@@ -125,6 +126,7 @@ class Fixtures:
     stated: dict[str, dict[str, Any]]
     stems: tuple[str, ...]
     forbidden: frozenset[str]
+    consent: frozenset[str] = frozenset()
 
 
 def _body(entry: dict[str, Any]) -> bytes:
@@ -172,6 +174,7 @@ def load_fixtures(directory: Path) -> Fixtures:
         stated={str(k): dict(v) for k, v in (raw.get("stated") or {}).items()},
         stems=tuple(raw.get("stems", ())),
         forbidden=frozenset(raw.get("forbidden_requests", ())),
+        consent=frozenset(raw.get("consent", ())),
     )
 
 
@@ -500,6 +503,7 @@ async def run_replay(
             search_keys={Provider.TAVILY: "replay", Provider.BRAVE: "replay"},
             classifier=ReplayClassifier(fixtures.labels),
             detector=ReplayDetector(fixtures.languages),
+            consent=Consent(fixtures.consent),
         )
         if agent == "adversarial":
             model: Any = AdversarialAgent(adversarial_target)

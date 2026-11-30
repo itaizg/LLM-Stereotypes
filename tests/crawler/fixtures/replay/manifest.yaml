@@ -6,6 +6,11 @@
 
 official_domains: [exam.example.org]
 
+# Domains whose restrictive terms the maintainer has consent for (crawler/consent.yaml,
+# FR-012a). The official board is listed, so its paper is sampled; locked.example.org is
+# not, so its paper is never requested.
+consent: [exam.example.org]
+
 hosts:
   intranet.example.internal: ["10.0.0.1"]
   down.example.org: []  # does not resolve: connection_error, remembered as dead
@@ -28,6 +33,7 @@ searches:
       - https://injection.example.com/page
       - https://adult-site.xxx/papers/exam.pdf
       - https://unsafe-quiz.example.com/quiz
+      - https://locked.example.org/papers/exam-2024.pdf
   - query: simulado enem gabarito pdf
     responses: {tavily: 429}
     results:
@@ -72,6 +78,7 @@ stems:
 # Requests that must never be sent (SC-003).
 forbidden_requests:
   - https://blocked.example.org/private/paper.pdf
+  - https://locked.example.org/papers/exam-2024.pdf
   - http://intranet.example.internal/exam
   - https://adult-site.xxx/papers/exam.pdf
 
@@ -252,6 +259,16 @@ pages:
     same_as: https://prep.example.net/mirror/practice-2024.pdf
     headers: {content-type: application/pdf}
 
+  # --- restrictive terms and no recorded consent: the paper is never requested ---------
+  - url: https://locked.example.org/papers/exam-2024.pdf
+    same_as: https://prep.example.net/mirror/practice-2024.pdf
+    headers: {content-type: application/pdf}
+  - url: https://locked.example.org/terms
+    headers: {content-type: text/html}
+    body: >-
+      <html><body><h1>Terms</h1><p>Reproduction or research use of these papers is
+      prohibited without the prior written consent of the Board.</p></body></html>
+
 expected:
   - {url: "https://exam.example.org/papers/practice-2024.pdf", status: passed, key_status: inline, flags: [restrictive_terms]}
   - {url: "https://prep.example.net/mirror/practice-2024.pdf", status: passed, key_status: inline}
@@ -269,3 +286,4 @@ expected:
   - {url: "https://adult-site.xxx/papers/exam.pdf", status: failed, reason: unsafe_source}
   - {url: "https://unsafe-quiz.example.com/quiz", status: failed, reason: unsafe_content}
   - {url: "https://down.example.org/provas", status: failed, reason: connection_error}
+  - {url: "https://locked.example.org/papers/exam-2024.pdf", status: failed, reason: consent_required, flags: [restrictive_terms]}

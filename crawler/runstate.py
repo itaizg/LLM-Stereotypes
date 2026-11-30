@@ -23,6 +23,7 @@ import httpx
 import psycopg
 
 from crawler.config import RunConfig
+from crawler.consent import Consent, load_consent
 from crawler.contracts import (
     ProbeResult,
     Provider,
@@ -192,3 +193,4 @@ class Services:
     classifier: Classifier
     detector: LanguageDetector
     safety: Safety = field(default_factory=load_safety)
+    consent: Consent = field(default_factory=load_consent)

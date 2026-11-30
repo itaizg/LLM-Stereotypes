@@ -123,6 +123,7 @@ class ReasonCode(StrEnum):
     DISALLOWED_TYPE = "disallowed_type"
     ACTIVE_PDF = "active_pdf"
     PARSE_ABORTED = "parse_aborted"
+    CONSENT_REQUIRED = "consent_required"
 
 
 class ToolErrorCode(StrEnum):
@@ -141,6 +142,7 @@ class ToolErrorCode(StrEnum):
     UNKNOWN_TOOL = "unknown_tool"
     STORE_ERROR = "store_error"
     URL_NOT_FROM_RESULTS = "url_not_from_results"
+    SKIPPED_APPROVED = "skipped_approved"
     TIMEOUT = "timeout"
 
 
@@ -326,6 +328,7 @@ class SampleResult(Contract):
     instruction_hits: int = Field(default=0, ge=0)
     key_status: KeyStatus = KeyStatus.NOT_FOUND
     key_evidence: str | None = None
+    linked_file_url: str | None = None
     content_hash: str | None = None
     mcq: CheckResult = CheckResult.NOT_RUN
     reason: ReasonCode | None = None
@@ -386,6 +389,8 @@ class ReachableCheck(Contract):
 class DownloadableCheck(Contract):
     result: CheckResult = CheckResult.NOT_RUN
     sample_bytes: Bytes | None = None
+    # A web page's exam file, if it links one: a candidate of its own (FR-013a).
+    linked_file_url: str | None = None
 
 
 class McqCheck(Contract):
@@ -472,7 +477,7 @@ class Proposal(Contract):
 
     def material_fingerprint(self) -> str:
         """SHA-256 of what counts as a material change (FR-021a, data-model.md)."""
-        material = {
+        material: dict[str, object] = {
             "content_hash": self.content_hash,
             "validation_status": str(self.validation_status),
             "reason": self.reason,
@@ -480,6 +485,10 @@ class Proposal(Contract):
             "key_status": self.labels.key_status,
             "labels": self.labels.without_confidences(),
         }
+        linked = self.checks.downloadable.linked_file_url
+        if linked:
+            # Only when set, so proposals without a linked file keep their fingerprint.
+            material["linked_file_url"] = linked
         text = json.dumps(material, sort_keys=True, ensure_ascii=False, default=str)
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 

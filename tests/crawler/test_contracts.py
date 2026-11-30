@@ -166,6 +166,26 @@ def test_confidence_alone_is_not_material() -> None:
     )
 
 
+def test_a_linked_file_is_material_only_when_set() -> None:
+    """FR-021a: a new or changed linked file is a new revision; none changes nothing."""
+    base = proposal()
+    with_file = base.checks.model_copy(
+        update={
+            "downloadable": base.checks.downloadable.model_copy(
+                update={"linked_file_url": "https://example.org/exam.pdf"}
+            )
+        }
+    )
+    # Fingerprints taken before this field existed stay valid.
+    assert base.checks.downloadable.linked_file_url is None
+    assert "linked_file_url" not in json.dumps(
+        {"labels": base.labels.without_confidences()}
+    )
+    assert (
+        proposal(checks=with_file).material_fingerprint() != base.material_fingerprint()
+    )
+
+
 def ticket(status: c.ValidationStatus = c.ValidationStatus.PASSED) -> c.HandoffTicket:
     p = proposal()
     return c.HandoffTicket(
