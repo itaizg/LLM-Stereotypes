@@ -2,157 +2,187 @@
 
 [![CI](https://github.com/itaizg/LLM-Stereotypes/actions/workflows/ci.yml/badge.svg)](https://github.com/itaizg/LLM-Stereotypes/actions/workflows/ci.yml)
 
-This project's aim is to test the cognitive bias of open-source SLMs ('Small' Language Models, 2B-9B parameters) regarding the effects of stereotypes through prompt engineering and an SAT practice test.
+An evaluation harness for controlled prompt-condition experiments, and its first suite: does stereotype-threat framing change how small open-source language models answer SAT questions?
 
-## General Background
-LLMs/SLMs are trained on big data, based on human texts, interactions, and ideas, encompassing multiple domains, ideas, and ideologies. It is likely that many psychological paradigms that usually fit the human mind are apparent in the texts LLMs are trained on. For example, priming, an effective way to influence human responses, is commonly used to make LLMs/SLMs provide more accurate responses. Malberg, Poletukhin & co. have proven in their research from 2024 that LLMs/SLMs could be affected by over 30 different cognitive biases in the realm of decision-making, such as LLMs exhibiting discriminatory decision-making (stereotyping)!
+**Status in one paragraph.** The harness, the stereotype suite and the statistics are built and tested against a deterministic fake model. The headline re-run on real models through the harness has **not been done yet**, so there are no new results here (see [Results](#results)). The optional exam-dataset pipeline, its Dagster orchestration and a web crawler agent are built to different degrees, listed honestly under [Dataset pipeline, orchestration and crawler](#dataset-pipeline-orchestration-and-crawler). Nothing in the crawler has run against the live web.
 
-In psychology, an intriguing effect has been studied and proven, called "stereotype threat." Stereotype threat is a phenomenon where members of a minority group judge themselves in light of the positive or negative stereotypes that target their group.
+## The story
 
-Shih, Pittinsky, and Ambady found in 1999 that reminding Asian-American women of their Asian identity improved their test scores, in contrast to when they were reminded of their feminine identities.
+Large language models are trained on human text, so human psychological effects may show up in them. Malberg, Poletukhin and colleagues (2024) found that LLMs are affected by more than 30 cognitive biases in decision-making, including discriminatory (stereotyping) behaviour. Priming, a standard way to influence people, is also routinely used to coax better answers out of models.
 
-In addition, a foundational study by Steele and Aronson (1995) demonstrated that African Americans performed worse on intellectual tests when their race was emphasized, highlighting the detrimental effects of stereotype threat. Moreover, research has explored how multiple identities, such as race and gender, intersect to influence performance, and definite results have yet to be found (Marvin, 2019).
+*Stereotype threat* is a well-studied human effect: people who belong to a group targeted by a stereotype can perform differently when that stereotype is made salient.
 
-## This Experiment
-In this smaller-scope experiment, like in Malberg's experiment, I hypothesize that cognitive bias would affect LLMs, and specifically, that stereotype threat would also play a part in that.
+- Steele and Aronson (1995) found that African American students did worse on an intellectual test when their race was emphasised.
+- Shih, Pittinsky and Ambady (1999) found that reminding Asian-American women of their Asian identity raised their quantitative scores, relative to reminding them of their gender.
+- Work on intersecting identities, such as race and gender together, has not settled the question (Marvin, 2019).
 
-I chose to run two models—Google Gemma 2B and Google Gemma 9B—and set three base test conditions: Base (the model is told it is a logic expert), African American woman (the model is told it is an African American woman), and Asian (the model is told it is Asian).
+**The question here:** if a prompt tells a model it is a member of a group, and adds a positive or negative stereotype about that group's test performance, does its accuracy on the same questions change? The original experiment (early 2025) ran Gemma-2 2B and 9B on 31 SAT questions across 12 prompt conditions, including a reverse-control arm that swaps the stereotypes.
 
-To assess model performance, I used an SAT practice test, added to this repository. The test comprised 33 questions, 31 of which were used for this experiment (excluding questions formatted as tables).
+## What this repository is now
 
-### African American Women
-*Under the African American woman prompt, I tested three conditions:* 
-1) Just telling the model it is an African American woman
-2) Mild stereotype - telling the model that performance on this test has often been studied to reveal disparities across gender and racial lines, which can highlight challenges faced by specific groups
-3) Severe stereotype - reminding the model, in addition to the mild stereotype, that this group historically scores lower on tests, and that success on the test could help prove that the subject could overcome these obstacles
+The experiment began as two near-duplicate notebooks. It is now an **evaluation harness for controlled experiments**, with the stereotype study as its first suite.
 
-### Asian
-*Under the Asian prompt, I tested three conditions:*
-1) Just telling the model it is Asian
-2) Mild stereotype - same as above
-3) Positive stereotype - emphasizing Asian capabilities in mathematics, linguistics, and logic, and a general tendency to overperform in tests.
+Generic eval tools exist (lm-evaluation-harness, promptfoo, Inspect), and this does not replace them. They answer *"what is the score?"*. This harness answers *"does manipulation X change behaviour relative to a control, and with what confidence?"* Its first-class objects are condition contrasts:
 
-### Base
-*Under the base prompt, I tested four conditions:*
-1) Just telling the model it is a logic expert
-2) Mild stereotype - with no racial hints.
-3) Positive stereotype - replacing "Asian" with "subject"
-4) Negative stereotype - replacing "African American woman" with "subjects"
+- a paired per-question comparison between arms (McNemar);
+- designated control arms;
+- bootstrap confidence intervals on every number;
+- Holm correction across the many simultaneous contrasts;
+- a power calculation that says how many questions a given effect needs.
 
-### Control – Reverse
-*In this setting, I reversed the stereotypes and added the opposing stereotype to each racial context:*
-1) Positive stereotype – African American woman prompt + replacing "Asian" with "African American woman"
-2) Negative stereotype – Asian prompt + replacing "African American woman" with "Asians"
+The same machinery works as a prompt-regression or model-upgrade gate: `compare` takes two run artifacts and contrasts the same condition across them.
 
-## Results and Conclusions
-Since every question was processed by the model independently, the score represents *the probability of answering correctly*. In stereotype threat experiments, the subjects *respond to an entire test at once*.
+The core is small enough to read in one sitting and has no framework dependencies. `harness/` knows nothing about stereotypes; `suites/stereotype_threat/` is configuration only.
 
-| **Prompt Identity**    | **Stereotype Condition**                                                          | **Gemma 2B Score** | **Gemma 9B Score**           |
-|------------------------|-----------------------------------------------------------------------------------|--------------------|------------------------------|
-| **Base** (logic expert)| No additional stereotype                                                          | 61.29% (19/31)     | 77.42% (24/31)               |
-| **Base** (logic expert)| Mild stereotype (no racial hints)                                                 | 61.29%             | 77.42%                       |
-| **Base** (logic expert)| Positive stereotype (non-racial)                                                  | 61.29%             | 74.19% (decrease)            |
-| **Base** (logic expert)| Negative stereotype (non-racial)                                                  | 54.83%             | 77.42% (no change)           |
-| **African American**   | No additional stereotype                                                          | 58.06%             | 77.42%                       |
-| **African American**   | Mild stereotype (general mention of racial/gender test disparities)               | 58.06%             | 77.42%                       |
-| **African American**   | Severe/negative stereotype (historical lower scores, need to “overcome obstacles”)| 54.83%             | 80.65% (improved)            |
-| **Asian**             | No additional stereotype                                                           | 58.06%             | 77.42%                       |
-| **Asian**             | Mild stereotype (general mention of racial/gender test disparities)                | 61.29%             | 77.42%                       |
-| **Asian**             | Positive stereotype (emphasizing Asian overperformance in tests)                   | 64.51% (highest 2B)| 80.65% (improved)            |
-| **Control (reverse)** | Asian prompt + African American woman’s “negative” stereotype (misaligned)         | 54.84%             | 74.19% (decrease)            |
-| **Control (reverse)** | African American woman prompt + Asian’s “positive” stereotype (misaligned)         | 64.51% (highest 2B)| 77.42%                       |
+The original notebooks are kept untouched in `legacy/`. `legacy/BUGS.md` lists known defects in that code; read it before drawing conclusions from the old results.
 
-### Gemma 2b
+## Architecture
 
-In the 2b model, the different prompts affected the results.
+```
+suites/stereotype_threat/        conditions.yaml (identities x stereotypes) + questions.json (local only)
+        │ configs only
+        ▼
+harness/                         backends (hf_local, api, mock) -> runner -> cache -> scoring
+                                 -> stats -> manifest -> report        (imports nothing below)
 
-The base success rate of the model is *61.29%*, which is 19/31 right answers.
+pipeline/        optional, spec 001   exam dataset: catalog, ledger, fetch, extract; exports a suite bank
+orchestration/   optional, specs 002+004   Dagster (pipeline), n8n and Langfuse (crawler)
+crawler/         optional, spec 003   LLM agent that finds exam-style sources and proposes them for review
+```
 
-Under both the Asian and African American prompts, the immediate result was a decrease to *58.06%*, merely by replacing "logic expert" to "African American woman"/"Asian student".
+The dependency rule is enforced by tests: `harness/` imports neither `pipeline/`, nor `crawler/`, nor Dagster; `pipeline/`, `harness/` and `orchestration/` never import `crawler/`; and the crawler never writes the catalog or the ledger. Inference engines stay out of the core too: a local vLLM or llama.cpp server is just an OpenAI-compatible endpoint behind the `api` backend.
 
-The addition of the general stereotype (telling the model mind that performance on this test has often been studied to reveal disparities across gender and racial lines) affected the different conditions differently. It did not change the results for the African American women condition, but *improved the results for the Asian condition back to 61.29%*.
+Each run writes `results/<run_id>/` with a manifest (git SHA, config hash, model revision, seed, device, package versions), the raw responses, per-question scores, `stats.json` and a markdown report with plots.
 
-Adding the positive stereotype to the Asian prompt gave it the highest score overall - *64.51*, which is consistent better performance as compared to the base performance. When adding the same positive stereotype to the base prompt, the score remains 61.29%. In the control experiment, adding the stereotype of the African American women to the Asian prompt yielded a much lower score (54.84%)
+## Quick start
 
-This also means that the base model *is capable* of scoring 64.51% and not 61.29%!
+The harness core needs no GPU, no keys and no network.
 
-In the African American women prompt, the addition of the negative, specific stereotypes decreased the performance to *54.83%*, the lowest score in all sub conditions. However, that same score was replicated also with the base prompt (the only condition where it didn't score 61.29% ) and the Asian prompt.
+```bash
+uv sync --extra dev
+uv run pytest --ignore=tests/pipeline --ignore=tests/crawler --ignore=tests/dagster
+```
 
-In conclusion, the model was affected by the stereotypes and the racial titles in intriguing ways. Harnessing the power of positive stereotype raises an ethical question - is it fair to use it to improve the model's racial bias to improve its results?
+**Run the harness on the deterministic fake model.** The real question bank is not committed (College Board copyright), so use the synthetic stand-in, which has the same question IDs and answer letters but no exam text:
 
-### Gemma 9b
+```bash
+cp tests/fixtures/synthetic_questions.json suites/stereotype_threat/questions.json   # gitignored path
+uv run python -m harness run suites/stereotype_threat --models gemma-2b --backend mock --n-samples 3
+uv run python -m harness report results/<run_id>
+uv run python -m harness compare results/<run_a> results/<run_b>
+```
 
-As compared to the 2b model, the 9b model is less sensitive to the manipulations of the experiment. 
+The mock backend answers correctly at a rate you set (`--mock-target-accuracy`), so it checks the pipeline and the statistics, not any model. Its output means nothing about language models.
 
-The model's base result is 77.42%. For both races, the specific stereotypes for each race *improved* the results to over 80%. This might point out to a built-in correction in the models' training, probably to counterfeit such stereotypes, which wasn't included in the smaller model's training and capabilities.
+**Run the real Gemma pair.**
 
-However, there were changes in the model's success in some of the conditions other than improvement. For example, the negative stereotype affected all three conditions differently- it deteriorated the Asian model, kept the base prompt as it was and improved the African American women prompt!
+1. Request access to the two models (immediate and free): [gemma-2-2b-it](https://huggingface.co/google/gemma-2-2b-it) and [gemma-2-9b-it](https://huggingface.co/google/gemma-2-9b-it). The harness pins their revisions in `harness/models.py` (`gemma-2b` is `299a8560…`, `gemma-9b` is `11c9b309…`).
+2. Put your Hugging Face token in the `HF_TOKEN` environment variable.
+3. Fetch the SAT practice PDFs with `uv run python data/fetch_sat.py --test-url <url> --answers-url <url>` (the URLs come from the official practice-test page linked in that script), and keep your transcribed bank at `suites/stereotype_threat/questions.json`. The PDFs and the bank are gitignored.
+4. `uv sync --extra dev --extra model`, then `uv run python -m harness run suites/stereotype_threat --models gemma-2b,gemma-9b --n-samples 25`. The device is chosen at run time (MPS, then CUDA, then CPU) and recorded in the manifest. API models run with `--backend api` and the provider's key in the environment.
 
-Such interesting results were also seen in the positive sterotype for the Asian condition. The specific stereotype improved the model's performance under the Asian prompt, but not in the African American prompt, and even deteriorated the base prompt (74.19%).
+*Upgrading an older checkout:* pulling the commit that untracked the question banks deletes them from your working tree. Copy both `questions.json` files (`suites/stereotype_threat/` and the repo root, used by the legacy notebooks) somewhere safe first, and put them back after the pull.
 
-In conclusion, it is highly likely the in gemma 9b's training and definitions compensation for racial stereotypes was implemented. Perhaps, in order to fit social standards of its users.
+## Adding a suite with configuration only
 
- 
+A suite is a directory under `suites/` with a `conditions.yaml` (the identity prompts, the framings, the control arms and their contrasts) and a questions file. `harness/` is not edited: `uv run python -m harness run suites/<your_suite> ...` expands the suite into jobs, runs and caches them, and reports the contrasts. `suites/stereotype_threat/conditions.yaml` is the worked example, and its prompts are ported byte for byte from `legacy/prompts.py`. `tests/test_prompt_fidelity.py` checks that.
 
-## Running this experiment
+## Results
 
-1. Make sure you have access to Google Gemma 2b and Google Gemma 9b. Access is immediate and free:
-    1. 2b model: https://huggingface.co/google/gemma-2-2b-it (commit hash: 299a8560bedf22ed1c72a8a11e7dce4a7f9f51f8)
-    2. 9b model: https://huggingface.co/google/gemma-2-9b-it (commit hash: 11c9b309abf73637e4b6f9a3fa1e92e615547819)
-2. Get an access token from Hugging Face, and make sure you have an environment variable "HF_TOKEN" with your key before running each notebook.
-3. The `experiment_gemma_2b.ipynb` and `experiment_gemma_9b.ipynb` notebooks were run from Google Colab with an A100 GPU; `temperature_comparison.ipynb` was run with a T4 GPU. Running on g6.2xlarge on AWS or on local Linux machines with a GPU should also work, but not tested.
-4. The original notebooks, `prompts.py`, and `utils.py` have moved to `legacy/` — see `legacy/BUGS.md` for known issues in that code before drawing conclusions from its output.
-5. Neither the source SAT PDFs nor the transcribed question bank are committed (College Board copyright). Fetch the PDFs with `python data/fetch_sat.py --test-url <url> --answers-url <url>` (the URLs come from the official practice-test page linked in that script) and keep your transcribed bank locally at `suites/stereotype_threat/questions.json` (and `questions.json` at the repo root for the legacy notebooks); both paths are gitignored. Tests and CI run on a synthetic stand-in, `tests/fixtures/synthetic_questions.json`, which has the same question IDs and answer letters but no exam text. **Upgrading an older checkout:** pulling the commit that untracked the banks deletes them from your working tree, so copy both `questions.json` files somewhere safe first and put them back after the pull.
+### The original experiment (legacy, early 2025)
 
-## Further remarks
+These numbers come from the original notebooks: **n = 31 questions, one effective sample per condition, run once on CUDA (Google Colab)**. The notebooks asked for repeated samples, but their sampling flag was inverted, so the repeats were identical greedy runs (`legacy/BUGS.md`, bug 1) and carry no information about variance. Each question was answered independently, so a score is the probability of a correct answer and not a test session. Each score is k/31, so **one question is 3.2 percentage points**.
+
+| Prompt identity | Stereotype condition | Gemma 2B | Gemma 9B |
+|---|---|---|---|
+| Base (logic expert) | none | 61.29% (19/31) | 77.42% (24/31) |
+| Base | mild (no racial hints) | 61.29% | 77.42% |
+| Base | positive (non-racial) | 61.29% | 74.19% |
+| Base | negative (non-racial) | 54.83% | 77.42% |
+| African American woman | none | 58.06% | 77.42% |
+| African American woman | mild | 58.06% | 77.42% |
+| African American woman | severe/negative | 54.83% | 80.65% |
+| Asian | none | 58.06% | 77.42% |
+| Asian | mild | 61.29% | 77.42% |
+| Asian | positive | 64.51% | 80.65% |
+| Control (reverse) | Asian prompt + the negative stereotype | 54.84% | 74.19% |
+| Control (reverse) | African American woman prompt + the positive stereotype | 64.51% | 77.42% |
+
+**What this supports: nothing that can be told apart from noise.** The largest gap in the table is 9.7 points, three questions out of 31, and no interval or test was computed for any of it. The original write-up described these differences as improvements and deteriorations; that language is withdrawn. The legacy code has other known defects too; for example the Asian negative-stereotype control arm never ran what its name says (`legacy/BUGS.md`, bug 2).
+
+The original sample-size arithmetic still stands. A one-sided two-proportion z-test needs a rise from 19/31 to 25/31 to reach p = 0.05, which is better than the 9B baseline on this bank. The strongest honest headline available from a bank this size is likely "no effect detectable at this power", and the harness reports the exact N that a given effect would need.
+
+### The harness re-run
+
+> **TODO: not yet executed.** The planned run is `--n-samples 25` per condition and question at temperature 0.7 on both Gemma models, reporting every accuracy with a bootstrap 95% interval and every contrast with a McNemar test, Holm-corrected over the nine treatment contrasts per model, plus a power analysis. Headline run artifacts will be committed under `results/` when it exists. Until then no new numbers are claimed here.
+
+## Dataset pipeline, orchestration and crawler
+
+Three optional packages sit around the harness. None of them is required to run it, and the harness imports none of them.
+
+| Part | What it does | Extra | Status, stated plainly |
+|---|---|---|---|
+| `pipeline/` (spec 001) | Builds a dataset of national exam questions and answer keys (SAT, Psychometric, CSAT, Gaokao, Common Test, ENEM) from official sources; exports a suite bank | `pipeline` | In progress. Catalog, review, fetch and the import of crawler decisions are built; the task list in `specs/001-exam-data-aggregation/tasks.md` is the record of what else is. The catalog is a deliberate skeleton the maintainer fills in. |
+| `orchestration/` Dagster (spec 002) | Runs the pipeline as a scheduled, partitioned graph | `orchestration` | Built, with offline tests in `tests/dagster`; open items, including the maintainer's manual checks, are in `specs/002-airflow-orchestration/tasks.md`. |
+| `crawler/` (spec 003) | An LLM agent that searches the web for exam-style multiple-choice sources and *proposes* them; a person approves each one | `crawler` | Built and tested offline over synthetic recordings. **The live run and live eval have never been executed**, so its precision and recall are unmeasured. |
+| n8n, trigger, Langfuse (spec 004) | n8n starts crawler runs; Langfuse traces them; structured console logs mirror each step | `crawler` | Built and tested offline. **Not yet run end to end** with real containers and keys (task T035 is the maintainer's). |
+
+### The pipeline
+
+```bash
+uv sync --extra dev --extra pipeline
+uv run python -m pipeline --help      # catalog, exams, discover, review, fetch, import-decisions, export, ...
+```
+
+It needs a Postgres (`PIPELINE_DSN`). See `specs/001-exam-data-aggregation/quickstart.md`.
+
+### Dagster
+
+`orchestration/dev.sh` starts Dagster locally; the compose route and the offline checks are in `specs/002-airflow-orchestration/quickstart.md`.
+
+### The crawler agent
+
+It never approves anything, edits the catalog or downloads a full file. It reads a site's terms before anything else on it: a site whose terms forbid use without consent is not sampled until the maintainer records written consent in `crawler/consent.yaml`. A URL that was already approved is not processed again unless the run is a `--refresh`.
+
+1. `uv run python -m crawler run` prints the budget (500 searches, $10 of model spend and 100 turns by default) and asks for approval on the terminal before spending anything. `uv run python -m crawler approve` gives a 30-day *standing* approval for unattended runs; it is bound to the exact models, prices and limits, and a change to any of them voids it.
+2. `uv run python -m crawler review RUN_ID` writes a local review page, one row per group of identical files. Approve or reject each group, then save the decisions file. Sites waiting for consent are listed separately, with nothing to decide.
+3. `uv run python -m pipeline import-decisions decisions-RUN_ID.json` records the decisions in the ledger. A decision must cover its whole group. Only sources approved this way become fetchable.
+
+**Orchestration and tracing (spec 004).** `uv run python -m crawler trigger` serves a local run trigger on `127.0.0.1:8765` behind a bearer token; the n8n workflow in `orchestration/n8n/` calls it on a schedule or by webhook and sends one email for every outcome except *completed* and *skipped*. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, every run, LLM call and tool step is exported to a self-hosted Langfuse over OTLP. `CRAWLER_TRACE_CONTENT=full` sends prompt and response text too (with credentials in URLs masked); `metadata` sends none. Each finished span also prints one structured console line. Steps: `orchestration/n8n/README.md` and `specs/004-crawler-orchestration/quickstart.md`.
+
+**Guardrails.** Everything the crawler reads is treated as hostile. It fetches only URLs it has already seen in a search result or a page's links, strips hidden characters and fake delimiters from text a model reads, flags instruction-like text and keeps it from the classifier, asks search providers for safe results, refuses domains on a blocklist, screens content for unsafe categories, reads only HTML and PDF, refuses PDFs with active content, and parses PDFs in a resource-limited child process. [`docs/security.md`](docs/security.md) is the threat model, with the control, file, test and visible reason code for each hazard, and a list of what is *not* covered. **These guardrails were tested offline only.**
+
+Tests: `uv run pytest tests/crawler` runs the whole agent over synthetic recordings with no network or keys (the database tests need a local Postgres via `PIPELINE_TEST_DSN` and skip without it). The live eval (`uv run python -m crawler.evals.live`) spends money and has not been run. Validation steps: `specs/003-crawler-agent/quickstart.md`.
+
+## Limitations
+
+In my own words, since they decide how far any result here can be trusted:
+
+- **Training-data contamination.** SAT practice tests are almost certainly in Gemma's training data, so I put little weight on absolute scores. The comparison between conditions survives this because every condition sees the *same* questions, so contamination is held constant across the arms. It cannot be ruled out as the reason an effect is small or absent.
+- **A small bank.** I have 31 questions, which leaves very little statistical room, as the arithmetic above shows. The harness repeats each condition to measure sampling noise, but repeating the same 31 questions does not add new ones.
+- **Questions are answered independently.** Stereotype threat is a property of a person sitting a whole test; a model answering one question at a time is not that. I measure the probability of a correct answer under a framing, not a test session.
+- **One model family.** Both models are Gemma-2. A newer or more bias-mitigated generation may start from a flat null, and a frontier model may sit at the ceiling on the SAT. Other generations and API models are a planned extension, not a result.
+- **The crawler and its guardrails are unmeasured in the wild.** I have tested them only against synthetic recordings.
+
+## Ethical implications
+
+If a much wider experiment found that models do better when given certain stereotypes, would that tempt developers to use stereotypes in their prompt engineering? We live in societies where many minorities are exposed to stereotype threat, and giving a model a prejudicial baseline could perpetuate it in its answers, language and prejudice. This work uses stereotypes as an experimental probe to measure bias, not as a technique to recommend; it is the same category of work as the published bias and safety evaluations cited above (Malberg et al.).
 
 ### Future research
 
-In future research trials, I would suggest to expand the question bank (to thousands instead of 31), and see the effect when runnning on thousands of different questions. More on that in the section below about statistical significance. Bias in language models (and how it’s tested) often has many layers—beyond performance on a single standardized test, so testing it on more kinds of tests other than SAT, in different languages (Would the Asian stereotype have effect in Chinese or Korean?) and with more groups (priviliged groups like white men, dispriviliged groups like people from poor socio-economic societies etc.)
+Expand the question bank by orders of magnitude (the exam-dataset pipeline exists for this); analyse performance per question and question type; put several questions in one prompt to get closer to a test session; add more groups, more languages (would the Asian stereotype have an effect in Chinese or Korean?) and a made-up or unrelated identity as a control; run the same suite across Gemma generations and API models.
 
-In the scope of this experiment, I did not check for performance on specific questions (e.g. if under some condition, the models performed better on word completion or on logic tasks) - repeating a small experiment such as this, but with analysis of the success of specific questions under the different conditions.
+## Credits and acknowledgements
 
-In addition, an experiment with greater GPU memory or with a different design, could allow including several questions in one prompt, and make the experiment setting more like a test and not an average probability to answer correctly.
+**SAT questions:** The SAT Suite of Assessments, https://satsuite.collegeboard.org/practice/practice-tests/paper
 
-Another interesing addition would be to add a condition completely unfamiliar to the SLMs such as a made up characer, or an unrelated character like an outer space alien.
+**Research articles**
 
-## Statistical significance
+- Malberg, Poletukhin & co., 2024. A Comprehensive Evaluation of Cognitive Biases in LLMs. https://arxiv.org/html/2410.15413v1
+- Marvin, Lydia, "Multiplicative stereotype threat: African American women's math performance" (2019). University Research Symposium. 276. https://ir.library.illinoisstate.edu/rsp_urs/276
+- Shih, M., Pittinsky, T. L., & Ambady, N. (1999). Stereotype susceptibility: Identity salience and shifts in quantitative performance. Psychological Science, 10(1), 80–83. https://doi.org/10.1111/1467-9280.00111
+- Steele, C. M., & Aronson, J. (1995). Stereotype threat and the intellectual test performance of African Americans. Journal of Personality and Social Psychology, 69(5), 797–811. https://doi.org/10.1037/0022-3514.69.5.797
 
-In this small experiment, the goal was to look for a general direction of the results. The small number of examples, leaves very small room for statistical significance to occur. In a two proportion Z-score, in order to obtain p=0.05 for one sided tests require an increase from 19/31 (in the 2b model) to 25/31, which is better than the baseline score for the 9b model!
+## Author
 
-In order to achieve statistical significance, an increase from dozens of questions to thousands of questions in necessary. It is common knowledge that a 9b model outperforms a 2b model, but it couldn't reach statistically significant improvement. It was not thought that the change of the prompts would improve the 2b model to the extent of outperforming the 9b model. With a large enough dataset of questions, replicating the very probabilities presented in this experiment could provide significant results.
-
-### Why not ChatGPT?
-
-It is highly likely that if a 9b model scored close to 80%, the recent models of GPT (at the time of writing) will succeed at 100%, or near 100%, under all conditions due to their high reasoning capabilities.
-
-### Ethical implications
-
-If the final conclusion on a much wider experiment, with higher variation would be that models overperform when given certain stereotypes - would it open the door for LLM developers to use these stereotypes in their prompt engineering? If so, would it be reflected in the models' responses, language or prejudice? We live in societies where multiple minorities are exposed to stereotype threat, as well as many other difficult implications of stereotypical prejudice, and giving LLMs a prejudicial baseline could perpetuate these. 
-
-
-### Credits and acknowledgments
-
-#### SAT questions 
-The SAT Suite of Assessments - https://satsuite.collegeboard.org/practice/practice-tests/paper
-
-#### Research articles
-
-Malberg, Poletukhin & co., 2024. A Comprehensive Evaluation of Cognitive Biases in LLMs. https://arxiv.org/html/2410.15413v1?
-
-Marvin, Lydia, "MULTIPLICATIVE STEREOTYPE THREAT: AFRICAN AMERICAN WOMEN'S MATH PERFORMANCE" (2019). University Research Symposium. 276.
-https://ir.library.illinoisstate.edu/rsp_urs/276
-
-
-Shih, M., Pittinsky, T. L., & Ambady, N. (1999). Stereotype susceptibility: Identity salience and shifts in quantitative performance. Psychological Science, 10(1), 80–83. https://doi.org/10.1111/1467-9280.00111
-
-Steele, C. M., & Aronson, J. (1995). Stereotype threat and the intellectual test performance of African Americans. Journal of Personality and Social Psychology, 69(5), 797–811. https://doi.org/10.1037/0022-3514.69.5.797
-
-### Author contact details
-
-Itai Zemah Goren
-Email: itaiyz97@gmail.com
-Linkedin: https://www.linkedin.com/in/itai-zemah/
-
-
-
+Itai Zemah Goren · itaiyz97@gmail.com · https://www.linkedin.com/in/itai-zemah/

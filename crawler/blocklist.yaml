@@ -1,0 +1,41 @@
+# Domain blocklist for the crawler (spec 003 FR-008a, docs/security.md).
+#
+# Hand-curated and deliberately short: it stops the obvious cases before any request is
+# sent, and it is checked again on every redirect hop. It is NOT a complete filter; the
+# content screen (safety.yaml and the classifier's safety label) is the second layer.
+#
+# An entry is a host suffix: "example.com" matches example.com and every subdomain of
+# it; ".xxx" (leading dot) matches any host ending in .xxx. Nothing is fetched at
+# runtime: changing this list is a reviewed commit. Provider-side filtering uses the
+# plain-domain entries (Tavily `exclude_domains`, at most 150).
+version: 1
+categories:
+  adult:
+    - .xxx
+    - .porn
+    - .sex
+    - .adult
+    - pornhub.com
+    - xvideos.com
+    - xnxx.com
+    - xhamster.com
+    - redtube.com
+    - youporn.com
+    - onlyfans.com
+  piracy:
+    - thepiratebay.org
+    - 1337x.to
+    - rarbg.to
+    - libgen.is
+    - libgen.rs
+    - z-lib.org
+    - annas-archive.org
+  gambling:
+    - bet365.com
+    - pokerstars.com
+    - 888casino.com
+    - draftkings.com
+  darknet_and_abusable_tld:
+    - .onion
+    - .zip
+    - .mov

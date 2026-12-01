@@ -1,0 +1,12 @@
+# Domains whose restrictive terms of use the maintainer has written consent for
+# (spec 003 FR-012a). A site whose terms forbid use without consent is never probed
+# or sampled until its domain is listed here; the next run then re-checks its URLs.
+#
+# Add an entry only after the site owner has agreed in writing. Keep the evidence
+# itself (the email or letter) out of the repo; record where it is.
+#
+# consent:
+#   - domain: example.org          # covers its subdomains too
+#     granted: 2026-12-01
+#     evidence: "Written permission from the exam body, kept in the maintainer's files"
+consent: []
