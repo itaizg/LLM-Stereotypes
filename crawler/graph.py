@@ -74,6 +74,7 @@ from crawler.contracts import (
     WebSearchInput,
     WriteProposalInput,
     domain_of,
+    redact_url,
 )
 from crawler.runstate import RunState, Services
 
@@ -93,6 +94,24 @@ NOT_FAILURES = frozenset(
     }
 )
 WORKLIST_SHOWN = 30
+
+
+def tool_span_attributes(args: object, result: Contract) -> dict[str, str]:
+    """What a tool span records besides its outcome: the URL it acted on and the
+    reason code it produced, so a trace or report shows which source a call was about
+    and why it failed. The URL is redacted (no userinfo, masked credentials); search
+    queries are not recorded.
+    """
+    attributes: dict[str, str] = {}
+    url = getattr(args, "url", None)
+    if isinstance(url, str):
+        attributes["url"] = redact_url(url)
+    reason = getattr(result, "reason", None)
+    if reason is not None:
+        attributes["reason"] = str(reason)
+    return attributes
+
+
 # A timeout is transient (re-checked after 7 days, FR-016a); a host that cannot be
 # reached at all is remembered as dead.
 DEAD_REASONS = frozenset({ReasonCode.CONNECTION_ERROR})
@@ -344,6 +363,8 @@ class Crawler:
                     result = ToolError(error=ToolErrorCode.STORE_ERROR, retryable=True)
                 outcome = str(result.error) if isinstance(result, ToolError) else "ok"
                 span.set_attribute("outcome", outcome)
+                for key, value in tool_span_attributes(args, result).items():
+                    span.set_attribute(key, value)
                 if isinstance(result, ToolError) and result.error not in NOT_FAILURES:
                     self.services.tracing.mark_failed(span, outcome)
         return name, result
