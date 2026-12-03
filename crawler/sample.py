@@ -1,7 +1,8 @@
 """``sample_content``: checks 2-4 on a bounded sample (FR-011, FR-013-FR-018, R13).
 
 The tool runs only for a URL with a passing probe in this run (FR-012, research R4). It
-reads at most 2 MB; of a PDF it uses the first 3 pages, and up to 10 when those hold
+reads at most 2 MB of a page, or 16 MB of a PDF (read whole, because a PDF cut short
+cannot be opened); of a PDF it uses the first 3 pages, and up to 10 when those hold
 fewer than 5 items. It returns counts, labels and hashes, never the text (FR-020):
 
 - **Downloadable (check 2):** a PDF starts with the ``%PDF-`` signature and its declared
@@ -40,8 +41,10 @@ from crawler.config import (
     MIN_LANGUAGE_CONFIDENCE,
     MIN_PAGE_TYPE_CONFIDENCE,
     SAMPLE_MAX_BYTES,
+    SAMPLE_MAX_PDF_BYTES,
     SAMPLE_MAX_PDF_PAGES,
     SAMPLE_MIN_PDF_PAGES,
+    SAMPLE_PDF_TIMEOUT_S,
     SAMPLE_RETRIES,
     SAMPLE_TIMEOUT_S,
 )
@@ -213,6 +216,7 @@ class Page:
     parsed: bool
     script_only: bool
     aborted: bool = False
+    password_required: bool = False
 
 
 def _html_page(response: SafeResponse) -> Page:
@@ -250,11 +254,19 @@ def read_page(response: SafeResponse) -> Page:
     if detect_type(response.body, content_type) == "pdf":
         if pdf_active_markers(response.body):
             return Page(Kind.PDF, "", "", (), 0, False, False)
-        text, _pages, parsed, aborted = parse_pdf_isolated(
-            response.body, SAMPLE_MAX_PDF_PAGES
+        pdf = parse_pdf_isolated(response.body, SAMPLE_MAX_PDF_PAGES)
+        used, pages = adaptive_pages(pdf.text.split("\f") if pdf.parsed else [])
+        return Page(
+            Kind.PDF,
+            used,
+            "",
+            (),
+            pages,
+            pdf.parsed,
+            False,
+            pdf.aborted,
+            pdf.password_required,
         )
-        used, pages = adaptive_pages(text.split("\f") if parsed else [])
-        return Page(Kind.PDF, used, "", (), pages, parsed, False, aborted)
     return _html_page(response)
 
 
@@ -366,14 +378,33 @@ def linked_exam_file(page: Page, lexicon: Lexicon) -> str | None:
 # --- the tool -------------------------------------------------------------------------
 
 
-async def _fetch(services: Services, url: str, robots: RobotsCache) -> SafeResponse:
+def sample_cap(probe: ProbeResult) -> int:
+    """The byte cap for this URL: the PDF cap when the probe saw a PDF.
+
+    A PDF is recognised by its declared type, or by a ``.pdf`` path when the server sent
+    no useful type. Anything else gets the page cap; a PDF served as HTML is still read
+    and then fails the type check as before.
+    """
+    declared = (probe.content_type or "").split(";", 1)[0].strip().lower()
+    path = urlsplit(probe.final_url).path.lower()
+    if "pdf" in declared or (declared in GENERIC_TYPES and path.endswith(".pdf")):
+        return SAMPLE_MAX_PDF_BYTES
+    return SAMPLE_MAX_BYTES
+
+
+async def _fetch(
+    services: Services, url: str, robots: RobotsCache, max_bytes: int
+) -> SafeResponse:
+    timeout_s = (
+        SAMPLE_PDF_TIMEOUT_S if max_bytes > SAMPLE_MAX_BYTES else SAMPLE_TIMEOUT_S
+    )
     last: Refused | None = None
     for _attempt in range(SAMPLE_RETRIES + 1):
         try:
             response = await services.safe.get(
                 url,
-                max_bytes=SAMPLE_MAX_BYTES,
-                timeout_s=SAMPLE_TIMEOUT_S,
+                max_bytes=max_bytes,
+                timeout_s=timeout_s,
                 allow=robots.checker(services.safe),
             )
         except Refused as refused:
@@ -528,7 +559,7 @@ async def sample_content(
         return ToolError(error=ToolErrorCode.NOT_RUN_UNREACHABLE, retryable=False)
     url = probe.final_url
     try:
-        response = await _fetch(services, url, robots)
+        response = await _fetch(services, url, robots, sample_cap(probe))
     except Refused as refused:
         return ToolError(error=refused.reason, retryable=refused.reason in TRANSIENT)
     content_type = (response.headers.get("content-type") or "").lower()
@@ -581,6 +612,8 @@ async def sample_content(
                     item_count=0,
                     reason=ReasonCode.PARSE_ABORTED
                     if page.aborted
+                    else ReasonCode.PASSWORD_REQUIRED
+                    if page.password_required
                     else ReasonCode.TOO_LARGE_UNSAMPLED,
                 ),
                 "",

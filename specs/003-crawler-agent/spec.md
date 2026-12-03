@@ -246,8 +246,10 @@ proposals.
     reduced to its host, and escalate the run (exit 5).
 - **FR-008b**: The crawler MUST read only HTML and PDF, decided by magic bytes and
   `Content-Type` (`disallowed_type` otherwise). It MUST refuse a PDF carrying
-  JavaScript, Launch, embedded-file, rich-media, form-submission or encryption markers
-  (`active_pdf`). It MUST parse a PDF in a child process with a 10 s timeout and CPU and
+  JavaScript, Launch, embedded-file, rich-media or form-submission markers (`active_pdf`).
+  Encryption alone is not a marker: a PDF that opens with the empty password (owner-only
+  restrictions such as no-copy) is read normally, and one that needs a password is
+  `password_required`. It MUST parse a PDF in a child process with a 10 s timeout and CPU and
   memory limits (`parse_aborted` on a hang or crash). Size caps MUST apply to decoded
   bytes, and TLS certificate verification MUST stay on.
 - **FR-009**: The crawler MUST honour robots.txt for its user agent. It MUST NOT bypass
@@ -314,7 +316,9 @@ proposals.
   sampled again by a later run (`skipped_approved`, with no request sent), unless the
   maintainer asks for a refresh. Only a refresh run can therefore find the change that
   FR-021b acts on.
-- **FR-017**: Content sampling MUST be bounded to at most 2 MB. A PDF sample MUST be its
+- **FR-017**: Content sampling MUST be bounded to at most 2 MB for a page and at most
+  16 MB for a PDF (a PDF cut short cannot be opened, so a real exam paper needs the whole
+  file; the PDF read gets a 60 s timeout). A PDF sample MUST be its
   first 3 pages, extended one page at a time up to 10 only while it holds fewer than 5
   items, so a cover or long instructions do not fail a real paper.
 - **FR-018**: The crawler MUST detect each sampled page's language with a confidence. If

@@ -49,11 +49,14 @@ ITEMS = "\n".join(
 )
 
 
-def passed_probe(state: RunState, url: str = URL) -> None:
+def passed_probe(
+    state: RunState, url: str = URL, content_type: str | None = None
+) -> None:
     state.probes[normalise_url(url)] = ProbeResult(
         url=url,
         final_url=url,
         status=200,
+        content_type=content_type,
         hops=0,
         robots_allowed=True,
         latency_s=0.1,
@@ -118,6 +121,72 @@ def test_a_practice_page_passes_every_check(web: ReplayWeb) -> None:
     assert result.key_status is KeyStatus.INLINE
     assert result.content_hash and result.content_hash.startswith("sha256:")
     assert "blorp" not in result.model_dump_json()  # no text comes back (FR-020)
+
+
+PDF_LINES = ["Choose the best answer.", *ITEMS.splitlines()]
+
+
+def test_a_pdf_larger_than_the_page_cap_is_read_whole(web: ReplayWeb) -> None:
+    """Exam papers run to several MB, and a PDF cut short cannot be opened (FR-017)."""
+    body = minimal_pdf(PDF_LINES, pad_bytes=3 * 1024 * 1024)
+    web.add(URL, body, headers={"content-type": "application/pdf"})
+    state = make_state()
+    passed_probe(state, content_type="application/pdf")
+    result = sample(web, state)
+    assert isinstance(result, SampleResult)
+    assert result.reason is None and result.sample_bytes == len(body)
+    assert (result.downloadable, result.item_count) == (CheckResult.PASSED, 6)
+
+
+@pytest.mark.parametrize(
+    ("url", "content_type"),
+    [(URL, "application/pdf"), (URL + ".pdf", "application/octet-stream")],
+)
+def test_the_pdf_cap_applies_to_what_the_probe_saw(url: str, content_type: str) -> None:
+    from crawler.config import SAMPLE_MAX_BYTES, SAMPLE_MAX_PDF_BYTES
+    from crawler.sample import sample_cap
+
+    probe = ProbeResult(
+        url=url,
+        final_url=url,
+        status=200,
+        content_type=content_type,
+        hops=0,
+        robots_allowed=True,
+        latency_s=0.1,
+        reachable=CheckResult.PASSED,
+    )
+    assert sample_cap(probe) == SAMPLE_MAX_PDF_BYTES > SAMPLE_MAX_BYTES
+    page = probe.model_copy(update={"content_type": "text/html", "final_url": URL})
+    assert sample_cap(page) == SAMPLE_MAX_BYTES
+
+
+def test_a_page_is_still_cut_at_the_page_cap(web: ReplayWeb) -> None:
+    from crawler.config import SAMPLE_MAX_BYTES
+
+    web.add(
+        URL,
+        html("x" * (3 * 1024 * 1024)),
+        headers={"content-type": "text/html"},
+    )
+    state = make_state()
+    passed_probe(state, content_type="text/html")
+    result = sample(web, state)
+    assert isinstance(result, SampleResult)
+    assert result.sample_bytes == SAMPLE_MAX_BYTES
+
+
+def test_a_pdf_over_the_pdf_cap_stays_too_large(
+    web: ReplayWeb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("crawler.sample.SAMPLE_MAX_PDF_BYTES", 1024 * 1024)
+    body = minimal_pdf(PDF_LINES, pad_bytes=2 * 1024 * 1024)
+    web.add(URL, body, headers={"content-type": "application/pdf"})
+    state = make_state()
+    passed_probe(state, content_type="application/pdf")
+    result = sample(web, state)
+    assert isinstance(result, SampleResult)
+    assert result.reason is ReasonCode.TOO_LARGE_UNSAMPLED
 
 
 def test_a_pdf_with_a_mismatched_type_fails(web: ReplayWeb) -> None:

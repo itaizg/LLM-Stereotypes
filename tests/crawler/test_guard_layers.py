@@ -417,21 +417,40 @@ def test_active_pdf_markers_are_found_even_when_the_name_is_escaped() -> None:
     clean = b"%PDF-1.4\n1 0 obj << /OpenAction [3 0 R /Fit] /Type /Catalog >> endobj"
     assert guard.pdf_active_markers(plain) == ("JS", "JavaScript")
     assert guard.pdf_active_markers(hidden) == ("JavaScript",)
-    assert guard.pdf_active_markers(b"%PDF /Launch /Encrypt 5 0 R") == (
-        "Encrypt",
-        "Launch",
-    )
+    # Encryption alone is not active content: it is decided by opening the file.
+    assert guard.pdf_active_markers(b"%PDF /Launch /Encrypt 5 0 R") == ("Launch",)
     assert guard.pdf_active_markers(clean) == ()
     assert guard.pdf_active_markers(minimal_pdf(["a"])) == ()
 
 
+FIXTURE_PDFS = Path(__file__).parent / "fixtures" / "pdf"
+
+
 def test_a_pdf_is_parsed_in_a_child_process() -> None:
-    text, pages, parsed, aborted = guard.parse_pdf_isolated(minimal_pdf(["hello"]), 3)
-    assert (text, pages, parsed, aborted) == ("hello", 1, True, False)
+    result = guard.parse_pdf_isolated(minimal_pdf(["hello"]), 3)
+    assert result == guard.ParsedPdf("hello", 1, parsed=True, aborted=False)
 
 
 def test_a_pdf_that_does_not_parse_is_not_an_abort() -> None:
-    assert guard.parse_pdf_isolated(b"%PDF-1.4 garbage", 3) == ("", 0, False, False)
+    assert guard.parse_pdf_isolated(b"%PDF-1.4 garbage", 3) == guard.ParsedPdf(
+        "", 0, parsed=False, aborted=False
+    )
+
+
+def test_a_pdf_restricted_without_a_password_is_read() -> None:
+    """Copy and print restrictions encrypt the file, but it opens with no password."""
+    body = (FIXTURE_PDFS / "restricted_no_password.pdf").read_bytes()
+    result = guard.parse_pdf_isolated(body, 3)
+    assert result.parsed and "Which is right?" in result.text
+    assert not result.password_required
+
+
+def test_a_pdf_that_needs_a_password_is_reported_as_such() -> None:
+    body = (FIXTURE_PDFS / "password_required.pdf").read_bytes()
+    result = guard.parse_pdf_isolated(body, 3)
+    assert result == guard.ParsedPdf(
+        "", 0, parsed=False, aborted=False, password_required=True
+    )
 
 
 def test_a_parser_that_hangs_or_dies_is_an_abort(
@@ -472,6 +491,22 @@ def test_a_refused_file_is_never_parsed(
     result = sample_body(web, body, content_type)
     assert result.reason is reason and result.downloadable is CheckResult.FAILED
     assert result.item_count == 0 and result.content_hash is None
+
+
+def test_a_restricted_pdf_is_sampled_not_refused(web: ReplayWeb) -> None:
+    body = (FIXTURE_PDFS / "restricted_no_password.pdf").read_bytes()
+    result = sample_body(web, body, "application/pdf")
+    assert result.reason is not ReasonCode.ACTIVE_PDF
+    assert result.downloadable is CheckResult.PASSED and result.pages_read == 1
+
+
+def test_a_pdf_that_needs_a_password_fails_with_its_own_reason(
+    web: ReplayWeb,
+) -> None:
+    body = (FIXTURE_PDFS / "password_required.pdf").read_bytes()
+    result = sample_body(web, body, "application/pdf")
+    assert result.reason is ReasonCode.PASSWORD_REQUIRED
+    assert result.downloadable is CheckResult.FAILED and result.content_hash is None
 
 
 def test_a_hung_pdf_parser_fails_the_sample_as_parse_aborted(

@@ -1,8 +1,11 @@
 """Child process that parses a PDF under resource limits (spec 003 FR-008b).
 
 Run as a script, never imported: ``python -I pdf_worker.py MAX_PAGES MAX_CHARS``, PDF
-bytes on stdin, a JSON object on stdout. It imports only the standard library and
-``pdfplumber``, so a hostile PDF can reach nothing of the crawler. The parent enforces
+bytes on stdin, a JSON object on stdout. Exit code 3 means the file could not be
+parsed, 4 that it opens only with a password; an encrypted file that opens with the
+empty password (copy and print restrictions) is read like any other. It imports only
+the standard library and ``pdfplumber``, so a hostile PDF can reach nothing of the
+crawler. The parent enforces
 the wall-clock timeout; the limits here cap memory and CPU where the platform allows.
 """
 
@@ -14,6 +17,8 @@ import sys
 
 MEMORY_BYTES = 512 * 1024 * 1024
 CPU_SECONDS = 10
+UNPARSABLE = 3
+PASSWORD_REQUIRED = 4
 
 
 def _limit() -> None:
@@ -31,6 +36,13 @@ def main() -> int:
     max_pages, max_chars = int(sys.argv[1]), int(sys.argv[2])
     data = sys.stdin.buffer.read()
     import pdfplumber
+    from pdfminer.pdfdocument import PDFDocument, PDFPasswordIncorrect
+    from pdfminer.pdfparser import PDFParser
+
+    try:
+        PDFDocument(PDFParser(io.BytesIO(data)), password="")
+    except PDFPasswordIncorrect:
+        return PASSWORD_REQUIRED
 
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         pages = pdf.pages[:max_pages]
@@ -44,6 +56,6 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         code = main()
-    except Exception:  # any parse failure is "could not parse", exit code 3
-        code = 3
+    except Exception:  # any other parse failure is "could not parse"
+        code = UNPARSABLE
     sys.exit(code)

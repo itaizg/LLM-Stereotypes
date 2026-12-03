@@ -103,7 +103,7 @@ to different hosts run concurrently, with at most 8 in flight.
 - **Budget:** 500 queries, $10 and 100 iterations per run, with the per-tool limits from
   the brief (FR-002, FR-004).
 - **Spacing:** at least 5 s between requests to one host across processes (FR-010).
-- **Sampling:** at most 2 MB, or the first 3 PDF pages (FR-017).
+- **Sampling:** at most 2 MB for a page, 16 MB for a PDF, or the first 3 PDF pages (FR-017).
 - **Data:** no question text in any record, ticket, trace or commit (FR-020).
 - **Context:** compacted at task boundaries or above 50% (constitution).
 

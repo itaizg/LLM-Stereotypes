@@ -57,8 +57,13 @@ EPOCH = datetime(2026, 11, 23, tzinfo=UTC)
 # --- synthetic PDFs ----------------------------------------------------------------
 
 
-def minimal_pdf(lines: Sequence[str]) -> bytes:
-    """A valid one-page PDF showing ``lines`` in Helvetica (ASCII text only)."""
+def minimal_pdf(lines: Sequence[str], pad_bytes: int = 0) -> bytes:
+    """A valid one-page PDF showing ``lines`` in Helvetica (ASCII text only).
+
+    ``pad_bytes`` adds an unreferenced stream of that size before the cross-reference
+    table, the way a real paper's images do: a copy cut short of the end cannot be
+    parsed, because the table it needs is the last thing in the file.
+    """
 
     def esc(text: str) -> str:
         return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
@@ -78,6 +83,12 @@ def minimal_pdf(lines: Sequence[str]) -> bytes:
         + stream
         + b"\nendstream",
     ]
+    if pad_bytes:
+        objects.append(
+            b"<< /Length %d >>\nstream\n" % pad_bytes
+            + b"0" * pad_bytes
+            + b"\nendstream"
+        )
     out = io.BytesIO()
     out.write(b"%PDF-1.4\n")
     offsets = []

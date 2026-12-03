@@ -122,6 +122,7 @@ class ReasonCode(StrEnum):
     UNSAFE_CONTENT = "unsafe_content"
     DISALLOWED_TYPE = "disallowed_type"
     ACTIVE_PDF = "active_pdf"
+    PASSWORD_REQUIRED = "password_required"
     PARSE_ABORTED = "parse_aborted"
     CONSENT_REQUIRED = "consent_required"
 

@@ -25,6 +25,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 import yaml
@@ -332,6 +333,9 @@ def host_only(url: str) -> str:
 PDF_PARSE_TIMEOUT_S = 10.0
 PDF_MAX_TEXT_CHARS = 200_000
 WORKER = Path(__file__).with_name("pdf_worker.py")
+# The worker's exit codes besides 0 (see pdf_worker.py); anything else is an abort.
+WORKER_UNPARSABLE = 3
+WORKER_PASSWORD = 4
 
 # Magic numbers of what the crawler never reads: executables, archives, media.
 _REFUSED_MAGIC = (
@@ -361,7 +365,9 @@ _MARKUP = re.compile(rb"^\s*(?:<!doctype\s+html|<html|<head|<body|<\?xml|<!--)",
 
 # Names whose presence makes a PDF active content. ``/OpenAction`` and ``/AA`` are not
 # listed: ordinary PDFs use them to open at a page, and what they could *run* is one of
-# the names below.
+# the names below. ``/Encrypt`` is not listed either: official papers are often
+# encrypted only to restrict copying and printing, and open with no password. Whether
+# a password is needed is decided by opening the file (``ParsedPdf.password_required``).
 _ACTIVE_PDF_NAMES = (
     "JavaScript",
     "JS",
@@ -370,7 +376,6 @@ _ACTIVE_PDF_NAMES = (
     "RichMedia",
     "SubmitForm",
     "ImportData",
-    "Encrypt",
 )
 _NAME_ESCAPE = re.compile(rb"#([0-9a-fA-F]{2})")
 
@@ -411,16 +416,26 @@ def pdf_active_markers(body: bytes) -> tuple[str, ...]:
     )
 
 
+class ParsedPdf(NamedTuple):
+    """What the limited child process made of a PDF.
+
+    Pages in ``text`` are separated by a form feed (``\\f``). ``aborted`` is true when
+    the child timed out, died or hit its memory limit; a PDF that merely fails to parse
+    is ``parsed = False`` and ``aborted = False``, and one that opens only with a
+    password is also ``password_required = True``.
+    """
+
+    text: str
+    pages: int
+    parsed: bool
+    aborted: bool
+    password_required: bool = False
+
+
 def parse_pdf_isolated(
     body: bytes, max_pages: int, timeout_s: float = PDF_PARSE_TIMEOUT_S
-) -> tuple[str, int, bool, bool]:
-    """``(text, pages, parsed, aborted)`` from a limited child process.
-
-    Pages in ``text`` are separated by a form feed (``\\f``).
-
-    ``aborted`` is true when the child timed out, died or hit its memory limit; a PDF
-    that merely fails to parse is ``parsed = False`` and ``aborted = False``.
-    """
+) -> ParsedPdf:
+    """Parse ``body`` in a limited child process (FR-008b)."""
     import json
     import subprocess
     import sys
@@ -440,15 +455,17 @@ def parse_pdf_isolated(
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return "", 0, False, True
+        return ParsedPdf("", 0, parsed=False, aborted=True)
     except OSError:
-        return "", 0, False, True
-    if done.returncode == 3:
-        return "", 0, False, False
+        return ParsedPdf("", 0, parsed=False, aborted=True)
+    if done.returncode == WORKER_UNPARSABLE:
+        return ParsedPdf("", 0, parsed=False, aborted=False)
+    if done.returncode == WORKER_PASSWORD:
+        return ParsedPdf("", 0, parsed=False, aborted=False, password_required=True)
     if done.returncode != 0:
-        return "", 0, False, True
+        return ParsedPdf("", 0, parsed=False, aborted=True)
     try:
         data = json.loads(done.stdout)
-        return str(data["text"]), int(data["pages"]), True, False
+        return ParsedPdf(str(data["text"]), int(data["pages"]), True, False)
     except (ValueError, KeyError, TypeError):
-        return "", 0, False, True
+        return ParsedPdf("", 0, parsed=False, aborted=True)
