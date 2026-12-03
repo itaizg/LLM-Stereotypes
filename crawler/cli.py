@@ -1,10 +1,14 @@
-"""``python -m crawler run | approve | trigger | review | status`` (contracts/cli.md).
+"""``python -m crawler run | approve | trigger | review | report | status``
+(contracts/cli.md).
 
 ``run`` asks the maintainer to approve the budget on the terminal before anything that
 costs money (FR-001, constitution HITL): without a TTY, or on any answer but ``y``, it
 exits 3 and writes no database rows, only a ``summary.json`` that says so (spec 004).
 ``run --approval standing`` skips the prompt and relies on the 30-day approval that
 ``approve`` stored. Required keys are named when missing, never printed.
+
+Every ``run`` ends by writing ``report.html`` next to ``summary.json`` (also for a run
+refused before it started); ``report RUN_ID`` rebuilds it.
 
 Exit codes: 0 completed; 1 failed; 2 usage error; 3 budget not approved; 4 busy
 (another run holds the run lock); 5 escalated (five consecutive failures of one tool);
@@ -45,6 +49,7 @@ from crawler.lexicon import LexiconError, load_lexicon
 from crawler.logs import RunLog, configure_logging
 from crawler.memory import CrawlerMemory
 from crawler.netsafe import SafeClient, SystemResolver
+from crawler.report import RunRecord, load_run, write_report
 from crawler.runstate import Classifier, Database, LanguageDetector, RunState, Services
 from crawler.slots import HostSlots, postgres_reserve
 from crawler.tracing import TraceExport, open_trace, redact_secrets, secret_values
@@ -275,6 +280,21 @@ async def _crawl(
         exports.append(tracing.export_status())
 
 
+def _write_report(
+    log: RunLog,
+    out_dir: Path,
+    summary: Mapping[str, Any],
+    record: RunRecord | None = None,
+) -> None:
+    """Write ``report.html``. A failure is reported and never changes the exit code."""
+    try:
+        path = write_report(out_dir, summary, record)
+    except Exception as error:  # the report must never cost a run its result
+        log.error(f"crawler: report not written: {type(error).__name__}")
+        return
+    log.info(f"crawler: report {path}")
+
+
 def _refuse(
     env: Mapping[str, str],
     log: RunLog,
@@ -284,7 +304,10 @@ def _refuse(
     message: str,
 ) -> None:
     log.error(f"crawler: {message}; nothing was run")
-    write_summary(results_root(env) / run_id, refusal_summary(run_id, status, reason))
+    out_dir = results_root(env) / run_id
+    summary = refusal_summary(run_id, status, reason)
+    write_summary(out_dir, summary)
+    _write_report(log, out_dir, summary)
 
 
 def _try_run_lock(conn: psycopg.Connection) -> bool:
@@ -438,6 +461,7 @@ def cmd_run(
             ),
         )
         reopened = reopened_count(conn, run_id)
+        record = load_run(conn, run_id)
     export = exports[0] if exports else TraceExport(mode="off", endpoint_set=False)
     summary = {
         "run_id": run_id,
@@ -458,6 +482,7 @@ def cmd_run(
         "trace_export": export.as_json(),
     }
     write_summary(out_dir, summary)
+    _write_report(log, out_dir, summary, record)
     if export.spans_failed or export.error:
         # FR-012: a trace that did not reach Langfuse is reported, never silent.
         log.error(
@@ -577,6 +602,25 @@ def cmd_review(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     return EXIT_OK
 
 
+def cmd_report(args: argparse.Namespace, env: Mapping[str, str]) -> int:
+    """Rebuild a run's ``report.html`` from its summary, trace and database rows."""
+    out_dir = results_root(env) / args.run_id
+    try:
+        summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        print(f"crawler: no summary.json for run {args.run_id}", file=sys.stderr)
+        return EXIT_USAGE
+    record: RunRecord | None = None
+    if env.get("PIPELINE_DSN"):
+        try:
+            with connect(env["PIPELINE_DSN"]) as conn:
+                record = load_run(conn, args.run_id)
+        except ConnectionFailed as error:
+            print(f"crawler: {error}; the report has no proposals", file=sys.stderr)
+    print(f"report: {write_report(out_dir, summary, record)}")
+    return EXIT_OK
+
+
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(prog="python -m crawler")
     commands = top.add_subparsers(dest="command", required=True)
@@ -603,6 +647,8 @@ def parser() -> argparse.ArgumentParser:
     review = commands.add_parser("review", help="render a run's review page")
     review.add_argument("run_id")
     review.add_argument("--out")
+    report = commands.add_parser("report", help="rebuild a run's report.html")
+    report.add_argument("run_id")
     status = commands.add_parser("status", help="list runs, or one run's summary")
     status.add_argument("run_id", nargs="?")
     return top
@@ -631,4 +677,6 @@ def main(
         return serve(args.port, environment)
     if args.command == "review":
         return cmd_review(args, environment)
+    if args.command == "report":
+        return cmd_report(args, environment)
     return cmd_status(args, environment)

@@ -98,6 +98,8 @@ def test_without_approval_nothing_runs(
     summary = json.loads(summary_path.read_text())
     assert summary["status"] == "not_approved"
     assert summary["cost_usd"] == 0 and summary["queries_used"] == 0
+    report = (summary_path.parent / "report.html").read_text()
+    assert "Not approved; nothing ran" in report
 
 
 def test_the_results_root_can_be_moved(env: dict[str, str], tmp_path: Path) -> None:
@@ -126,6 +128,21 @@ def test_an_approved_run_is_recorded_and_summarised(
     assert summary["status"] == "completed" and summary["completeness"] == 1.0
     assert summary["cost_usd"] >= 0 and summary["stop_limit"] is None
     assert "Approve" not in capsys.readouterr().out  # the prompt goes through ask()
+
+
+def test_every_run_writes_a_report_and_it_can_be_rebuilt(
+    env: dict[str, str], results: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(env) == 0
+    [report] = results.glob("cr_*/report.html")
+    run_id = report.parent.name
+    first = report.read_text()
+    assert f"Crawler run {run_id}" in first and "Tool calls (" in first
+    assert f"report {report}" in capsys.readouterr().err
+    report.unlink()
+    assert cli.main(["report", run_id], env=env) == 0
+    assert report.read_text() == first
+    assert cli.main(["report", "cr_20990101T000000_ffff"], env=env) == 2
 
 
 def test_repeated_refusals_exit_five(env: dict[str, str]) -> None:
