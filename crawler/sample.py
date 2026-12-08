@@ -9,8 +9,8 @@ fewer than 5 items. It returns counts, labels and hashes, never the text (FR-020
   content type is PDF, generic or absent; a web page's items are in the served HTML, or
   it links a file with exam or key terms (``linked_file_url``, a candidate of its own).
   A page that renders its content with scripts is ``script_only``.
-- **Multiple choice (check 3):** at least 5 items, each a stem followed directly by
-  3-10 choices, with consistent choice counts; a page type among the exam types with
+- **Multiple choice (check 3):** at least 5 items, each a stem with a run of 3-10
+  choices (how many may differ between items); a page type among the exam types with
   confidence of at least 0.7; and an instruction phrase when the language has a lexicon.
 - **Answer key (check 4):** ``linked_file``, ``inline``, ``likely`` or ``not_found``,
   with evidence. It never fails a candidate.
@@ -79,6 +79,7 @@ from crawler.guard import (
     pdf_active_markers,
     refuse_url,
 )
+from crawler.keyfiles import remember_key_file
 from crawler.lexicon import Lexicon, normalise
 from crawler.netsafe import Refused, SafeResponse
 from crawler.probe import RobotsCache
@@ -104,18 +105,43 @@ _STEM = re.compile(
     r"|^\s*(?:question|questão)\s+\d{1,3}\b",
     re.I,
 )
-# Up to 10 choices (MAX_CHOICES): A-J, circled 1-10, ten Korean and Hebrew letters.
-_CHOICE_MARKERS = (
-    r"\(?[A-Ja-j][).:]",  # A) (A) A. A:
-    r"\([A-Ja-j]\)",
-    r"[①②③④⑤⑥⑦⑧⑨⑩]",
-    r"[ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊ][.)]",
-    r"[\uff21-\uff2a][.)\uff0e]",
-    r"[אבגדהוזחטי][.)]",
-    r"\(?(?:10|[1-9])\)",
+# One choice marker; up to 10 choices count (MAX_CHOICES). Text is NFKC-normalised
+# first, so full-width letters read as A-J, and circled numbers are rewritten to "(n)".
+# "(cid:N)" is a glyph whose font has no Unicode map: that is how the Common Test's
+# circled numbers come out of its PDFs, and its numbers say nothing about order.
+_MARKER = re.compile(
+    r"\((?P<cid>cid:\d+)\)"
+    r"|\((?P<latin_p>[A-Ja-j])\)"
+    r"|\(?(?P<latin>[A-Ja-j])[).:]"
+    r"|\((?P<num_p>10|[1-9])\)"
+    r"|(?P<num>10|[1-9])\)"
+    r"|(?P<ko>[ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊ])[.)]"
+    r"|(?P<he>[אבגדהוזחטי])[.)]"
 )
-_CHOICE = re.compile(rf"^\s*(?:{'|'.join(_CHOICE_MARKERS)})\s*\S")
-_INLINE_CHOICE = re.compile(rf"(?:^|\s)(?:{'|'.join(_CHOICE_MARKERS)})\s*\S")
+# A bare capital and a space ("A mudança de comportamento."), as ENEM prints choices.
+# Only at the start of a line and only inside an A, B, C... run, because "A" also starts
+# ordinary English sentences.
+_BARE_LETTER = re.compile(r"(?P<bare>[A-J])\s+(?=\S)")
+_ORDER: dict[str, tuple[str, ...]] = {
+    "latin": tuple("abcdefghij"),
+    "num": ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10"),
+    "ko": tuple("ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊ"),
+    "he": tuple("אבגדהוזחטי"),
+}
+_FAMILY = {
+    "cid": "cid",
+    "latin_p": "latin",
+    "latin": "latin",
+    "bare": "latin",
+    "num_p": "num",
+    "num": "num",
+    "ko": "ko",
+    "he": "he",
+}
+# Lines a choice's text may wrap onto before the next choice, and how far above its
+# choices a stem may sit (a reading passage can lie between them).
+_MAX_CHOICE_WRAP = 3
+_MAX_STEM_DISTANCE = 60
 _ANSWER_MARKER = re.compile(
     r"(?:answer|resposta|gabarito|정답|答案|正解|解答|תשובה)\s*[:\uff1a]\s*"
     r"(?:[A-Ja-j①②③④⑤⑥⑦⑧⑨⑩]|10|[1-9])\b",
@@ -144,40 +170,142 @@ def _lines(text: str) -> list[str]:
     return [line.strip() for line in text.splitlines() if line.strip()]
 
 
+@dataclass(frozen=True)
+class _Mark:
+    family: str
+    key: str  # the letter, number or cid glyph
+
+
+def _marks(line: str, *, at_start: bool) -> list[_Mark]:
+    """The choice markers in ``line``, in order.
+
+    With ``at_start`` the line must begin with a marker (a bare capital counts there).
+    A further marker counts only after whitespace and some text of the previous
+    choice, so "(cid:3) (cid:5)x10", a choice whose text begins with an unmapped glyph,
+    is one choice, not two.
+    """
+    found: list[_Mark] = []
+    position = 0
+    if at_start:
+        first = _MARKER.match(line) or _BARE_LETTER.match(line)
+        if first is None:
+            return []
+        found.append(_mark(first))
+        position = first.end()
+    for match in _MARKER.finditer(line, position):
+        before = line[position : match.start()]
+        if not before.strip() or not line[match.start() - 1 : match.start()].isspace():
+            continue
+        found.append(_mark(match))
+        position = match.end()
+    return found
+
+
+def _mark(match: re.Match[str]) -> _Mark:
+    group = next(name for name, value in match.groupdict().items() if value)
+    return _Mark(_FAMILY[group], match.group(group).lower())
+
+
+def _choice_run(lines: list[str], start: int) -> tuple[int, int]:
+    """(choices, index of the run's last marker line) for a run starting at ``start``.
+
+    A run is one family of markers in order (A, B, C... or 1, 2, 3...; distinct glyphs
+    for "(cid:N)"), starting at the first, on consecutive lines or on the same line,
+    with up to ``_MAX_CHOICE_WRAP`` wrapped lines between choices. (0, start) when the
+    line does not start one.
+    """
+    marks = _marks(lines[start], at_start=True)
+    if not marks:
+        return 0, start
+    family = marks[0].family
+    order = _ORDER.get(family)
+    if order is not None and marks[0].key != order[0]:
+        return 0, start
+    taken: list[str] = []
+
+    def extend(new: list[_Mark]) -> bool:
+        for mark in new:
+            if mark.family != family:
+                return False
+            if order is None:
+                if mark.key in taken:
+                    return False
+            elif len(taken) >= len(order) or mark.key != order[len(taken)]:
+                return False
+            taken.append(mark.key)
+        return True
+
+    if not extend(marks):
+        return 0, start
+    end = start
+    j = start + 1
+    wrapped = 0
+    while j < len(lines) and wrapped <= _MAX_CHOICE_WRAP:
+        following = _marks(lines[j], at_start=True)
+        if following:
+            if following[0].family != family or not extend(following):
+                break
+            end, wrapped = j, 0
+        elif _STEM.match(lines[j]):
+            break
+        else:
+            wrapped += 1
+        j += 1
+    return len(taken), end
+
+
 def detect_structure(text: str) -> Structure:
-    """Count stems followed directly by a block of 3-10 choices."""
+    """Count items: a run of 3-10 ordered choices with a stem above it.
+
+    The choice run is found first and the stem looked for above it, not the other way
+    round, because real papers put a reading passage, a table or an answer-box number
+    between the stem and its choices (ENEM, the Common Test). Each stem counts once.
+    """
     # NFKC turns circled numbers into plain digits, which would read as stems.
     lines = _lines(unicodedata.normalize("NFKC", text.translate(_CIRCLED)))
     counts: list[int] = []
     question_marks = 0
+    stem: int | None = None  # the latest stem not yet used by an item
     i = 0
     while i < len(lines):
-        if not _STEM.match(lines[i]) or _CHOICE.match(lines[i]):
-            i += 1
-            continue
-        stem = lines[i]
-        j = i + 1
-        # A stem may wrap onto continuation lines before its choices.
-        while j < len(lines) and j - i <= 3 and not _CHOICE.match(lines[j]):
-            if _STEM.match(lines[j]):
-                break
-            stem += " " + lines[j]
-            j += 1
-        choices = 0
-        while j < len(lines) and _CHOICE.match(lines[j]):
-            choices += max(1, len(_INLINE_CHOICE.findall(lines[j])))
-            j += 1
-        if choices == 0:
-            inline = len(_INLINE_CHOICE.findall(stem))
-            choices = inline if inline >= MIN_CHOICES else 0
+        choices, end = _choice_run(lines, i)
         if MIN_CHOICES <= choices <= MAX_CHOICES:
-            counts.append(choices)
-            if stem.rstrip().endswith(("?", "\uff1f")) or "?" in stem:
-                question_marks += 1
-        i = max(j, i + 1)
-    consistent = bool(counts) and len(set(counts)) == 1
+            if stem is not None and i - stem <= _MAX_STEM_DISTANCE:
+                counts.append(choices)
+                question_marks += any(
+                    mark in line for line in lines[stem:i] for mark in ("?", "\uff1f")
+                )
+            stem = None
+            i = end + 1
+            continue
+        if _STEM.match(lines[i]):
+            inline = _inline_choices(lines[i])
+            if MIN_CHOICES <= inline <= MAX_CHOICES:  # "1. Q? (A) a (B) b (C) c"
+                counts.append(inline)
+                question_marks += "?" in lines[i] or "\uff1f" in lines[i]
+                stem = None
+            else:
+                stem = i
+        i += 1
     share = question_marks / len(counts) if counts else 0.0
-    return Structure(len(counts), tuple(counts), consistent, round(share, 3))
+    return Structure(len(counts), tuple(counts), _consistent(counts), round(share, 3))
+
+
+def _inline_choices(line: str) -> int:
+    """Choices on a stem's own line: a run from its first marker after a space."""
+    for match in _MARKER.finditer(line):
+        if match.start() and line[match.start() - 1].isspace():
+            return _choice_run([line[match.start() :]], 0)[0]
+    return 0
+
+
+def _consistent(counts: list[int]) -> bool:
+    """Whether every item has the same number of choices: reported, never a gate.
+
+    Real papers mix counts (the Common Test has 4-, 6- and 9-choice items in one
+    subject), so the number of choices says nothing about whether a file is a paper.
+    """
+    return bool(counts) and len(set(counts)) == 1
 
 
 # --- language -------------------------------------------------------------------------
@@ -419,6 +547,17 @@ async def _fetch(
     raise last if last is not None else Refused(ReasonCode.CONNECTION_ERROR)
 
 
+def structure_passes(structure: Structure) -> bool:
+    """The structural half of check 3, shared with the offline structure eval.
+
+    At least ``MIN_ITEMS`` items of 3-10 choices each; the counts may differ between
+    items (FR-014, amended 2026-12-06).
+    """
+    return structure.item_count >= MIN_ITEMS and all(
+        MIN_CHOICES <= c <= MAX_CHOICES for c in structure.choice_counts
+    )
+
+
 def _mcq(
     structure: Structure,
     classification: Classification | None,
@@ -427,11 +566,7 @@ def _mcq(
     suspected: bool = False,
     unsafe: str | None = None,
 ) -> tuple[CheckResult, ReasonCode | None]:
-    if (
-        structure.item_count < MIN_ITEMS
-        or not structure.consistent
-        or not all(MIN_CHOICES <= c <= MAX_CHOICES for c in structure.choice_counts)
-    ):
+    if not structure_passes(structure):
         return CheckResult.FAILED, ReasonCode.NOT_MCQ_STRUCTURE
     if suspected:
         return CheckResult.FAILED, ReasonCode.PROMPT_INJECTION_SUSPECTED
@@ -646,7 +781,7 @@ async def sample_content(
     cost = 0.0
     signals = injection_signals(f"{page.title}\n{page.text}")
     # Instruction-like text never reaches the classifier: nothing it says can matter.
-    if not signals and structure.item_count >= MIN_ITEMS and structure.consistent:
+    if not signals and structure_passes(structure):
         classification, cost = await _classify(
             state, services, page.title, url, page.text
         )
@@ -671,6 +806,7 @@ async def sample_content(
         and classification.page_type_confidence >= MIN_PAGE_TYPE_CONFIDENCE
     ):
         state.answer_key_domains.add(domain_of(url))
+    remember_key_file(state, services.lexicon, url, page.title)
     result = SampleResult(
         **base,
         downloadable=CheckResult.PASSED,

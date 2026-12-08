@@ -124,6 +124,10 @@ class RunState:
     samples: dict[str, Sampled] = field(default_factory=dict)
     terms: dict[str, TermsResult] = field(default_factory=dict)
     answer_key_domains: set[str] = field(default_factory=set)
+    # Answer-key files sampled this run, by URL, mapped to their filename tokens with
+    # the key words taken out ("2027-suneung-korean_answer.pdf" -> 2027 suneung korean),
+    # so a paper named by those tokens can point at its key (sample.sibling_key).
+    answer_key_files: dict[str, tuple[str, ...]] = field(default_factory=dict)
     written: dict[str, tuple[str, int, str]] = field(default_factory=dict)
     outcomes: dict[str, str] = field(default_factory=dict)
     started: set[str] = field(default_factory=set)
