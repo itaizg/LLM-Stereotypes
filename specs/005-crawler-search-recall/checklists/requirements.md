@@ -46,3 +46,9 @@
   thresholds (SC-004a, SC-004b) are provisional until the baseline, like SC-004.
 - SC-004's threshold (24 of 40) is provisional by design. The brief says to confirm it
   after the baseline, and the spec says so.
+- Revised 2026-12-08 after Sourcery's review of PR #10: Common Crawl limit raised to 40
+  and routed through the host slot; recorded URLs redacted and file names built from
+  validated hostnames; manifest no longer hashes the baseline; dumps published as one
+  generation under a lock; `check_urls` async with a shared in-flight table, no retry,
+  compact output and a busiest-host timeout; E3's policy runs on every tool stage and
+  proposes question sources only; E0 uses approved sources only. All items still pass.

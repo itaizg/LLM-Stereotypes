@@ -4,7 +4,10 @@ These are the entities from the [spec](spec.md#key-entities), as Pydantic models
 `crawler/evals/recall/recordings.py` (recordings and results) and `crawler/contracts.py`
 (runtime changes). The file formats are in [contracts/recordings.md](contracts/recordings.md).
 
-URL identity everywhere is `normalise_url(url)` from `crawler/contracts.py`.
+URL identity everywhere is `normalise_url(url)` from `crawler/contracts.py`. Every URL a
+recording holds is also passed through `redact_url()` before it is written: secret query
+parameters and userinfo are dropped, and the path is kept
+([recordings.md](contracts/recordings.md) rule 1).
 
 ## Recordings (committed, under `crawler/evals/dumps/`)
 
@@ -31,8 +34,8 @@ It has about 3 queries per catalog exam (FR-001).
 | `more_results_available` | bool | Brave's flag, false for Tavily |
 | `hits` | list[DumpHit] | ≤20 per page |
 
-**DumpHit**: `url` (str), `title` (str, ≤ `TITLE_MAX`, sanitised), and `rank` (int ≥1,
-global across pages, so page 2 starts at 21).
+**DumpHit**: `url` (str, redacted), `title` (str, ≤ `TITLE_MAX`, sanitised), `rank`
+(int ≥1, global across pages, so page 2 starts at 21), and `redacted` (bool).
 
 ### HitLabel
 
@@ -77,36 +80,47 @@ and either change is visible in review.
 |---|---|---|
 | `url` | str | Normalised |
 | `recorded_at` | datetime | |
-| `reachable` | CheckResult | From the probe |
+| `stage` | `gate` \| `probe` \| `sampled` | How far validation got |
+| `reachable` | CheckResult \| null | From the probe. Null when a gate refused before any request |
 | `status` | int \| null | |
 | `content_type` | str \| null | |
 | `size_bytes` | int \| null | unit: bytes |
 | `robots_allowed` | bool | |
-| `kind` | Kind \| null | `pdf` or `web_page`. Null if the URL was never sampled |
-| `downloadable` | CheckResult | |
-| `item_count` | int ≥0 | |
-| `choice_counts` | tuple[int, ...] | |
-| `pages_read` | int ≥0 | |
-| `page_type`, `page_type_confidence` | str, float | What the classifier returned |
-| `language`, `language_confidence` | str, float | |
-| `key_status` | KeyStatus | |
+| `kind` | Kind \| null | `pdf` or `web_page`. Null unless `stage = sampled` |
+| `downloadable` | CheckResult \| null | Null unless sampled |
+| `item_count` | int ≥0 \| null | Null unless sampled |
+| `choice_counts` | tuple[int, ...] \| null | Null unless sampled |
+| `instruction_hits` | int ≥0 \| null | Instruction phrases the structure check counted. Null unless sampled |
+| `pages_read` | int ≥0 \| null | Null unless sampled |
+| `page_type`, `page_type_confidence` | str \| null, float \| null | What the classifier returned. Null unless sampled |
+| `language`, `language_confidence` | str \| null, float \| null | Null unless sampled |
+| `key_status` | KeyStatus \| null | Null unless sampled |
+| `links` | list[(url, anchor)] \| null | For a sampled, successful `web_page` only: the files and hubs `harvest` kept. Lets E3 replay harvesting and the hop from any HTML page |
 | `reason` | ReasonCode \| null | |
 | `content_hash` | str \| null | |
 | `verdict` | `passed` \| `failed` \| `blocked` | The proposal status the run would give |
 
-No title, text or bytes are stored (FR-021).
+**Validation:** with `stage = gate` or `probe`, every sample field must be null. With
+`stage = sampled`, `kind`, `downloadable`, `item_count`, `choice_counts`,
+`instruction_hits`, `pages_read`, `page_type`, `language` and `key_status` are required.
+A probe-only failure is therefore recorded as it happened, with no invented sample.
+
+No title, text or bytes are stored (FR-021). A verdict is a replay fixture, not evidence:
+nothing in approval or the pipeline reads it (research R5).
 
 ### SiteCandidateList
 
 | Field | Type | Rule |
 |---|---|---|
 | `exam` | str | |
-| `domain` | str | A catalog domain, or one chosen during a run |
+| `domain` | str | A hostname, validated and lowercased (recordings rule 7). A catalog domain, or one chosen during a run |
 | `source` | `operator_brave` \| `operator_tavily` \| `sitemap` \| `commoncrawl` | |
 | `recorded_at` | datetime | |
 | `total_listed` | int ≥0 | Everything the method listed, before the relevance filter |
+| `complete` | bool | False when the method stopped early: a sitemap size limit, the Common Crawl request limit or row cap, or a back-off |
+| `incomplete_reason` | str \| null | Required when `complete` is false |
 | `crawl_id` | str \| null | Common Crawl crawl id, such as `CC-MAIN-…`. Null for other sources |
-| `candidates` | list[(url, title \| null)] | Only those passing `looks_relevant`. Sitemaps and Common Crawl give no titles |
+| `candidates` | list[(url, title \| null)] | **Every** URL passing `looks_relevant`, never cut short. Sitemaps and Common Crawl give no titles |
 
 Candidates are labelled like dump hits (HitLabel, keyed by exam and URL), so E1 counts
 them the same way. Brave page-2 dumps stay as SearchDump with `page: 2`, for the page-2
@@ -122,17 +136,30 @@ gain (research R8).
 | Field | Type | Rule |
 |---|---|---|
 | `exam` | str | |
-| `edition_id` | str \| null | From the ledger. Null for live-set and E2 files |
-| `role` | `paper` \| `key` \| `index_page` \| `negative` | Verified by a person |
+| `edition_id` | str | From the ledger |
+| `role` | `paper` \| `key` \| `index_page` | Verified by a person |
 | `url` | str | Normalised |
 | `sha256` | str | The blob store key |
 | `content_type` | str | Served back to the tool as recorded |
-| `origin` | `ledger` \| `live_set` \| `e2_expected` | |
 | `expected_language` | str \| null | From the catalog exam |
 | `edition_papers` | list[str] | For `index_page` only: that edition's approved paper URLs, which harvest must include |
 
-The gold list (URL, sha256, role) is derived on each E0 run. Its hash is E0's
-`recordings_version`.
+Every VerifiedFile comes from an **approved** source in the pipeline ledger, whose file
+the pipeline already stored. E0 never downloads a file (research R17). The gold list
+(URL, sha256, role) is derived on each E0 run. Its hash is E0's `recordings_version`.
+
+### VerifiedIndexEntry (committed, `dumps/verified_index.yaml`)
+
+| Field | Type | Rule |
+|---|---|---|
+| `exam` | str | |
+| `url` | str | Normalised and redacted |
+| `role` | `paper` \| `key` \| `index_page` | |
+
+Written by `crawler eval dump` from the ledger. It holds no hash and no content, only
+what FR-021 allows. E1 reads it in CI as the denominator of `verified_found` and
+`verified_share`, so those metrics replay offline. It is in `MANIFEST.json` like every
+other recording.
 
 ## Results (local; the baseline is committed)
 
@@ -150,7 +177,6 @@ The gold list (URL, sha256, role) is derived on each E0 run. Its hash is E0's
 (reason code → count). Overall:
 - `paper_recall`;
 - `key_false_pass_rate` and `index_false_pass_rate`;
-- `negative_false_pass_rate`;
 - `language_accuracy`;
 - `key_located_rate`, the share of papers with a key located;
 - `index_harvest_recall`, the share of an index page's edition papers found in its links;
@@ -165,9 +191,14 @@ returned fewer hits than its maximum. Per exam and per provider, totals. Also
 Per exam and domain, for each method (`plain_tavily`, `plain_brave`, `brave_page2`,
 `operator`, `sitemap`, `commoncrawl`):
 - `relevant` and `unique_gain`, meaning relevant URLs no other method found;
-- `verified_found`, out of the exam's VerifiedFiles plus E2 expected files.
+- `verified_found`, out of the exam's `verified_index.yaml` entries plus E2 expected
+  files, all committed;
+- `complete` (bool): false when that method's list for the domain is incomplete. Its
+  counts are then reported as a lower bound, marked "incomplete", and never as recall.
 
-Also `all_methods` (`relevant`, `verified_found`, `verified_share`).
+Also `all_methods` (`relevant`, `verified_found`, `verified_share`, `complete`), and
+`labels_complete` (false when run with `--allow-unlabelled`; such a result cannot be
+written as the baseline).
 
 **E2Metrics**: per hub, `expected`, `harvested`, `true_positive`, `recall`, `precision`,
 `by_hop` (counts at hops 0 and 1) and `outcome`. Overall, `recall` and
@@ -181,7 +212,10 @@ In online mode with `--runs N` there is one set per run, plus the min, median an
 ### Baseline
 
 `baseline.json` holds `{e0, e1, e2, e3}` EvalResults, E1–E3 in replay mode and E0 in
-offline mode, plus a `direction` map
+offline mode, plus a `direction` map. Each result names its `recordings_version`, the
+hash of `MANIFEST.json`. The manifest does not cover `baseline.json`, so there is no
+hash cycle (recordings rule 3). The baseline also names the tool surface E3 ran on
+(`tools: baseline | check_urls | site_mode`, research R11).
 for each metric (`higher_is_better` or `lower_is_better`). The CI tests use that map to
 decide what counts as a regression (research R13). CI checks E1–E3, and
 `crawler eval report` also checks E0 locally (research R17).
@@ -191,12 +225,17 @@ decide what counts as a regression (research R13). CI checks E1–E3, and
 | Change | Where | Why |
 |---|---|---|
 | `UrlsInput { urls: list[str] (1..BATCH_MAX_URLS) }` | contracts | `check_urls` input (R9) |
-| `CheckEntry { url, probe, sample, error }`, `CheckBatch = tuple[CheckEntry, ...]` | contracts | One fetch per URL, per-URL outcomes (R9) |
-| `WebSearchInput.site: str \| None` | contracts | Site discovery (R15) |
+| `CheckEntry { url, probe, sample, error }`, kept in `RunState` | contracts | One fetch per URL, per-URL outcomes (R9) |
+| `CheckSummary` (≤ 200 characters), `CheckBatch = tuple[CheckSummary, ...]` | contracts | The agent's view of a batch, within the tool-output limit (R9) |
+| `RunState.inflight: dict[str, asyncio.Task[CheckEntry]]` | runstate | One fetch per URL across overlapping calls (R9) |
+| `WebSearchInput.site: str \| None` (a validated hostname); `query` may be empty when `site` is set | contracts | Site discovery (R15) |
+| `RunState.sites_tried: set[tuple[str, str]]`, keyed by (site, query) | runstate | A site call on a new domain is never skipped as a known query |
 | `SearchHit.source: tavily \| brave \| sitemap \| commoncrawl`, and `SearchResult.by_source` | contracts | R15 |
 | `RunState.fetches: int` | runstate | SC-007a |
 | Eval store: schema `crawler_eval`, and `RunState` built with `refresh=True` and `NullMemory` | cli / evals | Eval isolation (R16) |
 | `TicketInput` gains `depth: int = 0` (0 or 1) | contracts | Hop limit (R7). `found_on` already exists |
+| `RunState.merge_found(url, depth, found_on)` replaces `found.setdefault` | runstate | A duplicate keeps the smallest depth and its `found_on` |
+| `SeenUrls.add_links` records every harvested file and hub, with no cut-off | guard | Harvested candidates are never rejected as unseen |
 | `Harvest { files: tuple[HarvestedFile, ...], hubs: tuple[str, ...] }` | `crawler/harvest.py` | R4 |
 | `RunState.search_log: list[SearchLogEntry]` | runstate | FR-012 |
 | `RunState.stage_counts()`, giving the `stages` dict | runstate | FR-013 |

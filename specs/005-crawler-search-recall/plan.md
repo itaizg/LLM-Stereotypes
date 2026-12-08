@@ -16,9 +16,9 @@ sources being lost.
 **Step 1: evals and recordings.** These land before any change to crawler behaviour.
 
 - **E0, validator accuracy.** This runs the whole validation tool on about 400 files that
-  a person verified: the exam pipeline's approved papers, keys and index pages, plus the
-  live set. It is local and offline, from the blob store, and no file is committed
-  (research R17).
+  a person verified: the exam pipeline's approved papers, keys and index pages. It is
+  local and offline, from the blob store. It never downloads a file and no file is
+  committed (research R17).
 - **Recordings.** A budgeted `crawler eval dump` records:
   - plain-query dumps: Tavily top 20, and Brave top 40 over two pages;
   - site candidate lists for each official domain, from operator queries, sitemaps and
@@ -59,7 +59,9 @@ sources being lost.
 
 **Primary Dependencies**: no new package. The plan reuses the `crawler` extra:
 `langgraph`, `langchain-anthropic`, `pydantic`, `httpx`, `beautifulsoup4` and the PDF
-worker. Tavily, Brave and the Common Crawl index are called over plain `httpx`.
+worker. Tavily, Brave and the Common Crawl index are called over plain `httpx`. Every
+Common Crawl index request still goes through the shared host-slot limiter, as any host
+does (research R15).
 Sitemaps are parsed with the standard library (`xml.etree`, `gzip`), with size limits
 enforced before parsing.
 
@@ -68,7 +70,8 @@ enforced before parsing.
   labels, hubs, verdicts, robots outcomes, `MANIFEST.json` and `baseline.json`. The tree
   stays under 2 MB.
 - **Local, never committed:** E0 reads the pipeline blob store (`.pipeline-data/raw/`)
-  and ledger. `crawler eval e0 --fetch` adds live-set and E2 files to that store.
+  and ledger, approved sources only, and adds nothing to it. `dumps/.lock` and the
+  dump's staging directory are gitignored.
 - **Database:**
   - E3 replay uses loopback Postgres, as the existing replay eval does.
   - Live eval commands write to an isolated schema, `crawler_eval` (R16).
@@ -98,7 +101,12 @@ enforced before parsing.
 **Constraints**:
 - Run budgets are unchanged (FR-022).
 - Every new request path goes through the robots, terms, slot and netsafe gates (FR-019).
-- Common Crawl index requests go one at a time, at most 10 per run (FR-017c).
+- Common Crawl index requests go through the host slot, one at a time and 5 s apart,
+  at most 40 per run (FR-017c).
+- Validation downloads each URL once: no retry, and an in-flight table shared across
+  overlapping `check_urls` calls (FR-017a).
+- Recorded URLs are redacted, and recording file names come from validated hostnames
+  only (FR-021).
 - Recordings hold no snippets, question text or file content (FR-021).
 
 **Scale/Scope**:
@@ -122,12 +130,12 @@ enforced before parsing.
 | Eval-driven development | Pass | The task order puts E0, the recordings, E1–E3 and the baseline before any behaviour change (spec SC-001). |
 | ≥85% coverage | Pass | New code is under `crawler/`, which already counts. |
 | Contracts and units | Pass | `UrlsInput`, `CheckEntry` and `CheckBatch`, `WebSearchInput.site`, `SearchHit.source`, and recordings and metrics models, with unit-named fields. |
-| 3–5 tools; limits; idempotent | Pass | **4 tools** (from 5). `check_urls` caps at 20 URLs per call with per-URL limits. Site mode caps its operator queries and Common Crawl requests per call and per run. Idempotent per normalised URL. |
+| 3–5 tools; limits; idempotent | Pass | **4 tools** (from 5). `check_urls` caps at 20 URLs per call with per-URL limits, and its output fits the 4,000-character limit. Site mode caps its operator queries and Common Crawl requests per call and per run. Idempotent per normalised URL, across overlapping calls. |
 | Max iterations, escalation, HITL | Pass | Budgets are unchanged. The live eval commands spend money, so each needs budget approval. |
 | Untrusted input | Pass | Site discovery stays on the chosen domain, and every candidate is validated live. Sitemap XML is size-capped before parsing, and the PDF and HTML rules are unchanged. Hop targets are links of a fetched page. Titles are sanitised before any model sees them. |
 | Memory | Pass | Eval commands use `NullMemory`, and real runs' memory is untouched (R16). |
 | Tracing by run_id | Pass | A span per discovery method. Child spans per URL in `check_urls`, with a `fetches` count. |
-| Secrets | Pass | Keys come from env only. The Common Crawl index needs no key. Recordings never hold headers. |
+| Secrets | Pass | Keys come from env only. The Common Crawl index needs no key. Recordings never hold headers, and recorded URLs drop secret query parameters and userinfo. |
 | Scientific integrity | Pass | The baseline and every reported number come from executed eval runs. E1, E0 and SC-004a thresholds are provisional until the baseline is measured. |
 
 No violations, so Complexity Tracking is empty.
@@ -207,6 +215,30 @@ Each eval therefore measures production code. Spec 003's `spec.md`, `data-model.
 `contracts/tools.md` and the system prompt are updated with the tool changes before that
 code merges.
 
+## Tool surface by phase
+
+The agent's tools change during this feature, and the evals must run on every stage.
+This table is the plan for the tools: what exists when, and how E3's scripted policy
+uses it (research R11).
+
+| Phase | Tools the graph offers | E3 policy uses | What it is compared against |
+|---|---|---|---|
+| 1–5 (evals, baseline, observability) | 5 tools, as today: `web_search` (plain), `probe_url`, `sample_content`, `read_terms`, `write_proposal` | search once; `probe_url` then `sample_content` per URL; propose question sources only | Baseline (`tools: baseline`) |
+| 6.1 harvest all | same 5 tools | same policy | Baseline |
+| 6.2 `check_urls` | 4 tools: `web_search` (plain), `check_urls`, `read_terms`, `write_proposal` | search once; `check_urls` in batches of 20; propose question sources only | Baseline. Turns and fetches should drop; found and passed must not. E0 must not regress |
+| 6.3 one hop | same 4 tools | same policy | Previous baseline |
+| 6.4 site discovery | 4 tools, `web_search` gains `site` | adds one site call per official domain among the hits | Previous baseline |
+
+Rules for the tools at every phase:
+- **One strategy, any surface.** `RecallAgent` reads the graph's tool list and picks the
+  matching steps. The baseline is measured on the phase 1–5 surface, so it never depends
+  on a tool that does not exist yet.
+- **Same PR.** A tool change, its system-prompt and scripted-agent updates, the policy
+  steps for it, and the re-measured baseline land in one PR. The PR prints the delta.
+- **Spec 003's documents** (`contracts/tools.md`, `data-model.md`, the system prompt)
+  are updated in the same PR as each tool change, not at the end.
+- **No new tool.** The count goes 5 → 4 at 6.2 and stays at 4.
+
 ## Phase order (for /speckit-tasks)
 
 1. **E0 first.** Move `structure.py` into `recall/e0.py`, widen it to the whole
@@ -216,17 +248,20 @@ code merges.
    (tested with fakes), `suggest` and `label`.
 3. **E1 and E2.** Make the first live dump, and the maintainer confirms the labels and
    fills in the hubs' expected files.
-4. **E3 replay and the online assessment.** Commit `baseline.json` with E0–E3. This is
-   the gate (spec SC-001).
+4. **E3 replay and the online assessment.** `RecallAgent` runs on today's 5 tools (see
+   Tool surface by phase). Commit `baseline.json` with E0–E3. This is the gate (spec
+   SC-001).
 5. **Observability:** hit counts per method, stage counts and `fetches`. Behaviour is
    unchanged, so the baseline stays valid.
 6. **Recall changes,** each with its baseline delta:
    1. harvest all links;
-   2. `check_urls`, which batches and fetches once (re-run E0: it must not regress);
+   2. `check_urls`, which batches, runs async with the in-flight table, and fetches
+      once (re-run E0: it must not regress);
    3. one hop;
    4. site discovery.
-7. Update spec 003's documents, run the online and live assessments on the final state,
-   and look at the page-2 gain in E1. Propose page 2 only if it shows.
+7. Run the online and live assessments on the final state, and look at the page-2 gain
+   in E1. Propose page 2 only if it shows. (Spec 003's documents were already updated
+   with each tool change.)
 
 ## Complexity Tracking
 

@@ -112,10 +112,11 @@ verified:
 - the papers, answer keys and index pages the exam pipeline (spec 001) fetched and a
   human approved, about 190 papers, 190 keys and 15 index pages for ENEM and the Common
   Test;
-- the hand-labelled URLs of the live eval set, including SAT papers and pages that must
-  fail;
-- the SAT files a person lists as expected on the hub set (story 2), once fetched.
+- the SAT files a person lists as expected on the hub set (story 2), once their sources
+  are approved and the pipeline has fetched them.
 
+Every file comes from an approved source. E0 never downloads a file: before approval, a
+fetch is only a bounded validation sample that stores nothing and is never evidence.
 The files stay in the local blob store and are never committed. E0 reports, for each
 exam and role, how often the tool's verdict matches the verified role, and why it
 missed.
@@ -297,9 +298,11 @@ regression on the others.
 - **FR-003b**: For each official domain of a catalog exam, the refresh MUST also record
   three candidate lists: operator-query results (`site:` and `ext:`/`filetype:` on Brave,
   the domain filter on Tavily), the URLs in the domain's sitemaps, and the domain's
-  entries in the Common Crawl index. Only URLs that pass the relevance rule are kept, and
-  each list keeps its total count. These candidates are labelled like search hits
-  (FR-003, FR-003a).
+  entries in the Common Crawl index. Every URL that passes the relevance rule is kept,
+  never a shortened list, and each list keeps its total count. A list the method could
+  not finish (a size limit, a request limit, a back-off) MUST be marked incomplete, and
+  E1 MUST report it as incomplete, not as complete recall. These candidates are labelled
+  like search hits (FR-003, FR-003a).
 - **FR-004**: The search-recall eval (E1) MUST report the relevant hits in the top 40 for
   each query × provider pair, and totals for each exam and each provider. For each query
   it MUST also report the combined count: both providers' top 40 merged, with duplicate
@@ -312,8 +315,9 @@ regression on the others.
 - **FR-004b**: The validator eval (E0) MUST run the whole validation path (today the probe
   and `sample_content` steps, merged into one tool by this feature) on files
   whose role a person has verified: the exam pipeline's approved papers, keys and index
-  pages, the live eval set, and the expected files of the hub set once fetched. It reads
-  the local blob store, commits no file, and makes no network request.
+  pages, including the hub set's expected files once their sources are approved and
+  acquired. It reads the local blob store, commits no file, makes no network request, and
+  never stores a file from an unapproved source.
 - **FR-004c**: E0 MUST report, per exam × role: file count, matching verdicts, and miss
   reasons. Overall it MUST report paper recall, the false-pass rates for keys and for
   index pages, language accuracy, the share of papers whose key was located, and the
@@ -341,7 +345,9 @@ regression on the others.
 - **FR-008a**: For E3 replay, each recorded candidate URL MUST carry the verdict the live
   validator gave it during a dump refresh: its check results and reason code, never file
   content. E3's found, passed and keys-located counts MUST come from these recorded
-  verdicts.
+  verdicts. A recorded verdict is the output of the crawler's bounded validation sample:
+  it stores no content, and it is a replay fixture only, never evidence for approving a
+  source.
 - **FR-008b**: E3 replay MUST also build a synthetic stand-in file for each recorded
   candidate from its saved metadata (size, page count, hash, verdict) and run it through
   the validator. Any stand-in whose validator result differs from the recorded verdict
@@ -352,6 +358,9 @@ regression on the others.
 - **FR-008d**: In CI, E3 replay MUST be driven by a scripted agent policy, in the style
   of the existing replay eval's diligent agent, so the merge gate is deterministic and
   costs nothing. This replay measures what the pipeline can reach, not the model's choices.
+  The policy MUST run on whichever tools the crawler offers at each stage of this
+  feature, so the baseline is measured before any tool changes. It MUST propose only
+  question sources, never a standalone answer key.
 - **FR-008e**: The project MUST also offer an online E3 assessment, run on demand outside
   CI with an approved budget. In it, the real model's decisions are measured, either by
   the live model over the recorded web or by replaying recorded model replies (re-recorded
@@ -364,7 +373,8 @@ regression on the others.
   refresh, live E3 and E0's online mode write no URL status, no proposals and no memory
   entries. They ignore earlier runs' "already seen" skips, as a refresh run does, and
   write their proposals to an isolated eval store. They still use the shared host-slot
-  limiter, so they stay polite alongside real runs.
+  limiter, so they stay polite alongside real runs. Two of them MUST NOT run at once
+  against the eval store; the second refuses to start.
 - **FR-010**: A baseline of E0–E3 results MUST be committed before any crawler behaviour
   changes under this feature.
 - **FR-011**: The eval report MUST show each metric's delta against the committed
@@ -391,15 +401,17 @@ regression on the others.
   changes. The dumps record Brave's second page so that E1 can measure its unique gain
   (FR-004a). A page-2 change may be proposed later only if that gain is shown.
 - **FR-017a**: Validation MUST download each URL at most once per run. The reachability
-  checks and the content checks share one fetch.
+  checks and the content checks share one fetch. The fetch is not retried, and two
+  overlapping validation requests for the same URL share one fetch and its result.
 - **FR-017b**: The agent MUST be able to ask for site discovery for a domain it chooses.
   The code then collects candidates from the domain's sitemaps (found through robots.txt
   `Sitemap:` lines and `/sitemap.xml`), its Common Crawl index entries, and operator
   queries. It de-duplicates them, keeps those that pass the relevance rule, and adds them
   to the worklist. The agent decides which domains; the code does the collecting.
 - **FR-017c**: Site discovery MUST stay on the chosen domain. Sitemap fetches go through
-  the same request rules as any page (FR-019). Common Crawl index requests go one at a
-  time, with a per-run limit. Operator queries count against the search budget.
+  the same request rules as any page (FR-019). Common Crawl index requests go through
+  the same per-host slot, one at a time, with a per-run limit large enough for both
+  requests on every planned domain. Operator queries count against the search budget.
 - **FR-018**: A recall change MUST NOT be merged unless it improves at least one of E0–E3
   against the baseline and regresses none of them.
 
@@ -414,7 +426,9 @@ regression on the others.
 - **FR-021**: Dumps and hub recordings MUST hold only URLs, titles, anchor text, status
   codes, sizes, page counts, hashes and recorded verdicts (check results and reason
   codes). They MUST NOT hold page snippets, question text or full file
-  content, in git or in traces.
+  content, in git or in traces. Recorded URLs MUST have secret query parameters (tokens,
+  signatures, keys) and userinfo removed, and recording file names MUST be built only
+  from validated hostnames and exam ids, never from a URL path.
 - **FR-022**: Run budgets (turns, searches, cost) MUST stay at their current values for
   each configuration. Recall must improve within the same budget.
 
@@ -427,8 +441,9 @@ regression on the others.
 - **Site candidate list**: the URLs one discovery method (operator query, sitemap or
   Common Crawl index) found for one official domain, recorded with its total count and
   date.
-- **Verified file**: a file whose role (paper, key, index page, negative) a person has
-  confirmed, kept in the local blob store. It is E0's ground truth and E1's yardstick for
+- **Verified file**: a file from an approved source whose role (paper, key, index page)
+  a person has confirmed, kept in the local blob store. It is E0's ground truth. A
+  content-free index of these files (exam, URL, role) is committed as E1's yardstick for
   site discovery.
 - **Hit label**: a person's judgment of a hit: `exam_file`, `hub`, `irrelevant`, or
   absent (`unlabelled`). It may start as a rule's suggestion, and counts only once a
@@ -509,8 +524,8 @@ regression on the others.
   E1 measures its unique gain over the other methods, and it comes back only if that gain
   shows.
 - Q: Should `sample_content` have an eval on real, verified files? → A: Yes. E0 runs the
-  whole tool on human-verified pipeline files and the live set, locally, and joins the
-  baseline.
+  whole tool on human-verified pipeline files from approved sources, locally, and joins
+  the baseline. (Revised in review: the live set is not fetched into the blob store.)
 - Q: What runs twice, and how is it fixed? → A: Validation downloads each URL twice (probe,
   then sample), so the two steps now share one fetch. Eval commands would also read and
   pollute run memory, so they now leave it untouched (FR-009a).
@@ -533,9 +548,9 @@ regression on the others.
   the agent with itself. An LLM or Jev judge for labelling is deferred to `TODO.md`.
 - Recordings are stored under `crawler/evals/dumps/`. The live refresh is a `crawler`
   CLI subcommand that needs the same budget approval as a run.
-- E0's verified files exist only where the exam pipeline fetched them (ENEM, the Common
-  Test) or a person labelled them (the live set, and the hub set's SAT files). Exams with
-  none are reported as having no E0 coverage.
+- E0's verified files exist only where the exam pipeline fetched them from approved
+  sources (ENEM and the Common Test today; the hub set's SAT files once approved and
+  acquired). Exams with none are reported as having no E0 coverage.
 - The simple and average run configurations are the existing `configs/simple_run.yaml`
   and `configs/average_run.yaml`.
 - Spec 003's documents (spec, research, data model) are updated with any change to its

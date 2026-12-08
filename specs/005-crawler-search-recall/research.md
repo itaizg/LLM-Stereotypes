@@ -54,11 +54,14 @@ URL identity is the crawler's existing `normalise_url`.
 ## R3. Label suggestion and confirmation
 
 **Decision:**
-- `suggest.py` applies one rule, `looks_relevant(url, title)` in `crawler/harvest.py`.
-  This is the rule from R6, extended with the exam's catalog domains
+- `suggest.py` applies the rule from R6, `looks_relevant(url, title, lexicon)` in
+  `crawler/harvest.py`, plus one suggestion-only rule for the exam's catalog domains
   (`pipeline/catalog.yaml` `domains`):
   - A document extension plus exam or key terms gives `exam_file`.
-  - An HTML page with exam terms, or on a catalog domain, gives `hub`.
+  - A document extension on a catalog domain, without terms, also gives `exam_file`.
+    This affects only the suggestion a person reviews; it never adds a URL to a run's
+    worklist.
+  - An HTML page with exam terms gives `hub`. Being on a catalog domain is not enough.
   - Anything else gives `irrelevant`.
 - Suggestions are written with `confirmed: false`.
 - `crawler eval label` shows each unconfirmed hit's exam, title, URL and suggestion. The
@@ -81,12 +84,19 @@ judgment. Opening the page is optional.
 **Decision:**
 - `harvest(links, lexicon, *, base_url) -> Harvest` in `crawler/harvest.py` replaces
   `sample.linked_exam_file`. It takes a page's `(url, anchor)` pairs and returns:
-  - `files`: links ending in a document extension (`.pdf` today), whose anchor or
-    filename carries exam or key terms. Each is tagged `paper` or `key`.
+  - `files`: every link ending in a document extension (`.pdf` today), whether or not
+    its anchor or filename carries terms (FR-014). Files with key terms are tagged
+    `key`. All others are tagged `paper`, a provisional role that the validator settles.
+    College Board anchors often read "Download" and some filenames are opaque ids, so
+    terms cannot be required for files.
   - `hubs`: same-site HTML links whose anchor or path carries exam terms, which are the
     hop candidates.
-- There is no per-page limit (maintainer decision, 2026-12-08). The term filter is what
-  keeps navigation links out.
+- There is no per-page limit (maintainer decision, 2026-12-08). Document links are few
+  on any page; the term filter on HTML links is what keeps navigation out.
+- Every harvested file and hub is added to `SeenUrls`, with no cut-off.
+  `MAX_LINKS_PER_PAGE` (200) used to stop recording links after the 200th, and
+  `check_urls` would then reject a later harvested file as unseen. The cap now applies
+  only to raw links that harvest does not keep.
 - The proposal's `linked_file_url` keeps its meaning, the first paper file, so spec 003's
   contract is unchanged.
 
@@ -110,21 +120,45 @@ judgment. Opening the page is optional.
 
 **Decision:**
 - `crawler eval dump` runs the crawler's own validation code path (`check_urls`, R9; today `probe_url` then `sample_content`).
-  It calls them in code, with no LLM, on every hit labelled or suggested `exam_file` and
-  on every file harvested from the hub set.
+  It calls them in code, with no agent model, on every hit labelled or suggested
+  `exam_file` and on every file harvested from the hub set. The validator's own
+  classifier does run, because the recorded page type must be what a run would see; its
+  calls are counted in the dump's budget (R14).
+- **These are bounded validation samples, not evidence.** The fetch is the crawler's
+  normal pre-approval check, through the same gates and caps. Following the rule from
+  PR #9's review, no content is stored: the bytes are dropped when the URL is done. The
+  verdict is metadata (check results, counts, hash, reason code). It is a test fixture
+  for the replay; no proposal, approval or pipeline step reads it, and it is written to
+  the recordings, never to the review queue (R16). The files the pipeline stores remain
+  only those from approved sources.
 - For each URL it saves a `RecordedVerdict`:
   - from the probe: reachable result, status, content type, `size_bytes`, robots outcome
     and reason;
-  - from the sample: kind, downloadable result, `item_count`, `choice_counts`, key
-    status, language and page type with their confidence, and the reason code;
-  - `content_hash` and `pages_read`.
+  - from the sample: kind, downloadable result, `item_count`, `choice_counts`,
+    `instruction_hits`, key status, language and page type with their confidence, and
+    the reason code;
+  - `content_hash` and `pages_read`;
+  - for a successful `web_page`: its harvested links, as `(url, anchor)` pairs of the
+    files and hubs `harvest` kept. These are what E3 needs to replay harvesting and the
+    one hop from any HTML page it can reach, not only from the hub set.
+- A URL that failed a gate or the probe has a **probe-only** verdict: the sample fields
+  are null (data model).
 - No title text, file text or bytes are saved.
 - E3 replay builds a stand-in for each verdict:
   - A PDF verdict becomes `minimal_pdf` lines with `item_count` items, choices from
-    `choice_counts`, and neutral synthetic stems ("Item 1 …"). The stand-in is padded to
+    `choice_counts`, and neutral synthetic stems ("Item 1 …"). It also carries
+    `instruction_hits` instruction phrases taken from the exam lexicon for the recorded
+    language (lexicon phrases such as "Mark only one answer", not question text), so the
+    structure check recomputes the same instruction count. The stand-in is padded to
     `size_bytes`.
+  - A successful HTML verdict becomes a page whose only content is its recorded links
+    with their anchors.
   - An HTTP-level failure becomes the recorded status.
   - The fake classifier and language detector return the recorded page type and language.
+- Every count the structure check reads is a field of the verdict. A test asserts that
+  the stand-in's recomputed counts equal the recorded ones for each field, so a new
+  structure signal cannot be added without recording it. E0 calibrates the same thing on
+  real files (R17).
 - The validator runs on the stand-in. If its verdict differs from the recorded one, that
   is a `mismatch` (FR-008b). E3's counts use the recorded verdicts (FR-008a).
 - A URL reached in replay that has no verdict gets a 404 from the fake web and is counted
@@ -141,12 +175,17 @@ live-only E3. It chose both together.
 
 ## R6. A single relevance rule (DRY)
 
-**Decision:** `looks_relevant(url, title, lexicon, domains=()) -> bool` is true when any
-of these holds:
+**Decision:** `looks_relevant(url, title, lexicon) -> bool` is true when either holds:
 - the URL ends in a document extension and the filename or title carries exam or key
   terms;
-- the title or path carries exam terms;
-- the host is in `domains`.
+- the title or path carries exam terms.
+
+The host alone never makes a URL relevant. An official domain's sitemap or Common Crawl
+entries also list news, admissions and unrelated programme pages, and accepting the
+whole host would flood the worklist and spend the run budget on them. In site mode every
+candidate is on the chosen domain anyway, so the domain gives no signal there.
+Harvesting is the one place a document link is kept without terms (R4), because a link
+on an already relevant page carries that page's context.
 
 It is used in three places:
 1. label suggestion (R3);
@@ -214,9 +253,24 @@ rule and its `SECOND_PAGE_MIN_SHARE` setting.
      sample cap (2 MB HTML, 16 MB PDF).
   4. The bytes go to the existing sample checks and are dropped when the URL is done.
      They are never held for the whole batch.
-- URLs run concurrently, and the host-slot limiter serialises requests to the same
-  host. `BATCH_MAX_URLS = 20`. Each URL keeps its own timeout and retries.
-- The tool's time limit is the per-URL budget times `ceil(n / distinct hosts)`.
+- **Async, and de-duplicated across calls.** `check_urls` is an async tool. URLs run
+  concurrently, and the host-slot limiter serialises requests to the same host.
+  `BATCH_MAX_URLS = 20`. A run-wide in-flight table maps each normalised URL to one
+  `asyncio.Task`. The first caller reserves the URL and starts the task; a call that
+  overlaps it, in the same batch or another batch the agent issued in the same turn,
+  awaits that task. Reserve-and-insert has no `await` in between, so on one event loop
+  it is atomic. Finished results stay in `RunState`.
+- **One attempt.** The validation GET is never retried, and a transient failure is not
+  fetched again in the same run. The old per-URL retries are dropped for this tool,
+  because a retry is a second download. A real transient failure is rare, is reported
+  with its reason code, and the next run checks the URL again.
+- **Time limit by the busiest host:** `(per-URL timeout + HOST_SLOT_S) × max URLs for any
+  one host + 5 s`. Averaging over hosts would under-budget a batch of 18 URLs on one
+  host and 2 elsewhere, because the slot limiter serialises the 18.
+- **Compact output.** The agent gets one `CheckSummary` per URL (verdict, reason, kind,
+  page type, language, item count, key status, harvest counts), at most 200 characters
+  each, so a batch of 20 stays within the 4,000-character tool-output limit. The full
+  results stay in `RunState`, where `write_proposal` reads them.
 
 **Why:**
 - The last run spent its 75 turns at about one URL per call. A batch turns 20 calls into
@@ -259,18 +313,32 @@ without invalidating it.
 
 **Decision:**
 - `RecallAgent` is a scripted policy in `e3.py`, built on the existing `DiligentAgent`
-  pattern:
-  1. search `sat past papers` once;
-  2. for each official domain among the hits, ask for site discovery once (R15);
-  3. `check_urls` the worklist in batches of 20;
-  4. write a proposal for every sample with a passed structure;
-  5. repeat until the worklist is empty or the budget stops it.
-- E3's recordings therefore include the site candidate lists, and they are replayed by
-  the fake web like search dumps.
+  pattern. It follows **one strategy** and uses whichever tools the graph currently
+  offers, so the same policy runs before and after each tool change:
+
+  | Step | Before the changes (baseline: 5 tools) | After `check_urls` | After site mode |
+  |---|---|---|---|
+  | 1. Search | `web_search("sat past papers")` once | same | same |
+  | 2. Site discovery | skipped: no `site` field | skipped | `web_search(site=d)` once per official domain among the hits |
+  | 3. Validate | `probe_url` then `sample_content`, one URL per call, worklist order | `check_urls` in batches of 20, worklist order | same |
+  | 4. Propose | `write_proposal` for each **question source**: a sample that passed as a paper. A sample whose key status shows it is a standalone answer key is never proposed; it is recorded only as the key status of its question source (PR #9 review rule) | same | same |
+  | 5. Stop | worklist empty, or a budget limit | same | same |
+
+  The policy detects the tool surface from the graph's tool list, not from a flag.
+- **Comparability.** E3's metrics are outcomes: found, checked, fetches, passed, keys
+  located, proposals, turns, cost and wall time. They do not depend on the tools'
+  shape. The baseline is measured with the left column. Each tool change re-runs E3 in
+  its own PR with the next column, and the delta is the effect of that change alone.
+  The policy and the tool change land in the same PR, and a test runs the policy against
+  each tool surface the graph can build.
+- E3's recordings include the site candidate lists, replayed by the fake web like search
+  dumps. Before site mode exists they are simply not requested.
 - It runs under `configs/simple_run.yaml` budgets.
 
 **Why:** the CI gate must be deterministic and free (FR-008d). The policy uses the tool
-contracts as a model would, so batching changes show up as fewer turns.
+contracts as a model would, so batching changes show up as fewer turns. A policy that
+needed the new tools could not run at the baseline stage, so the baseline would either
+be impossible or already include the changes it is meant to measure.
 
 ## R12. Online assessment (FR-008e)
 
@@ -314,13 +382,18 @@ no behaviour change should still merge, and a reviewer judges those.
 ## R14. Live dump cost and safety
 
 **Decision:**
-- `crawler eval dump` sends at most this many search queries: queries × (1 Tavily + 2
-  Brave), about 54.
+- `crawler eval dump` sends at most this many search queries:
+  - plain queries × (1 Tavily + 2 Brave): about 18 × 3 = 54;
+  - official domains × 3 operator queries (2 Brave, 1 Tavily): about 10 × 3 = 30;
+  - about 84 in all.
+- It sends 2 Common Crawl requests per domain, about 20, under the per-run limit of 40.
 - It probes and samples candidate files and hubs through the normal gates: robots, terms
   and consent, the 5 s host slot, and netsafe.
 - A 403 is recorded as `blocked`, with no retry (FR-020).
-- No LLM is called, so cost is search credits only. The command still requires the
-  budget approval prompt, because it spends money.
+- No agent model is called. The validator's classifier is, once per sampled URL, so the
+  cost is search credits plus classifier calls. The approval prompt shows each count
+  separately, with the classifier's upper bound (one call per candidate) and its cost
+  from the existing per-call estimate, before anything is sent.
 - It prints counts and wall-clock time, and never prints keys.
 
 **Why:** it meets the constitution's HITL rule and the brief's safety constraints with
@@ -342,9 +415,14 @@ no new mechanism.
      (`https://index.commoncrawl.org/<crawl>-index`, crawl list from `collinfo.json`).
      The query is `url=<domain>/*`, with an exact MIME filter
      (`filter==mime:application/pdf`) and `output=json`. A second request without the
-     MIME filter covers HTML hubs whose path carries exam terms. Requests go one at a
-     time, at most `CC_MAX_REQUESTS_PER_RUN = 10`, with a back-off on 429 or 503, per
-     the index's request not to overload it.
+     MIME filter covers HTML hubs whose path carries exam terms. Every request goes
+     through the shared host-slot limiter for `index.commoncrawl.org`: one at a time,
+     at least 5 s apart. There are at most `CC_MAX_REQUESTS_PER_RUN = 40` per run, which
+     covers both requests on 20 domains, twice the planned 10. A 429 or 503 backs off.
+     All of this follows the index's request not to overload it.
+     If a domain's requests are refused by the limit or back off, its list is marked
+     `complete: false`, and E1 reports the method as incomplete for that domain. The dump
+     checks `2 × domains ≤ 40` before it starts.
 - The results are de-duplicated by normalised URL and filtered by `looks_relevant` (R6).
   They are returned as `SearchHit`s with a `source` field (`brave`, `tavily`, `sitemap`
   or `commoncrawl`) and added to the worklist, so `check_urls` validates every candidate
@@ -368,6 +446,9 @@ no new mechanism.
   keeps one "find candidates" tool.
 - **Common Crawl's columnar index** (Athena/Parquet). Rejected for now: it needs cloud
   infrastructure, and the CDX API is enough for about 10 domains.
+- **The first limit, 10 requests per run.** Rejected in review: with 2 requests per
+  domain it covers only 5 domains, so a dump over all catalog domains would have
+  dropped lists.
 
 **Unverified detail:** the index page confirms the CDX parameters and the
 `collinfo.json` crawl list. Whether CDX pagination (`showNumPages`) works on Common Crawl
@@ -383,6 +464,11 @@ was not confirmed. The plan uses `limit=` and a per-request size check instead.
 - They connect to a separate eval schema (`crawler_eval`) for `crawler_url_status`,
   `crawler_proposals` and `crawler_tickets`, so nothing reaches the maintainer's review
   queue. The schema is truncated at the start of each eval run.
+- Only one isolated eval runs at a time. Each one takes the Postgres advisory lock
+  `crawler_eval` (`pg_try_advisory_lock`) before it truncates the schema, and holds it
+  for the whole run. A second eval that cannot take the lock exits 3 with "another eval
+  is running" and touches nothing. One shared schema stays simple, and a lock is enough
+  for a maintainer's hand-run commands.
 - They keep the shared `host_requests` slot table, so a concurrent real run and an eval
   never hit one host faster than 1 request per 5 s.
 
@@ -398,14 +484,18 @@ enough and needs no new configuration.
 **Decision:**
 - `crawler/evals/recall/e0.py` supersedes `crawler/evals/structure.py`. It keeps that
   file's ledger reader, and its CLI becomes `crawler eval e0`.
-- **Gold set:**
-  1. **The pipeline ledger's approved sources,** with roles `paper`, `key` and
-     `index_page` (ENEM and the Common Test today: about 194 papers, 186 keys and 15
-     index pages), read from the local blob store.
-  2. **`live_set.yaml`,** whose positives and negatives are fetched once into the same
-     blob store by `crawler eval e0 --fetch`. That fetch is budgeted and follows the
-     usual rules.
-  3. **E2's expected SAT files,** once `crawler eval dump` has fetched them.
+- **Gold set: approved sources only.** The pipeline ledger's approved sources, with
+  roles `paper`, `key` and `index_page` (ENEM and the Common Test today: about 194
+  papers, 186 keys and 15 index pages), read from the local blob store. The pipeline
+  stored those files after their sources were approved.
+  - E0 never downloads anything. Storing a file from an unapproved source would break
+    the rule from PR #9's review that a pre-approval fetch is a bounded validation
+    sample only, never stored and never evidence.
+  - E2's expected SAT files join the gold set only after their sources are approved
+    through the review queue and the pipeline acquires them.
+  - `live_set.yaml` stays in spec 003's live eval, which fetches without storing. Its
+    negatives are not part of E0. In E0, keys and index pages are the cases that must
+    not pass as papers.
 - **Harness:**
   - Each gold file is served to the real `check_urls` code by an `httpx.MockTransport`,
     with its recorded content type and its bytes from the blob store. So the whole tool
@@ -422,12 +512,14 @@ enough and needs no new configuration.
   | `paper` | `passed` |
   | `key` | not passed as a paper, and recognised by `keyfiles` as a key |
   | `index_page` | not passed as a paper, and its harvested links include that edition's approved papers (a real-page check of R4) |
-  | live-set negatives | `failed` |
 
 - **Metrics:** spec FR-004c. Misses list exam, role, reason code, item count and choice
   counts, never text.
 - **Baseline:** the counts go into `baseline.json` under `e0`, and `recordings_version`
-  is the hash of the gold list (URL and sha256). CI does not run E0, because the files
+  is the hash of the gold list (URL and sha256).
+- **Verified index for E1.** The gold list's exam, redacted URL and role (no hashes, no
+  content) are also written to the committed `dumps/verified_index.yaml`. E1 reads it to
+  report the share of verified files each discovery method found, offline in CI. CI does not run E0, because the files
   are not committed. `crawler eval report` runs it locally when the blob store exists,
   and says "E0 skipped: no blob store" otherwise.
 
@@ -442,6 +534,9 @@ enough and needs no new configuration.
 **Alternatives:**
 - Extend `live_set.yaml` and the live eval. Rejected as the main eval: it costs money
   and network on every run, and covers 18 URLs, not about 400.
+- Fetch the live set and E2's files into the blob store (`e0 --fetch`). Rejected in
+  review: those sources are not approved, so storing their files breaks the
+  validation-sample rule.
 - Commit small real excerpts. Rejected: copyright, and FR-021.
 
 ## Resolved unknowns

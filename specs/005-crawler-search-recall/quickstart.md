@@ -28,12 +28,9 @@ Expect, per exam × role (ENEM and the Common Test: paper, key, index_page):
 - language accuracy, key-located rate and index-harvest recall;
 - every miss listed with its reason code.
 
-No network is used. To add the live-set files (SAT and the negatives), run this once,
-with a budget prompt, isolated:
-
-```bash
-uv run crawler eval e0 --fetch
-```
+No network is used, and E0 never downloads a file. Its files are the ones the pipeline
+stored for approved sources. SAT files join once their sources are approved and the
+pipeline acquires them.
 
 ### 2. Record
 
@@ -41,11 +38,16 @@ uv run crawler eval e0 --fetch
 uv run crawler eval dump
 ```
 
-Approve the budget. Expect:
+The budget prompt shows plain queries per provider, operator queries (3 per domain),
+Common Crawl requests (2 per domain, within the limit of 40) and the classifier calls'
+upper bound and cost. Approve it. The dump writes to a staging directory and publishes
+everything at once at the end. Expect:
 - `search/`: plain queries, with Brave page 2.
 - `sites/`: per official domain, operator, sitemap and Common Crawl lists, each with its
-  `total_listed`.
-- `hubs/`, `verdicts.jsonl`, `robots.yaml` and `MANIFEST.json`.
+  `total_listed` and `complete` flag.
+- `hubs/`, `verdicts.jsonl`, `robots.yaml`, `verified_index.yaml` and `MANIFEST.json`
+  (which does not cover `baseline.json`).
+- no recorded URL with a token, signature or key parameter.
 - `labels.yaml`, with suggestions marked `confirmed: false`.
 - `testbase.co.uk/past-papers/` recorded as `blocked`.
 
