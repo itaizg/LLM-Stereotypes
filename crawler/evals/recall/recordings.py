@@ -1,0 +1,698 @@
+"""Recording models, URL redaction and the dumps tree (spec 005, FR-021).
+
+Every recording is a replay fixture committed under ``crawler/evals/dumps/``. The models
+forbid unknown fields, so a stale or hand-damaged file fails at load instead of being
+read as something it is not. Nothing here has room for page text, snippets, question
+text or file bytes: only URLs, titles, anchor text, counts, hashes and timestamps.
+
+``redact_url`` here is not ``crawler.contracts.redact_url``. That one masks values for
+display and keeps the stored URL intact. This one *drops* secrets, because a recording
+is committed and cannot keep them.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit, urlunsplit
+
+import yaml
+from pydantic import AfterValidator, AwareDatetime, Field, model_validator
+
+from crawler.contracts import (
+    CheckResult,
+    Contract,
+    KeyStatus,
+    Kind,
+    ReasonCode,
+    Title,
+)
+
+log = logging.getLogger(__name__)
+
+DUMPS_DIR = Path(__file__).resolve().parents[1] / "dumps"
+SIZE_WARN_BYTES = 2 * 1024 * 1024
+# Not part of the manifest: the baseline is derived from it, and the rest are not data.
+UNHASHED = frozenset({"baseline.json", "MANIFEST.json", ".lock", "README.md"})
+
+Provider = Literal["tavily", "brave"]
+LabelValue = Literal["exam_file", "hub", "irrelevant"]
+Role = Literal["paper", "key", "index_page"]
+Direction = Literal["higher_is_better", "lower_is_better"]
+Stage = Literal["gate", "probe", "sampled"]
+Verdict = Literal["passed", "failed", "blocked"]
+SiteSource = Literal["operator_brave", "operator_tavily", "sitemap", "commoncrawl"]
+
+
+def _utc(value: datetime) -> datetime:
+    return value.astimezone(UTC)
+
+
+UtcTime = Annotated[AwareDatetime, AfterValidator(_utc)]
+Link = tuple[str, Title]
+
+
+class RecordingError(ValueError):
+    """A recording is missing, damaged or unsafe. The CLI maps it to exit 7."""
+
+
+class ManifestMismatch(RecordingError):
+    """A recording file's hash differs from ``MANIFEST.json`` (recordings rule 3)."""
+
+
+# --- redaction and safe names --------------------------------------------------------
+
+_SECRET_PARAM = re.compile(
+    r"^(token|access_token|id_token|refresh_token|auth|key|apikey|api_key|sig|"
+    r"signature|secret|password|passwd|session|sessionid|sid|code|credential|jwt|"
+    r"expires|policy|key-pair-id|x-amz-.*|x-goog-.*)$",
+    re.IGNORECASE,
+)
+_LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+_SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
+def redact_url(url: str) -> tuple[str, bool]:
+    """The URL a recording may hold, and whether anything secret was dropped.
+
+    Drops userinfo, the fragment and secret-named query parameters. Scheme, host, path
+    and the other parameters stay as they were, so a PDF's path is never altered.
+    """
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        raise RecordingError("not a URL") from None
+    netloc = parts.netloc.rpartition("@")[2]
+    redacted = netloc != parts.netloc
+    kept: list[str] = []
+    for pair in parts.query.split("&"):
+        if not pair:
+            continue
+        if _SECRET_PARAM.match(pair.partition("=")[0]):
+            redacted = True
+        else:
+            kept.append(pair)
+    clean = urlunsplit((parts.scheme, netloc, parts.path, "&".join(kept), ""))
+    return clean, redacted
+
+
+def has_secret(url: str) -> bool:
+    """True when a recorded URL still carries userinfo or a secret parameter."""
+    return redact_url(url)[1]
+
+
+def safe_hostname(domain: str) -> str:
+    """The lowercase IDNA hostname, or ``RecordingError`` (recordings rule 7)."""
+    if not domain or any(c in domain for c in "/\\%:@?#") or ".." in domain:
+        raise RecordingError(f"not a hostname: {domain!r}")
+    try:
+        host = domain.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        raise RecordingError(f"not a hostname: {domain!r}") from None
+    labels = host.split(".")
+    if not 1 <= len(host) <= 253 or not all(_LABEL.match(x) for x in labels):
+        raise RecordingError(f"not a hostname: {domain!r}")
+    return host
+
+
+def safe_slug(value: str, what: str = "name") -> str:
+    """A catalog id or query id used in a path: letters, digits, ``-`` and ``_``."""
+    if not _SLUG.match(value):
+        raise RecordingError(f"unsafe {what}: {value!r}")
+    return value
+
+
+def hub_slug(url: str) -> str:
+    """Host plus a hash of the path, so no URL path ever becomes a file path."""
+    parts = urlsplit(url)
+    host = safe_hostname(parts.hostname or "")
+    digest = hashlib.sha256(f"{parts.path}?{parts.query}".encode()).hexdigest()[:12]
+    return f"{host}-{digest}"
+
+
+def safe_path(root: Path, *parts: str) -> Path:
+    """``root/parts`` resolved, refusing anything that lands outside ``root``."""
+    base = root.resolve()
+    target = base.joinpath(*parts).resolve()
+    if base != target and base not in target.parents:
+        raise RecordingError(f"path escapes {base.name}: {'/'.join(parts)}")
+    return target
+
+
+# --- models --------------------------------------------------------------------------
+
+
+class Query(Contract):
+    id: str
+    exam: str
+    lang: str
+    text: str = Field(min_length=2, max_length=200)
+
+
+class QuerySet(Contract):
+    version: int = Field(ge=1)
+    queries: tuple[Query, ...]
+
+    @model_validator(mode="after")
+    def _unique(self) -> QuerySet:
+        ids = [q.id for q in self.queries]
+        if len(ids) != len(set(ids)):
+            raise ValueError("query ids must be unique")
+        return self
+
+
+class DumpHit(Contract):
+    url: str
+    title: Title
+    rank: int = Field(ge=1)
+    redacted: bool = False
+
+
+class SearchDump(Contract):
+    query_id: str
+    provider: Provider
+    page: Literal[1, 2]
+    recorded_at: UtcTime
+    more_results_available: bool = False
+    hits: tuple[DumpHit, ...] = Field(max_length=20)
+
+    @model_validator(mode="after")
+    def _tavily_page_one(self) -> SearchDump:
+        if self.provider == "tavily" and self.page != 1:
+            raise ValueError("tavily has page 1 only")
+        return self
+
+
+class HitLabel(Contract):
+    exam: str
+    url: str
+    label: LabelValue
+    suggested: LabelValue
+    confirmed: bool = False
+    confirmed_at: UtcTime | None = None
+
+    @model_validator(mode="after")
+    def _confirmed_has_time(self) -> HitLabel:
+        if self.confirmed and self.confirmed_at is None:
+            raise ValueError("a confirmed label needs confirmed_at")
+        return self
+
+
+class HubRecording(Contract):
+    url: str
+    exam: str
+    source: Literal["anchor", "e1_label"]
+    rank: int | None = Field(default=None, ge=1)
+    status: int | None = None
+    outcome: Literal["ok", "blocked", "unreachable"]
+    links: tuple[Link, ...] = ()
+    children: tuple[str, ...] = ()
+    recorded_at: UtcTime
+
+
+class ExpectedFile(Contract):
+    url: str
+    role: Literal["paper", "key"]
+    hop: Literal[0, 1] = 0
+
+
+class RecordedVerdict(Contract):
+    url: str
+    recorded_at: UtcTime
+    stage: Stage
+    reachable: CheckResult | None = None
+    status: int | None = None
+    content_type: str | None = None
+    size_bytes: int | None = Field(default=None, ge=0)
+    robots_allowed: bool
+    kind: Kind | None = None
+    downloadable: CheckResult | None = None
+    item_count: int | None = Field(default=None, ge=0)
+    choice_counts: tuple[int, ...] | None = None
+    instruction_hits: int | None = Field(default=None, ge=0)
+    pages_read: int | None = Field(default=None, ge=0)
+    page_type: str | None = None
+    page_type_confidence: float | None = Field(default=None, ge=0, le=1)
+    language: str | None = None
+    language_confidence: float | None = Field(default=None, ge=0, le=1)
+    key_status: KeyStatus | None = None
+    links: tuple[Link, ...] | None = None
+    reason: ReasonCode | None = None
+    content_hash: str | None = None
+    verdict: Verdict
+
+    @model_validator(mode="after")
+    def _sample_fields_follow_stage(self) -> RecordedVerdict:
+        sampled = (
+            self.kind,
+            self.downloadable,
+            self.item_count,
+            self.choice_counts,
+            self.instruction_hits,
+            self.pages_read,
+            self.page_type,
+            self.language,
+            self.key_status,
+        )
+        extra = (
+            self.page_type_confidence,
+            self.language_confidence,
+            self.links,
+        )
+        if self.stage == "sampled":
+            if any(v is None for v in sampled):
+                raise ValueError("a sampled verdict needs every sample field")
+        elif any(v is not None for v in (*sampled, *extra)):
+            raise ValueError(f"a {self.stage} verdict has no sample fields")
+        return self
+
+
+class SiteCandidateList(Contract):
+    exam: str
+    domain: str
+    source: SiteSource
+    recorded_at: UtcTime
+    total_listed: int = Field(ge=0)
+    complete: bool
+    incomplete_reason: str | None = None
+    crawl_id: str | None = None
+    candidates: tuple[tuple[str, Title | None], ...] = ()
+
+    @model_validator(mode="after")
+    def _checked(self) -> SiteCandidateList:
+        safe_hostname(self.domain)
+        if not self.complete and not self.incomplete_reason:
+            raise ValueError("an incomplete list needs incomplete_reason")
+        return self
+
+
+class RobotsOutcome(Contract):
+    host: str
+    allowed_paths: tuple[str, ...] = ()
+    disallowed_paths: tuple[str, ...] = ()
+    recorded_at: UtcTime
+
+
+class VerifiedIndexEntry(Contract):
+    exam: str
+    url: str
+    role: Role
+
+
+# --- results -------------------------------------------------------------------------
+
+
+class E0Group(Contract):
+    exam: str
+    role: Role
+    files: int = Field(ge=0)
+    matched: int = Field(ge=0)
+    misses: int = Field(ge=0)
+    miss_reasons: dict[str, int] = Field(default_factory=dict)
+
+
+class E0Miss(Contract):
+    url: str
+    role: Role
+    reason: str
+    item_count: int | None = None
+    choice_counts: tuple[int, ...] | None = None
+
+
+class E0Metrics(Contract):
+    groups: tuple[E0Group, ...] = ()
+    misses: tuple[E0Miss, ...] = ()
+    paper_recall: float | None = None
+    key_false_pass_rate: float | None = None
+    index_false_pass_rate: float | None = None
+    language_accuracy: float | None = None
+    key_located_rate: float | None = None
+    index_harvest_recall: float | None = None
+    classifier: Literal["cached", "live", "assumed"]
+    classifier_missing: int = Field(default=0, ge=0)
+
+
+class E1Count(Contract):
+    query_id: str
+    provider: Provider
+    exam_file: int = Field(ge=0)
+    hub: int = Field(ge=0)
+    irrelevant: int = Field(ge=0)
+    unlabelled: int = Field(ge=0)
+
+
+class E1Method(Contract):
+    exam: str
+    domain: str
+    method: Literal[
+        "plain_tavily",
+        "plain_brave",
+        "brave_page2",
+        "operator",
+        "sitemap",
+        "commoncrawl",
+    ]
+    relevant: int = Field(ge=0)
+    unique_gain: int = Field(ge=0)
+    verified_found: int = Field(ge=0)
+    complete: bool = True
+
+
+class E1Metrics(Contract):
+    counts: tuple[E1Count, ...] = ()
+    merged_unique_relevant: dict[str, int] = Field(default_factory=dict)
+    ceiling: dict[str, bool] = Field(default_factory=dict)
+    totals: dict[str, int] = Field(default_factory=dict)
+    suggestion_corrections: int = Field(default=0, ge=0)
+    suggestion_correction_rate: float | None = None
+    methods: tuple[E1Method, ...] = ()
+    all_methods: dict[str, float | int | bool | None] = Field(default_factory=dict)
+    labels_complete: bool = True
+
+
+class E2Hub(Contract):
+    url: str
+    expected: int = Field(ge=0)
+    harvested: int = Field(ge=0)
+    true_positive: int = Field(ge=0)
+    recall: float | None = None
+    precision: float | None = None
+    by_hop: dict[str, int] = Field(default_factory=dict)
+    outcome: Literal["ok", "blocked", "unreachable"]
+
+
+class E2Metrics(Contract):
+    hubs: tuple[E2Hub, ...] = ()
+    recall: float | None = None
+    precision: float | None = None
+    blocked: tuple[str, ...] = ()
+
+
+class E3Metrics(Contract):
+    found: int = Field(ge=0)
+    harvested_files: int = Field(ge=0)
+    hubs_queued: int = Field(ge=0)
+    checked: int = Field(ge=0)
+    fetches: int = Field(ge=0)
+    proposals: int = Field(ge=0)
+    passed: int = Field(ge=0)
+    keys_located: int = Field(ge=0)
+    mismatch: int = Field(ge=0)
+    unrecorded: int = Field(ge=0)
+    turns: int = Field(ge=0)
+    queries: int = Field(ge=0)
+    cost_usd: float = Field(ge=0)
+    wall_s: float = Field(ge=0)
+    bytes_per_passed: float | None = None
+    cost_usd_per_passed: float | None = None
+    wall_s_per_passed: float | None = None
+
+
+Metrics = E0Metrics | E1Metrics | E2Metrics | E3Metrics
+_METRICS_FOR: dict[str, type[Contract]] = {
+    "e0": E0Metrics,
+    "e1": E1Metrics,
+    "e2": E2Metrics,
+    "e3": E3Metrics,
+}
+
+
+class EvalResult(Contract):
+    eval: Literal["e0", "e1", "e2", "e3"]
+    mode: Literal["replay", "live", "online"]
+    recordings_version: str
+    ran_at: UtcTime
+    metrics: Metrics
+
+    @model_validator(mode="after")
+    def _metrics_match_eval(self) -> EvalResult:
+        if not isinstance(self.metrics, _METRICS_FOR[self.eval]):
+            raise ValueError(f"metrics do not match eval {self.eval}")
+        return self
+
+
+class Baseline(Contract):
+    """``baseline.json``: the numbers every later change is measured against."""
+
+    tools: Literal["baseline", "check_urls", "site_mode"] = "baseline"
+    e0: EvalResult | None = None
+    e1: EvalResult
+    e2: EvalResult
+    e3: EvalResult
+    direction: dict[str, Direction]
+
+
+# --- deterministic writers -----------------------------------------------------------
+
+
+def dump_json(data: Any) -> str:
+    return json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+def dump_yaml(data: Any) -> str:
+    return yaml.safe_dump(
+        data, sort_keys=True, default_flow_style=False, allow_unicode=True, indent=2
+    )
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _plain(model: Contract) -> Any:
+    return model.model_dump(mode="json")
+
+
+# --- the tree ------------------------------------------------------------------------
+
+
+@dataclass
+class Recordings:
+    """The whole dumps tree in memory."""
+
+    queries: QuerySet
+    searches: dict[str, SearchDump] = field(default_factory=dict)
+    sites: dict[str, SiteCandidateList] = field(default_factory=dict)
+    labels: list[HitLabel] = field(default_factory=list)
+    hubs: dict[str, HubRecording] = field(default_factory=dict)
+    expected: dict[str, list[ExpectedFile]] = field(default_factory=dict)
+    verdicts: list[RecordedVerdict] = field(default_factory=list)
+    robots: dict[str, RobotsOutcome] = field(default_factory=dict)
+    verified_index: list[VerifiedIndexEntry] = field(default_factory=list)
+    recorded_at: datetime | None = None
+    size_bytes: int = 0
+
+
+def search_name(dump: SearchDump) -> str:
+    query = safe_slug(dump.query_id, "query id")
+    return f"search/{query}.{dump.provider}.p{dump.page}.json"
+
+
+def site_name(site: SiteCandidateList) -> str:
+    exam = safe_slug(site.exam, "exam")
+    return f"sites/{exam}/{safe_hostname(site.domain)}.{site.source}.json"
+
+
+def hub_name(hub: HubRecording) -> str:
+    return f"hubs/{safe_slug(hub.exam, 'exam')}/{hub_slug(hub.url)}.json"
+
+
+def recording_files(root: Path) -> dict[str, str]:
+    """Relative path → sha256 for every recording file (everything but ``UNHASHED``)."""
+    found: dict[str, str] = {}
+    for path in sorted(root.rglob("*")):
+        rel = path.relative_to(root).as_posix()
+        if not path.is_file() or rel in UNHASHED or path.name.endswith(".tmp"):
+            continue
+        found[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return found
+
+
+def write_manifest(root: Path, recorded_at: datetime, queries_version: int) -> str:
+    """Write ``MANIFEST.json`` last; return its hash (the ``recordings_version``)."""
+    text = dump_json(
+        {
+            "files": recording_files(root),
+            "queries_version": queries_version,
+            "recorded_at": recorded_at.astimezone(UTC)
+            .isoformat()
+            .replace("+00:00", "Z"),
+        }
+    )
+    _write(root / "MANIFEST.json", text)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def recordings_version(root: Path) -> str:
+    try:
+        return hashlib.sha256((root / "MANIFEST.json").read_bytes()).hexdigest()
+    except OSError:
+        raise RecordingError("no MANIFEST.json: run `crawler eval dump`") from None
+
+
+def verify_manifest(root: Path) -> dict[str, Any]:
+    """Refuse a tree whose files differ from ``MANIFEST.json`` (recordings rule 3)."""
+    try:
+        manifest = json.loads((root / "MANIFEST.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise RecordingError(
+            "no readable MANIFEST.json: run `crawler eval dump`"
+        ) from None
+    expected: dict[str, str] = manifest.get("files", {})
+    actual = recording_files(root)
+    changed = sorted(
+        name
+        for name in expected.keys() | actual.keys()
+        if expected.get(name) != actual.get(name)
+    )
+    if changed:
+        raise ManifestMismatch(
+            f"recordings differ from MANIFEST.json: {', '.join(changed[:5])}"
+        )
+    return manifest
+
+
+def _read_yaml(path: Path) -> Any:
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    except yaml.YAMLError as error:
+        raise RecordingError(f"{path.name}: not valid YAML ({error})") from None
+
+
+def _read_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise RecordingError(f"{path.name}: unreadable ({error})") from None
+
+
+def load_tree(root: Path = DUMPS_DIR, *, verify: bool = True) -> Recordings:
+    """Load every recording; an unknown field or a hash mismatch is an error."""
+    manifest = verify_manifest(root) if verify else {}
+    raw_queries = _read_yaml(root / "queries.yaml")
+    if raw_queries is None:
+        raise RecordingError("no queries.yaml")
+    rec = Recordings(queries=QuerySet.model_validate(raw_queries))
+    stamp = manifest.get("recorded_at")
+    rec.recorded_at = datetime.fromisoformat(stamp) if stamp else None
+    for path in sorted((root / "search").glob("*.json")):
+        rec.searches[f"search/{path.name}"] = SearchDump.model_validate(
+            _read_json(path)
+        )
+    for path in sorted((root / "sites").glob("*/*.json")):
+        rec.sites[path.relative_to(root / "sites").as_posix()] = (
+            SiteCandidateList.model_validate(_read_json(path))
+        )
+    for path in sorted((root / "hubs").glob("*/*.json")):
+        hub = HubRecording.model_validate(_read_json(path))
+        rec.hubs[hub.url] = hub
+    rec.labels = [
+        HitLabel.model_validate(x) for x in _read_yaml(root / "labels.yaml") or []
+    ]
+    for url, files in (_read_yaml(root / "expected.yaml") or {}).items():
+        rec.expected[url] = [ExpectedFile.model_validate(f) for f in files]
+    verdicts = root / "verdicts.jsonl"
+    if verdicts.is_file():
+        rec.verdicts = [
+            RecordedVerdict.model_validate_json(line)
+            for line in verdicts.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+    for host, value in (_read_yaml(root / "robots.yaml") or {}).items():
+        rec.robots[host] = RobotsOutcome.model_validate({"host": host, **value})
+    rec.verified_index = [
+        VerifiedIndexEntry.model_validate(x)
+        for x in _read_yaml(root / "verified_index.yaml") or []
+    ]
+    rec.size_bytes = sum(
+        p.stat().st_size for p in root.rglob("*") if p.is_file() and p.name != ".lock"
+    )
+    if rec.size_bytes > SIZE_WARN_BYTES:
+        log.warning(
+            "dumps tree is %.1f MB, above the 2 MB budget (recordings rule 5)",
+            rec.size_bytes / 1e6,
+        )
+    return rec
+
+
+def write_tree(
+    root: Path, rec: Recordings, *, recorded_at: datetime, include_labels: bool = True
+) -> str:
+    """Write the recordings under ``root`` deterministically; return the manifest hash.
+
+    ``expected.yaml`` is written only when ``rec.expected`` is set, and ``labels.yaml``
+    only with ``include_labels``: a refresh stages neither blindly (rule 4).
+    """
+    root.mkdir(parents=True, exist_ok=True)
+    _write(root / "queries.yaml", dump_yaml(_plain(rec.queries)))
+    for dump in rec.searches.values():
+        _write(safe_path(root, search_name(dump)), dump_json(_plain(dump)))
+    for site in rec.sites.values():
+        _write(safe_path(root, site_name(site)), dump_json(_plain(site)))
+    for hub in rec.hubs.values():
+        _write(safe_path(root, hub_name(hub)), dump_json(_plain(hub)))
+    if include_labels:
+        ordered = sorted(rec.labels, key=lambda x: (x.exam, x.url))
+        _write(root / "labels.yaml", dump_yaml([_plain(x) for x in ordered]))
+    if rec.expected:
+        _write(
+            root / "expected.yaml",
+            dump_yaml({k: [_plain(f) for f in v] for k, v in rec.expected.items()}),
+        )
+    lines = [v.model_dump_json() for v in sorted(rec.verdicts, key=lambda v: v.url)]
+    _write(root / "verdicts.jsonl", "".join(f"{x}\n" for x in lines))
+    robots = {}
+    for host, outcome in rec.robots.items():
+        entry = _plain(outcome)
+        entry.pop("host")
+        robots[host] = entry
+    _write(root / "robots.yaml", dump_yaml(robots))
+    index = sorted(rec.verified_index, key=lambda x: (x.exam, x.url))
+    _write(root / "verified_index.yaml", dump_yaml([_plain(x) for x in index]))
+    return write_manifest(root, recorded_at, rec.queries.version)
+
+
+def clear_staging(base: Path) -> None:
+    """Delete stale ``.dumps-staging-*`` directories beside the tree."""
+    for stale in base.glob(".dumps-staging-*"):
+        shutil.rmtree(stale, ignore_errors=True)
+
+
+@contextmanager
+def dumps_lock(
+    root: Path = DUMPS_DIR, *, notify: Sequence[str] | None = None
+) -> Iterator[None]:
+    """An exclusive ``flock`` on ``dumps/.lock``: one writer at a time (rule 6).
+
+    Waits when another process holds it, printing a message first.
+    """
+    root.mkdir(parents=True, exist_ok=True)
+    with open(root / ".lock", "a+") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(
+                notify[0] if notify else "waiting for another writer of the dumps…",
+                flush=True,
+            )
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)

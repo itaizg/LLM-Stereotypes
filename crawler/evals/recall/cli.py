@@ -1,0 +1,151 @@
+"""``crawler eval``: the subcommand group and its exit codes (contracts/cli-eval.md).
+
+This module owns the parser, the exit-code mapping and the report path. The commands'
+bodies are registered in ``HANDLERS`` by the module that implements each one, so a
+command that is not built yet exits 1 with a plain message instead of pretending.
+
+Exit codes keep spec 003's meanings and add two for evals only, so a caller never reads
+one cause as another: 7 is a failed precondition (missing recordings, unconfirmed
+labels, no blob store, a manifest mismatch) and 8 is a regression against the baseline.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from crawler.evals.recall.isolate import EvalBusy
+from crawler.evals.recall.recordings import RecordingError
+
+REPO = Path(__file__).resolve().parents[3]
+RESULTS = REPO / "results" / "crawler" / "evals"
+
+EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_NOT_APPROVED, EXIT_BUSY = 0, 1, 2, 3, 4
+EXIT_PRECONDITION, EXIT_REGRESSION = 7, 8
+
+COMMANDS = ("dump", "label", "hubs", "e0", "e1", "e2", "e3", "report")
+
+
+class Precondition(Exception):
+    """A precondition failed: the command did nothing and exits 7."""
+
+
+class Regression(Exception):
+    """The eval ran and found a regression against the baseline (exit 8)."""
+
+
+class UsageProblem(Exception):
+    """The arguments do not make sense together (exit 2)."""
+
+
+class NotApproved(Exception):
+    """The budget was not approved; nothing was spent (exit 3)."""
+
+
+Handler = Callable[[argparse.Namespace, Mapping[str, str], datetime], int]
+HANDLERS: dict[str, Handler] = {}
+
+
+def register_eval(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """Add ``eval`` and its subcommands to the ``crawler`` parser."""
+    eval_cmd = commands.add_parser(
+        "eval", help="search-recall evals: dump, label, E0-E3, report"
+    )
+    sub = eval_cmd.add_subparsers(dest="eval_command", required=True)
+
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--json", action="store_true", help="print the result as JSON, not a table"
+    )
+
+    dump = sub.add_parser("dump", parents=[common], help="record searches and sites")
+    dump.add_argument("--exam")
+    dump.add_argument("--only", choices=["search", "sites", "hubs", "verdicts"])
+    dump.add_argument("--approve-standing", action="store_true")
+
+    label = sub.add_parser("label", parents=[common], help="confirm suggested labels")
+    label.add_argument("--exam")
+
+    sub.add_parser("hubs", parents=[common], help="select hubs and edit expectations")
+
+    e0 = sub.add_parser("e0", parents=[common], help="validator accuracy (E0)")
+    e0.add_argument("--online", action="store_true")
+    e0.add_argument("--exam")
+    e0.add_argument("--misses", action="store_true")
+
+    e1 = sub.add_parser("e1", parents=[common], help="discovery recall (E1)")
+    e1.add_argument("--allow-unlabelled", action="store_true")
+
+    sub.add_parser("e2", parents=[common], help="browse yield (E2)")
+
+    e3 = sub.add_parser("e3", parents=[common], help="end to end (E3)")
+    e3.add_argument("--online", action="store_true")
+    e3.add_argument("--runs", type=int, default=1)
+    e3.add_argument("--live", action="store_true")
+
+    report = sub.add_parser("report", parents=[common], help="compare to the baseline")
+    report.add_argument("--baseline", action="store_true")
+    report.add_argument("--write-baseline", action="store_true")
+
+
+def report_dir(now: datetime) -> Path:
+    """``results/crawler/evals/<YYYYMMDD-HHMMSS>/`` (gitignored)."""
+    return RESULTS / f"{now.astimezone(UTC):%Y%m%d-%H%M%S}"
+
+
+def emit(
+    args: argparse.Namespace,
+    name: str,
+    payload: Mapping[str, object],
+    table: str,
+    now: datetime,
+    *,
+    out: Path | None = None,
+) -> Path:
+    """Print the table (or the JSON with ``--json``) and write the report file."""
+    text = json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False)
+    print(text if args.json else table)
+    folder = out or report_dir(now)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{name}.json"
+    path.write_text(text + "\n", encoding="utf-8")
+    return path
+
+
+def _not_built(name: str) -> Handler:
+    def handler(args: argparse.Namespace, env: Mapping[str, str], now: datetime) -> int:
+        print(f"crawler eval {name}: not implemented in this build", file=sys.stderr)
+        return EXIT_FAILED
+
+    return handler
+
+
+def run_eval(args: argparse.Namespace, env: Mapping[str, str], now: datetime) -> int:
+    """Run one eval command and map what it raises to its exit code."""
+    name = args.eval_command
+    handler = HANDLERS.get(name) or _not_built(name)
+    try:
+        return handler(args, env, now)
+    except EvalBusy as error:
+        print(f"crawler eval {name}: {error}; nothing was touched", file=sys.stderr)
+        return EXIT_BUSY
+    except (Precondition, RecordingError, ValidationError) as error:
+        print(f"crawler eval {name}: {error}", file=sys.stderr)
+        return EXIT_PRECONDITION
+    except Regression as error:
+        print(f"crawler eval {name}: regression: {error}", file=sys.stderr)
+        return EXIT_REGRESSION
+    except NotApproved as error:
+        print(f"crawler eval {name}: budget not approved: {error}", file=sys.stderr)
+        return EXIT_NOT_APPROVED
+    except UsageProblem as error:
+        print(f"crawler eval {name}: {error}", file=sys.stderr)
+        return EXIT_USAGE
