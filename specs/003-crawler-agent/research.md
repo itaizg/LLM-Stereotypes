@@ -290,7 +290,13 @@ when the task that adds them runs, and exact versions are pinned in `uv.lock` th
   - **Key status:** checked in this order:
     1. `linked_file` from anchor text or filename hits;
     2. `inline` from answer-marker patterns;
-    3. `likely` when the run has already seen an `answer_key` page on the same site;
+    3. `likely` when the run has already seen an `answer_key` page on the same site,
+       either classified as one or named as one in its filename or title. When a key
+       file's name is the paper's name plus key words (`X.pdf` ↔ `X_answer.pdf`), that
+       file is the evidence. This step is resolved when the proposal is written, not
+       when the paper is sampled, so a key sampled in the same batch still counts
+       (amended 2026-12-07 after run cr_20261207T150702_2059: a key file never reaches
+       the classifier, so both passed papers were `not_found`);
     4. `not_found` otherwise.
   - **Content hash:** SHA-256 of the NFKC-normalised, whitespace-collapsed sample text,
     so a mirror that serves the same PDF bytes or the same text groups with the

@@ -393,6 +393,43 @@ def test_the_classifier_cost_is_metered(web: ReplayWeb) -> None:
             5,
             True,
         ),
+        # ENEM: a bare capital starts each choice, which may wrap, and a reading
+        # passage sits between the stem and its choices.
+        (
+            "\n".join(
+                f"QUESTÃO {n:02d}\nTexto base do item.\nMais texto.\nO texto sugere\n"
+                "A uma ideia.\nB outra ideia que\ncontinua aqui.\nC terceira.\n"
+                "D quarta.\nE quinta."
+                for n in range(1, 6)
+            ),
+            5,
+            True,
+        ),
+        # Common Test: circled numbers with no Unicode map come out as (cid:N), and an
+        # answer-box number sits between the stem and the choices.
+        (
+            "\n".join(
+                f"問{n} 最も適当なものを選べ。\n{n}\n"
+                "(cid:2) あ (cid:4) い (cid:5) う (cid:3) え"
+                for n in range(1, 6)
+            ),
+            5,
+            True,
+        ),
+        # Items with different counts still count; consistency is only reported.
+        (
+            "\n".join(
+                f"{n}. Q{n}?\nA) a\nB) b\nC) c" + ("\nD) d" if n != 3 else "")
+                for n in range(1, 7)
+            ),
+            6,
+            False,
+        ),
+        # Sentences that start with "A" are not a choice run; nor is an unordered list.
+        ("1. Read.\nA man came.\nA dog barked.\nA cat ran.\n" * 5, 0, False),
+        ("\n".join(f"{n}. Q?\nB) b\nA) a\nC) c" for n in range(1, 6)), 0, False),
+        # An answer key's table of numbers and letters has no choice runs.
+        ("\n".join(f"{n} {'ABCDE'[n % 5]}" for n in range(1, 46)), 0, False),
     ],
 )
 def test_structure_detection(text: str, items: int, consistent: bool) -> None:
@@ -498,3 +535,46 @@ def test_only_an_unencoded_length_is_the_file_size() -> None:
         is None
     )
     assert declared_size(response({})) is None
+
+
+def test_a_two_column_page_is_split_at_its_gutter() -> None:
+    from crawler.pdf_worker import gutter
+
+    # Two columns of words, 0-280 and 320-600, plus one watermark across the page.
+    words = [(10.0, 270.0)] * 40 + [(330.0, 590.0)] * 40 + [(0.0, 600.0)]
+    x = gutter(words, 600.0)
+    assert x is not None and 270 <= x <= 330
+    # A one-column page: its lines cross the middle.
+    assert gutter([(10.0, 590.0)] * 40, 600.0) is None
+    # Words only on the left are not two columns.
+    assert gutter([(10.0, 150.0)] * 40, 600.0) is None
+    assert gutter([], 600.0) is None
+
+
+def test_mixed_choice_counts_pass_the_structure_gate() -> None:
+    """FR-014 (amended): how many choices each item has is not a gate."""
+    from crawler.sample import structure_passes
+
+    counts = (4, 6, 9, 4, 6)
+    text = "\n".join(
+        f"{n}. Q{n}?\n" + "\n".join(f"{c}) x" for c in "ABCDEFGHI"[:k])
+        for n, k in enumerate(counts, start=1)
+    )
+    structure = detect_structure(text)
+    assert structure.choice_counts == counts and not structure.consistent
+    assert structure_passes(structure)
+    assert not structure_passes(detect_structure("\n".join(text.splitlines()[:20])))
+
+
+def test_a_vertical_page_is_recognised_by_its_single_character_words() -> None:
+    from crawler.pdf_worker import is_vertical
+
+    # Tategaki read across: one character from each column per line.
+    assert is_vertical(list("サかるもい言場術はと品ク体歴かにど") * 15)
+    # A map page with some one-character labels is not vertical text.
+    assert not is_vertical(list("山川海") * 17 + ["北緯三十度", "図1"] * 12)
+    # Horizontal Japanese and ordinary prose come out as longer words.
+    assert not is_vertical(["芸術全般にわたって", "進行しつつある"] * 40)
+    assert not is_vertical(["The", "exam", "has", "a", "question"] * 20)
+    # Too few words to tell: left alone.
+    assert not is_vertical(list("サかるもい"))
