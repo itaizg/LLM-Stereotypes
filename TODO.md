@@ -78,3 +78,13 @@ the acquisition stages only, locally: `dagster dev` on the Mac or the compose st
   still hold across workers.
 - [ ] **Automation.** Runs are manual. If the catalog ever needs refreshing on a cadence,
   add a schedule or `AutomationCondition` then; exam years are catalog data, not run dates.
+
+## Later: crawler search recall (spec 005)
+
+- [ ] **LLM or Jev judge for dump labels.** E1's hit labels start as a deterministic
+  rule's suggestion, and a person confirms each one (spec 005, FR-003a). Add an LLM judge,
+  or Jev's classification with a confidence value (`.specify/memory/memory-architecture.md`),
+  as a second suggester. Measure it first against the human-confirmed labels: agreement
+  rate and confusion per label. Only then may it pre-fill labels. A human still confirms,
+  and the judge must not be the crawler's own model, so the evals never grade the agent
+  with itself.
