@@ -15,7 +15,10 @@ losing sources."
 One crawler run (spec 003) finds 3–5 exam PDFs. A plain web search for `sat past papers`
 shows dozens of pages, and many of them list several PDFs each. The last measured run
 (`cr_20261207T150702_2059`, average budget) used 75 of 75 turns. It ran 18 searches,
-probed 102 URLs, sampled 59, wrote 82 proposals, and passed 2.
+probed 102 URLs, sampled 59, wrote 82 proposals, and passed 2. These are counts from
+single runs, quoted to motivate the work, not estimates: no interval can be given from
+one run, and none is claimed. The numbers this feature reports come from its evals,
+and the online E3 assessment reports a 95% interval over repeated runs.
 
 The code shows two causes of loss:
 

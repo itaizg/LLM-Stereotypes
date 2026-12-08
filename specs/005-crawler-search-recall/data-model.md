@@ -214,7 +214,11 @@ written as the baseline).
 **E3Metrics**: `found`, `harvested_files`, `hubs_queued`, `checked`, `fetches`,
 `proposals`, `passed`, `keys_located`, `mismatch`, `unrecorded`, `turns`, `queries`,
 `cost_usd`, `wall_s`, `bytes_per_passed`, `cost_usd_per_passed` and `wall_s_per_passed`.
-In online mode with `--runs N` there is one set per run, plus the min, median and max.
+In online mode with `--runs N` there is one set per run, plus the min, median, max and a
+95% percentile-bootstrap confidence interval for each count,
+so a difference between online runs is never read without its interval. Replay is
+deterministic, so its counts have no sampling interval; they are exact for the recorded
+web and are reported as such.
 
 ### Baseline
 
@@ -237,7 +241,7 @@ decide what counts as a regression (research R13). CI checks E1–E3, and
 | `RunState.inflight: dict[str, asyncio.Task[CheckEntry]]` | runstate | One fetch per URL across overlapping calls (R9) |
 | `WebSearchInput.site: str \| None` (a validated hostname); `query` may be empty when `site` is set | contracts | Site discovery (R15) |
 | `RunState.sites_tried: set[tuple[str, str]]`, keyed by (site, query) | runstate | A site call on a new domain is never skipped as a known query |
-| `SearchHit.source: tavily \| brave \| sitemap \| commoncrawl`, and `SearchResult.by_source` | contracts | R15 |
+| `SearchHit.source: tavily \| brave \| sitemap \| commoncrawl`; `SearchHit.provider` and `SearchResult.provider` become `Provider \| None` (null for sitemap and Common Crawl hits, and for a site-mode result); `SearchResult.by_source` | contracts | R15: provider and discovery method are separate facts |
 | `RunState.fetches: int` | runstate | SC-007a |
 | Eval store: schema `crawler_eval`, and `RunState` built with `refresh=True` and `NullMemory` | cli / evals | Eval isolation (R16) |
 | `TicketInput` gains `depth: int = 0` (0 or 1) | contracts | Hop limit (R7). `found_on` already exists |

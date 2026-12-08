@@ -134,6 +134,16 @@ judgment. Opening the page is optional.
   for the replay; no proposal, approval or pipeline step reads it, and it is written to
   the recordings, never to the review queue (R16). The files the pipeline stores remain
   only those from approved sources.
+- **No sample without recorded consent.** The dump runs the same terms-and-consent gate
+  as a run. A URL on a site whose terms require consent that has not been recorded is
+  never fetched: its verdict is gate-only (`stage: gate`, `verdict: blocked`, reason
+  `consent_missing`), as a run would report it.
+- **What E3 measures.** E3 reports what the crawler *would* find and validate. Its
+  counts are a measurement of the pipeline over recorded verdicts, the same check a run
+  makes before a person approves anything. They never approve, rank or admit a source,
+  and no source enters the pipeline because of them. Basing E3 only on approved sources
+  would measure nothing new: the point of E3 is how many not-yet-approved sources the
+  crawler surfaces for a person to review.
 - For each URL it saves a `RecordedVerdict`:
   - from the probe: reachable result, status, content type, `size_bytes`, robots outcome
     and reason;
@@ -497,8 +507,10 @@ enough and needs no new configuration.
 ## R17. E0: the validator on verified real files
 
 **Decision:**
-- `crawler/evals/recall/e0.py` supersedes `crawler/evals/structure.py`. It keeps that
-  file's ledger reader, and its CLI becomes `crawler eval e0`.
+- `crawler/evals/recall/e0.py` is new, with the CLI `crawler eval e0`. An uncommitted
+  prototype, `crawler/evals/structure.py`, exists only in the `crawler-agent-mission`
+  working tree, not on `main`. If it lands first, E0 reuses its ledger reader and
+  replaces it; otherwise E0 writes its own (plan, phase 1).
 - **Gold set: approved sources only.** The pipeline ledger's approved sources, with
   roles `paper`, `key` and `index_page` (ENEM and the Common Test today: about 194
   papers, 186 keys and 15 index pages), read from the local blob store. The pipeline

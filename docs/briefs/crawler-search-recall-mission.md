@@ -2,7 +2,7 @@
 
 ## Summary
 
-One crawler run finds 3–5 exam PDFs today, while a plain Google search for `sat past papers` shows dozens of pages, many of which list several PDFs each. The last run (`cr_20261207T150702_2059`) used all 75 turns, ran 18 searches, probed 102 URLs and passed 2. Two causes are visible in the code: each URL costs the LLM one tool call, and a page yields only its first exam link. The College Board paper page links 54 PDFs, and a run can surface 1 of them. Which stage loses the most is not yet measured, because search hit counts aren't traced. So this mission **starts with evals**: measure recall at search, browse and end-to-end, record a baseline, then change only what the evals show is losing sources.
+In the runs so far, one crawler run found 3–5 exam PDFs (single-run counts, not estimates, so no interval is claimed), while a plain Google search for `sat past papers` shows dozens of pages, many of which list several PDFs each. The last run (`cr_20261207T150702_2059`) used all 75 turns, ran 18 searches, probed 102 URLs and passed 2. Two causes are visible in the code: each URL costs the LLM one tool call, and a page yields only its first exam link. The College Board paper page links 54 PDFs, and a run can surface 1 of them. Which stage loses the most is not yet measured, because search hit counts aren't traced. So this mission **starts with evals**: measure recall at search, browse and end-to-end, record a baseline, then change only what the evals show is losing sources.
 
 ## Goals
 

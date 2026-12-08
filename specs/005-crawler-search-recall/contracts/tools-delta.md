@@ -59,9 +59,18 @@ their own set, apart from plain queries.
   `looks_relevant` (exam or key terms in the title or path; the host alone is not
   enough, research R6).
 
-**Output:** `SearchResult.hits` items gain `source`: `tavily`, `brave`, `sitemap` or
-`commoncrawl`. `SearchResult` gains `by_source`, the hit count per method. Ranks are per
-source. All hits join `RunState.found` and the seen set.
+**Output:** provider and discovery method are separate fields.
+- `SearchHit.source` is new: `tavily`, `brave`, `sitemap` or `commoncrawl`, the method
+  that found the hit.
+- `SearchHit.provider` becomes `Provider | None`: `tavily` or `brave` for search and
+  operator hits, null for sitemap and Common Crawl hits, which no search provider
+  returned.
+- `SearchResult.provider` becomes `Provider | None`: the provider in plain mode, null in
+  site mode, where several methods contribute. `SearchResult.by_source` gives the hit
+  count per method.
+- Ranks are per source. All hits join `RunState.found` and the seen set.
+- Existing readers that assume a provider (the search log, `summary.json`, the report)
+  read `source` instead, and plain-mode output is unchanged.
 
 **Trace:** a span per method, with `source`, `site`, `hits` and `relevant_hits`. One
 `search_log` entry per method.

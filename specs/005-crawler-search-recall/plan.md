@@ -125,7 +125,7 @@ enforced before parsing.
 | I. Typed code, ty | Pass | The new modules are fully annotated. Recordings, CDX rows and sitemap entries are parsed into Pydantic models at the boundary. |
 | II. ruff | Pass | No configuration change. |
 | III. Tests, GPU-free, no network | Pass | E1–E3 replay read committed files only. E0 and the live commands are evals, run by hand. Their code is tested with fakes and synthetic files. Deterministic: a virtual clock, sorted inputs, a scripted policy, and the real classifier's cached predictions in E0 offline. |
-| IV. KISS / YAGNI / DRY | Pass | No new dependency. One relevance rule serves suggestion, discovery and hop (R6). One harvest function serves E2 and the crawler (R4). E3 reuses `run_replay`. E0 absorbs `evals/structure.py` instead of sitting beside it. Discovery is a mode of an existing tool, not a new tool. |
+| IV. KISS / YAGNI / DRY | Pass | No new dependency. One relevance rule serves suggestion, discovery and hop (R6). One harvest function serves E2 and the crawler (R4). E3 reuses `run_replay`. E0 extends the uncommitted `evals/structure.py` prototype, if it has landed, instead of sitting beside it. Discovery is a mode of an existing tool, not a new tool. |
 | V. Structure | Pass | `crawler/evals/recall/` depends on `crawler/`, never the reverse. `harness/` and `pipeline/` are untouched. E0 reads the pipeline ledger as data, the way the structure eval already does, with no import of pipeline internals beyond what it uses today. |
 | Quality gates | Pass | E1–E3 run in the existing `crawler` job. No new job, so no constitution amendment. |
 | Eval-driven development | Pass | The task order puts E0, the recordings, E1–E3 and the baseline before any behaviour change (spec SC-001). |
@@ -177,7 +177,7 @@ crawler/
 ├── cli.py                   # `crawler eval …` subcommands, eval isolation
 └── evals/
     ├── replay.py            # API unchanged; reused by E3
-    ├── structure.py         # REMOVED: absorbed by recall/e0.py
+    ├── structure.py         # only if the prototype has landed: absorbed by recall/e0.py
     └── recall/              # NEW
         ├── recordings.py    # Pydantic models + load/save for dumps/
         ├── suggest.py       # rule-based label suggestions
@@ -242,8 +242,13 @@ Rules for the tools at every phase:
 
 ## Phase order (for /speckit-tasks)
 
-1. **E0 first.** Move `structure.py` into `recall/e0.py`, widen it to the whole
-   validation path, and record E0's baseline counts. This is the trust check under
+1. **E0 first.** Create `recall/e0.py` with a ledger reader (pipeline `ledger` approved
+   sources with their roles and blob keys), and run the whole validation path on those
+   files. `crawler/evals/structure.py` is not on `main`: it is an uncommitted prototype in
+   the `crawler-agent-mission` working tree, with `tests/crawler/test_keyfiles.py` beside
+   it. If it is committed before this step, E0 takes over its ledger reader and it is
+   removed; if not, E0 is written from scratch and nothing is migrated. Record E0's
+   baseline counts. This is the trust check under
    everything else.
 2. **Eval isolation and recordings:** `isolate.py`, the models, `crawler eval dump`
    (tested with fakes), `suggest` and `label`.

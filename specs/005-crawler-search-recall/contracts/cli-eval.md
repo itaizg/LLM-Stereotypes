@@ -41,5 +41,7 @@ status or memory of real runs. Only one of them runs at a time: each takes the P
 advisory lock `crawler_eval` before it truncates the schema, and holds it until it
 ends. A second one exits 4 (busy) with "another eval is running" and touches nothing.
 
-**Replaced.** `python -m crawler.evals.structure` becomes `crawler eval e0`, and the old
-module is removed with its tests moved.
+**Replaced, if it has landed.** `crawler/evals/structure.py` is an uncommitted prototype
+on `crawler-agent-mission`, not on `main`. If it is committed before E0, its
+`python -m crawler.evals.structure` entry point becomes `crawler eval e0` and the module
+is removed with its tests moved. Otherwise there is nothing to replace.
