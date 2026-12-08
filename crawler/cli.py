@@ -44,6 +44,7 @@ from crawler.config import (
     new_run_id,
 )
 from crawler.contracts import Provider, RunStatus
+from crawler.evals.recall.cli import register_eval, run_eval
 from crawler.graph import ChatModel, Crawler, Tool, build_tools, chat_model
 from crawler.lexicon import LexiconError, load_lexicon
 from crawler.logs import RunLog, configure_logging
@@ -651,6 +652,7 @@ def parser() -> argparse.ArgumentParser:
     report.add_argument("run_id")
     status = commands.add_parser("status", help="list runs, or one run's summary")
     status.add_argument("run_id", nargs="?")
+    register_eval(commands)
     return top
 
 
@@ -679,4 +681,6 @@ def main(
         return cmd_review(args, environment)
     if args.command == "report":
         return cmd_report(args, environment)
+    if args.command == "eval":
+        return run_eval(args, environment, now())
     return cmd_status(args, environment)

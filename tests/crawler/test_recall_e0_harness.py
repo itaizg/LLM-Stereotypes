@@ -1,0 +1,349 @@
+"""E0 on synthetic gold files: the harness, not real exam content (FR-004b..d)."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from crawler_fakes import FakeClassifier, FakeDetector
+
+from crawler.evals.recall.e0 import (
+    AssumedClassifier,
+    BlobStoreMissing,
+    CachedClassifier,
+    GoldFile,
+    PredictionCache,
+    RecordingClassifier,
+    gold_files,
+    gold_version,
+    read_ledger,
+    run_e0,
+)
+from crawler.evals.replay import minimal_pdf
+from crawler.runstate import Classification
+
+NOW = datetime(2026, 12, 9, tzinfo=UTC)
+PAPER = "https://exams.example.org/enem/2024/caderno1.pdf"
+PAPER2 = "https://exams.example.org/enem/2024/caderno2.pdf"
+KEY = "https://exams.example.org/enem/2024/gabarito.pdf"
+INDEX = "https://exams.example.org/enem/2024/"
+
+QUESTIONS = [
+    f"{n}. Which blorp number {n} is quindle?\nA) one\nB) two\nC) three\nD) four"
+    for n in range(1, 8)
+]
+PAPER_BYTES = minimal_pdf(
+    ["Choose the best answer.", *"\n".join(QUESTIONS).splitlines()]
+)
+KEY_BYTES = minimal_pdf(["Answer key", *(f"{n}. B" for n in range(1, 8))])
+INDEX_HTML = (
+    "<html><head><title>Exam 2024</title></head><body><h1>Exam papers</h1>"
+    f'<a href="{PAPER}">Caderno 1</a> <a href="{PAPER2}">Caderno 2</a>'
+    f'<a href="{KEY}">Gabarito</a></body></html>'
+).encode()
+
+
+def sha(body: bytes) -> str:
+    return hashlib.sha256(body).hexdigest()
+
+
+def store(root: Path, *files: tuple[str, str, bytes, str]) -> list[GoldFile]:
+    """Write ``(url, role, body, media_type)`` into a blob store and gold list."""
+    (root / "raw").mkdir(parents=True, exist_ok=True)
+    gold = []
+    for url, role, body, media_type in files:
+        (root / "raw" / sha(body)).write_bytes(body)
+        gold.append(
+            GoldFile(
+                exam="enem",
+                edition_id="enem-2024",
+                role=role,  # type: ignore[arg-type]
+                url=url,
+                sha256=sha(body),
+                content_type=media_type,
+                expected_language="en",
+                edition_papers=(PAPER, PAPER2) if role == "index_page" else (),
+            )
+        )
+    return gold
+
+
+def classifier(page_type: str) -> FakeClassifier:
+    return FakeClassifier(page_type=page_type)
+
+
+class ByUrl:
+    """A classifier whose answer depends on the file, like the real one."""
+
+    def __init__(self, types: dict[str, str]) -> None:
+        self.types = types
+        self.missing: set[str] = set()
+
+    async def classify(self, title: str, url: str, text: str) -> Classification:
+        return await FakeClassifier(self.types.get(url, "past_paper")).classify(
+            title, url, text
+        )
+
+
+def run(gold: list[GoldFile], root: Path, clf: object, mode: str = "cached", **kw):
+    return asyncio.run(
+        run_e0(
+            gold,
+            root,
+            classifier=clf,  # type: ignore[arg-type]
+            mode=mode,  # type: ignore[arg-type]
+            detector=FakeDetector("en"),
+            now=NOW,
+            **kw,
+        )
+    )
+
+
+@pytest.fixture
+def gold(tmp_path: Path) -> list[GoldFile]:
+    return store(
+        tmp_path,
+        (PAPER, "paper", PAPER_BYTES, "application/pdf"),
+        (KEY, "key", KEY_BYTES, "application/pdf"),
+        (INDEX, "index_page", INDEX_HTML, "text/html"),
+        (PAPER2, "paper", PAPER_BYTES + b"\n%2", "application/pdf"),
+    )
+
+
+def test_a_paper_passes_and_a_key_and_index_do_not(
+    gold: list[GoldFile], tmp_path: Path
+) -> None:
+    clf = ByUrl({KEY: "answer_key", INDEX: "article"})
+    out = run(gold, tmp_path, clf)
+    m = out.result.metrics
+    assert m.paper_recall == 1.0  # type: ignore[union-attr]
+    assert m.key_false_pass_rate == 0.0  # type: ignore[union-attr]
+    assert m.index_false_pass_rate == 0.0  # type: ignore[union-attr]
+    assert m.misses == ()  # type: ignore[union-attr]
+
+
+def test_a_key_that_passes_as_a_paper_is_a_miss(
+    gold: list[GoldFile], tmp_path: Path
+) -> None:
+    """A key page that looks like questions is the false pass E0 exists to catch."""
+    bad = store(tmp_path, (KEY, "key", PAPER_BYTES, "application/pdf"))
+    m = run(bad, tmp_path, ByUrl({KEY: "past_paper"})).result.metrics
+    assert m.key_false_pass_rate == 1.0  # type: ignore[union-attr]
+    assert m.misses[0].reason == "false_pass"  # type: ignore[union-attr]
+    assert m.misses[0].role == "key"  # type: ignore[union-attr]
+
+
+def test_harvested_links_include_the_approved_papers(
+    gold: list[GoldFile], tmp_path: Path
+) -> None:
+    m = run(gold, tmp_path, ByUrl({KEY: "answer_key"})).result.metrics
+    assert m.index_harvest_recall == 1.0  # type: ignore[union-attr]
+    no_links = store(
+        tmp_path,
+        (INDEX, "index_page", b"<html><body>No links.</body></html>", "text/html"),
+    )
+    m2 = run(no_links, tmp_path, ByUrl({})).result.metrics
+    assert m2.index_harvest_recall == 0.0  # type: ignore[union-attr]
+    assert m2.misses[0].reason == "harvest_incomplete"  # type: ignore[union-attr]
+
+
+def test_misses_carry_counts_and_never_text(tmp_path: Path) -> None:
+    thin = store(tmp_path, (PAPER, "paper", minimal_pdf(["Hello"]), "application/pdf"))
+    m = run(thin, tmp_path, ByUrl({})).result.metrics
+    miss = m.misses[0]  # type: ignore[union-attr]
+    assert miss.role == "paper" and miss.item_count == 0
+    assert "Hello" not in json.dumps(m.model_dump(mode="json"))
+
+
+def test_offline_replays_cached_predictions_and_never_the_expected_type(
+    gold: list[GoldFile], tmp_path: Path
+) -> None:
+    cache = PredictionCache(tmp_path / "cache.json", "v1")
+    by_url = {g.url: g.sha256 for g in gold}
+    online = RecordingClassifier(classifier("past_paper"), cache, by_url)
+    run(gold, tmp_path, online, "live")
+    cache.save()
+    replay = CachedClassifier(PredictionCache(tmp_path / "cache.json", "v1"), by_url)
+    out = run(gold, tmp_path, replay)
+    assert out.result.metrics.classifier == "cached"  # type: ignore[union-attr]
+    assert out.result.metrics.classifier_missing == 0  # type: ignore[union-attr]
+
+
+def test_a_file_with_no_cached_prediction_is_excluded_and_reported(
+    gold: list[GoldFile], tmp_path: Path
+) -> None:
+    cache = PredictionCache(tmp_path / "cache.json", "v1")
+    by_url = {g.url: g.sha256 for g in gold}
+    first = next(g for g in gold if g.url == PAPER)
+    cache.put(
+        first.sha256,
+        Classification("exam_body", 0.9, "past_paper", 0.9, "other", 0.8, 0, 0),
+    )
+    out = run(gold, tmp_path, CachedClassifier(cache, by_url))
+    m = out.result.metrics
+    assert m.classifier_missing >= 1  # type: ignore[union-attr]
+    assert out.excluded
+    counted = sum(g.files for g in m.groups)  # type: ignore[union-attr]
+    assert counted == len(gold) - m.classifier_missing  # type: ignore[union-attr]
+
+
+def test_a_cache_from_an_older_prompt_version_counts_as_missing(
+    gold: list[GoldFile], tmp_path: Path
+) -> None:
+    cache = PredictionCache(tmp_path / "cache.json", "old")
+    by_url = {g.url: g.sha256 for g in gold}
+    for g in gold:
+        cache.put(
+            g.sha256,
+            Classification("exam_body", 0.9, "past_paper", 0.9, "other", 0.8, 0, 0),
+        )
+    cache.save()
+    fresh = CachedClassifier(PredictionCache(tmp_path / "cache.json", "new"), by_url)
+    out = run(gold, tmp_path, fresh)
+    assert out.result.metrics.classifier_missing >= 1  # type: ignore[union-attr]
+
+
+def test_the_assumed_mode_is_labelled(gold: list[GoldFile], tmp_path: Path) -> None:
+    clf = AssumedClassifier({g.url: g.role for g in gold})  # type: ignore[arg-type]
+    out = run(gold, tmp_path, clf, "assumed")
+    assert out.result.metrics.classifier == "assumed"  # type: ignore[union-attr]
+
+
+def test_two_runs_are_identical(gold: list[GoldFile], tmp_path: Path) -> None:
+    clf = ByUrl({KEY: "answer_key"})
+    a = run(gold, tmp_path, clf).result.model_dump_json()
+    b = run(
+        list(reversed(gold)), tmp_path, ByUrl({KEY: "answer_key"})
+    ).result.model_dump_json()
+    assert a == b
+    assert gold_version(gold) == gold_version(list(reversed(gold)))
+
+
+def test_exam_filter_limits_the_gold_set(gold: list[GoldFile], tmp_path: Path) -> None:
+    out = run(gold, tmp_path, ByUrl({}), exam="sat")
+    assert out.gold == []
+
+
+# --- ledger reader --------------------------------------------------------------------
+
+
+def ledger(url: str, source: str, body: bytes, role: str, decision: str = "approved"):
+    return [
+        {"kind": "candidate", "seq": 1, "source_id": source, "url": url},
+        {
+            "kind": "fetch",
+            "seq": 2,
+            "source_id": source,
+            "outcome": "fetched",
+            "sha256": sha(body),
+            "media_type": "application/pdf",
+        },
+        {
+            "kind": "review",
+            "seq": 3,
+            "source_id": source,
+            "role": role,
+            "decision": decision,
+            "edition_id": "enem-2024-regular-day1",
+        },
+    ]
+
+
+def test_only_approved_sources_with_a_stored_blob_are_gold(tmp_path: Path) -> None:
+    (tmp_path / "raw").mkdir()
+    (tmp_path / "raw" / sha(PAPER_BYTES)).write_bytes(PAPER_BYTES)
+    records = [
+        *ledger(PAPER, "s1", PAPER_BYTES, "paper"),
+        *ledger(KEY, "s2", KEY_BYTES, "key"),  # blob not stored
+        *ledger(PAPER2, "s3", PAPER_BYTES, "paper", decision="rejected"),
+        *ledger(INDEX, "s4", INDEX_HTML, "statement"),  # role outside the gold roles
+    ]
+    found, absent = gold_files(records, tmp_path, {"enem": "pt-BR"})
+    assert [(f.url, f.role, f.exam, f.expected_language) for f in found] == [
+        (PAPER, "paper", "enem", "pt-BR")
+    ]
+    assert absent == [KEY]
+
+
+def test_an_index_page_lists_its_editions_papers(tmp_path: Path) -> None:
+    (tmp_path / "raw").mkdir()
+    for body in (PAPER_BYTES, INDEX_HTML):
+        (tmp_path / "raw" / sha(body)).write_bytes(body)
+    records = [
+        *ledger(PAPER, "s1", PAPER_BYTES, "paper"),
+        *ledger(INDEX, "s2", INDEX_HTML, "index_page"),
+    ]
+    found, _ = gold_files(records, tmp_path, {})
+    index = next(f for f in found if f.role == "index_page")
+    assert index.edition_papers == (PAPER,)
+
+
+def test_a_missing_ledger_is_a_precondition_failure(tmp_path: Path) -> None:
+    with pytest.raises(BlobStoreMissing):
+        read_ledger(tmp_path / "ledger.jsonl")
+
+
+# --- the command ----------------------------------------------------------------------
+
+
+def command(tmp_path: Path, *argv: str, answer: str = "n") -> int:
+    from crawler.cli import main
+    from crawler.evals.recall import e0
+
+    e0.ask = lambda prompt: answer  # type: ignore[assignment]
+    env = {
+        "PIPELINE_BLOB_ROOT": str(tmp_path / "blobs"),
+        "PIPELINE_LEDGER": str(tmp_path / "ledger.jsonl"),
+        "PIPELINE_CATALOG": str(tmp_path / "catalog.yaml"),
+    }
+    return main(["eval", "e0", *argv], env=env, now=lambda: NOW)
+
+
+def seed(tmp_path: Path) -> None:
+    blobs = tmp_path / "blobs"
+    (blobs / "raw").mkdir(parents=True)
+    (blobs / "raw" / sha(PAPER_BYTES)).write_bytes(PAPER_BYTES)
+    (tmp_path / "ledger.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in ledger(PAPER, "s1", PAPER_BYTES, "paper"))
+    )
+    (tmp_path / "catalog.yaml").write_text("exams:\n  enem:\n    language: en\n")
+
+
+def test_no_blob_store_exits_7(tmp_path: Path) -> None:
+    (tmp_path / "ledger.jsonl").write_text("")
+    (tmp_path / "catalog.yaml").write_text("exams: {}\n")
+    assert command(tmp_path) == 7
+
+
+def test_the_pipeline_files_must_be_named_by_the_maintainer(tmp_path: Path) -> None:
+    from crawler.cli import main
+
+    assert main(["eval", "e0"], env={}, now=lambda: NOW) == 7
+
+
+def test_offline_without_a_cache_exits_7(tmp_path: Path) -> None:
+    seed(tmp_path)
+    assert command(tmp_path) == 7
+
+
+def test_online_declined_exits_3_and_spends_nothing(tmp_path: Path) -> None:
+    seed(tmp_path)
+    assert command(tmp_path, "--online", answer="n") == 3
+    assert not (tmp_path / "blobs" / "e0-classifier.json").exists()
+
+
+def test_the_assumed_diagnostic_runs_with_no_cache(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seed(tmp_path)
+    assert command(tmp_path, "--assume-classifier", "--misses") == 0
+    assert "assumed classifier" in capsys.readouterr().out
+
+
+def test_assume_classifier_cannot_be_combined_with_online(tmp_path: Path) -> None:
+    seed(tmp_path)
+    assert command(tmp_path, "--online", "--assume-classifier") == 2
