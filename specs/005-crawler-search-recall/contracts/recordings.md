@@ -9,7 +9,8 @@ crawler/evals/dumps/
 ├── search/<query_id>.<provider>.p<page>.json   # SearchDump (Brave p2 kept for the page-2 gain)
 ├── sites/<exam>/<domain>.<source>.json          # SiteCandidateList (operator_brave, operator_tavily, sitemap, commoncrawl); names per rule 7
 ├── labels.yaml                        # HitLabel list, sorted by (exam, url)
-├── hubs/<exam>/<slug>.json            # HubRecording (slug = host + path hash)
+├── hubs/<exam>/<slug>.json            # HubRecording (slug = host + path hash), written by the dump
+├── expected.yaml                      # ExpectedFile lists keyed by hub URL; written only by people (`crawler eval hubs`)
 ├── verdicts.jsonl                     # RecordedVerdict, one per line, sorted by url
 ├── robots.yaml                        # RobotsOutcome by host
 ├── verified_index.yaml                # VerifiedIndexEntry: exam, url, role. No hashes of content, no files
@@ -49,7 +50,9 @@ crawler/evals/dumps/
    manifest fails at load time.
 4. **Refresh is published as one generation.** `crawler eval dump` writes the new
    `search/`, `sites/`, `hubs/`, `verdicts.jsonl`, `robots.yaml` and
-   `verified_index.yaml` into a staging directory beside the tree,
+   `verified_index.yaml` into a staging directory beside the tree. It never writes
+   `labels.yaml` except through the merge below, and never writes `expected.yaml`, so a
+   person's hub expectations survive every refresh. Staging is
    `crawler/evals/.dumps-staging-<timestamp>/`. Nothing in `dumps/` changes while it
    runs. Publishing happens only after every step has finished:
    1. take the lock (rule 6);
@@ -76,8 +79,9 @@ crawler/evals/dumps/
    sitemap limit, the Common Crawl request limit or row cap, a back-off), the list is
    recorded with `complete: false` and `incomplete_reason`, and E1 reports that method
    as incomplete for the domain instead of as complete recall.
-6. **One writer at a time.** The dump's publish step and every `crawler eval label`
-   save take an exclusive `fcntl.flock` on `dumps/.lock`. A label save writes
+6. **One writer at a time.** The dump's publish step, every `crawler eval label` save
+   and every `expected.yaml` save from `crawler eval hubs` take an exclusive
+   `fcntl.flock` on `dumps/.lock`. A label save writes
    `labels.yaml` to a temporary file and replaces it with `os.replace`. Because the dump
    merges against the labels it re-reads under the lock, a confirmation saved while the
    dump ran is never overwritten by the dump's older copy. `crawler eval label` waits for

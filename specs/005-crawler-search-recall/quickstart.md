@@ -18,6 +18,15 @@ These run scenarios prove the feature end to end. Formats are in
 
 ### 1. E0: can the validator be trusted?
 
+The first time, run the paid online mode once, which caches the real classifier's
+predictions (about 400 calls; the prompt shows their cost):
+
+```bash
+uv run crawler eval e0 --online
+```
+
+After that, E0 offline replays those predictions:
+
 ```bash
 uv run crawler eval e0 --misses
 ```
@@ -60,11 +69,19 @@ Then check isolation: there are no new rows in the real `crawler_url_status` or
 uv run crawler eval label
 ```
 
+Then record the hub set those labels select, with its own budget prompt. This is the
+network step for hubs, and it also records the verdicts of their files:
+
+```bash
+uv run crawler eval dump --only hubs
+```
+
 ```bash
 uv run crawler eval hubs
 ```
 
-Fill in each hub's `expected` files. The College Board paper page lists its PDFs at hop 0,
+Fill in each hub's expected files in `expected.yaml`. Later refreshes never change that
+file. The College Board paper page lists its PDFs at hop 0,
 and the landing page lists them at hop 1.
 
 ### 4. Measure
@@ -118,7 +135,7 @@ uv run pytest tests/crawler
 uv run crawler eval report --baseline
 ```
 
-At least one metric must improve and none may regress (exit 0). Paste the delta table
+At least one metric must improve and none may regress (exit 0; a regression exits 8). Paste the delta table
 into the PR, then run `--write-baseline` and commit it with the change.
 
 Expected direction per change:

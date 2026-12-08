@@ -322,12 +322,15 @@ regression on the others.
   reasons. Overall it MUST report paper recall, the false-pass rates for keys and for
   index pages, language accuracy, the share of papers whose key was located, and the
   share of an index page's approved papers that its harvested links include.
-- **FR-004d**: E0 MUST be deterministic offline, with the classifier replaced by the
-  verified role's expected page type. A paid online mode with the real classifier MUST be
-  available on demand with an approved budget. E0's counts, never the files, go into the
+- **FR-004d**: E0 MUST be deterministic offline. Offline it replays the real
+  classifier's predictions, cached locally by an earlier paid online run, never the
+  verified role's expected page type, so classifier errors still count. A file with no
+  cached prediction is excluded and reported. A paid online mode with the real classifier
+  MUST be available on demand with an approved budget. E0's counts, never the files, go into the
   baseline. Because the files are not committed, E0 runs locally and not in CI.
 - **FR-005**: The project MUST hold a hub set. Each hub records its outbound links,
-  anchor text, status code and the exam files a person expects from it.
+  anchor text, status code and the exam files a person expects from it. The expected
+  files are kept apart from the recorded page, and a refresh MUST NOT change them.
 - **FR-005a**: The hub set MUST be drawn from E1's confirmed `hub` labels: up to 5 hubs
   per catalog exam, taken by best rank across queries and providers. The two College
   Board pages (the paper practice-test page and the practice-tests landing page) are
@@ -354,7 +357,8 @@ regression on the others.
   MUST be reported as a mismatch.
 - **FR-008c**: A candidate reached in replay that has no recorded verdict MUST be counted
   and reported as `unrecorded`, never as passed or failed. An `unrecorded` count above
-  zero is the signal to refresh the dumps.
+  zero is the signal to refresh the dumps. The refresh MUST record a verdict for every
+  URL the E3 replay can reach under the current crawler, so a baseline replay has none.
 - **FR-008d**: In CI, E3 replay MUST be driven by a scripted agent policy, in the style
   of the existing replay eval's diligent agent, so the merge gate is deterministic and
   costs nothing. This replay measures what the pipeline can reach, not the model's choices.

@@ -63,14 +63,19 @@ and either change is visible in review.
 | `status` | int \| null | HTTP status when recorded. Null when robots blocked it |
 | `outcome` | `ok` \| `blocked` \| `unreachable` | 403 and robots-disallowed give `blocked` (FR-020) |
 | `links` | list[(url, anchor)] | Outbound links only. Anchor ≤ `TITLE_MAX` |
-| `expected` | list[ExpectedFile] | Filled in by the person |
 | `children` | list[str] | URLs of hop-1 hubs that are recorded too |
 | `recorded_at` | datetime | |
 
-**ExpectedFile**: `url`, `role` (`paper` \| `key`), and `hop` (0 or 1).
+**Expected files** live apart from the recording, in `dumps/expected.yaml`: a map from
+hub URL to a list of **ExpectedFile** (`url`, `role` (`paper` \| `key`), and `hop`
+(0 or 1)). People write that file through `crawler eval hubs`; the dump never writes it,
+so a refresh cannot erase the ground truth. Expectations for a hub that is no longer
+recorded stay, but count nowhere.
 
 **Rules:**
 - Hubs are selected by up to 5 per exam, from confirmed `hub` labels, best rank first.
+  They are recorded by `crawler eval dump --only hubs`, run after labelling, so the
+  selection is known before the network step (quickstart step 3).
 - The two anchors are always present.
 - Children are recorded so that E2 and E3 can follow one hop.
 
@@ -180,7 +185,9 @@ other recording.
 - `language_accuracy`;
 - `key_located_rate`, the share of papers with a key located;
 - `index_harvest_recall`, the share of an index page's edition papers found in its links;
-- `classifier`: `stubbed` offline, `live` online.
+- `classifier`: `cached` offline (the real classifier's cached predictions), `live`
+  online, or `assumed` in the diagnostic mode, which never reaches the baseline;
+- `classifier_missing`: files with no cached prediction, left out of every rate.
 
 Misses list URL, role, reason, `item_count` and `choice_counts`, never text.
 

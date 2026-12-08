@@ -50,7 +50,7 @@ their own set, apart from plain queries.
   - **Budget:** `CC_MAX_REQUESTS_PER_RUN = 40`, enough for both requests on 20 domains,
     twice the planned 10. A crawler run's site calls draw from it.
     `crawler eval dump` asks for `2 × domains` requests up front in its budget prompt and
-    refuses to start (exit 3) if that exceeds the limit, so it never records a partial
+    refuses to start (exit 7) if that exceeds the limit, so it never records a partial
     set silently.
   - **Incomplete lists:** if a request is refused by the limit, backs off, or hits the
     row cap, the list is marked `complete: false` with the reason, and E1 reports that
@@ -151,9 +151,12 @@ results for URLs already done.
 **Limits:**
 - The per-URL timeout covers the probe and the sample together, because they are now
   one request.
-- The batch budget is based on the busiest host, not the average:
-  `(per-URL timeout + HOST_SLOT_S) × max URLs for any one host + 5 s`. A batch of 18 URLs
-  on one host and 2 elsewhere gets 18 slots of time. A URL still waiting when the budget
+- The batch budget counts waves, not the average. Two limits serialise a batch: the
+  per-host slot (one request per host at a time, 5 s apart) and the limiter's global
+  concurrency (`concurrency`, default 8). The budget is
+  `(per-URL timeout + HOST_SLOT_S) × (max URLs for any one host + ceil(n / concurrency)) + 5 s`,
+  an upper bound on the schedule length under both limits. A batch of 18 URLs on one host
+  and 2 elsewhere gets 18 + 3 waves; 20 URLs on 20 hosts get 1 + 3 waves. A URL still waiting when the budget
   ends is returned as `error: TIMEOUT` and is not fetched later.
 
 **Failure counting:** a batch counts as one failure only if every entry failed for a

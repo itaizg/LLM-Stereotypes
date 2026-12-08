@@ -19,7 +19,8 @@ sources being lost.
   a person verified: the exam pipeline's approved papers, keys and index pages. It is
   local and offline, from the blob store. It never downloads a file and no file is
   committed (research R17).
-- **Recordings.** A budgeted `crawler eval dump` records:
+- **Recordings.** A budgeted `crawler eval dump` records (hubs in a second run,
+  `--only hubs`, after the labels that select them are confirmed):
   - plain-query dumps: Tavily top 20, and Brave top 40 over two pages;
   - site candidate lists for each official domain, from operator queries, sitemaps and
     the Common Crawl index;
@@ -123,7 +124,7 @@ enforced before parsing.
 |---|---|---|
 | I. Typed code, ty | Pass | The new modules are fully annotated. Recordings, CDX rows and sitemap entries are parsed into Pydantic models at the boundary. |
 | II. ruff | Pass | No configuration change. |
-| III. Tests, GPU-free, no network | Pass | E1–E3 replay read committed files only. E0 and the live commands are evals, run by hand. Their code is tested with fakes and synthetic files. Deterministic: a virtual clock, sorted inputs, a scripted policy, and a stubbed classifier in E0 offline. |
+| III. Tests, GPU-free, no network | Pass | E1–E3 replay read committed files only. E0 and the live commands are evals, run by hand. Their code is tested with fakes and synthetic files. Deterministic: a virtual clock, sorted inputs, a scripted policy, and the real classifier's cached predictions in E0 offline. |
 | IV. KISS / YAGNI / DRY | Pass | No new dependency. One relevance rule serves suggestion, discovery and hop (R6). One harvest function serves E2 and the crawler (R4). E3 reuses `run_replay`. E0 absorbs `evals/structure.py` instead of sitting beside it. Discovery is a mode of an existing tool, not a new tool. |
 | V. Structure | Pass | `crawler/evals/recall/` depends on `crawler/`, never the reverse. `harness/` and `pipeline/` are untouched. E0 reads the pipeline ledger as data, the way the structure eval already does, with no import of pipeline internals beyond what it uses today. |
 | Quality gates | Pass | E1–E3 run in the existing `crawler` job. No new job, so no constitution amendment. |

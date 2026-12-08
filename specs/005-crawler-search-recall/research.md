@@ -64,8 +64,10 @@ URL identity is the crawler's existing `normalise_url`.
   - An HTML page with exam terms gives `hub`. Being on a catalog domain is not enough.
   - Anything else gives `irrelevant`.
 - Suggestions are written with `confirmed: false`.
-- `crawler eval label` shows each unconfirmed hit's exam, title, URL and suggestion. The
-  person answers with one key: `y` confirms; `e`, `h` or `i` sets `exam_file`, `hub` or
+- `crawler eval label` shows each unconfirmed hit's exam, title, URL and suggestion.
+  URLs and titles come from the web, so every value is printed through `printable()`,
+  which escapes control characters, ANSI escape sequences and bidi overrides; the
+  recording keeps the original value. The person answers with one key: `y` confirms; `e`, `h` or `i` sets `exam_file`, `hub` or
   `irrelevant`; `s` skips.
 - Answers are saved after every key, so the loop can be stopped and resumed.
 - E1 counts confirmed labels only, and reports the correction rate.
@@ -121,7 +123,8 @@ judgment. Opening the page is optional.
 **Decision:**
 - `crawler eval dump` runs the crawler's own validation code path (`check_urls`, R9; today `probe_url` then `sample_content`).
   It calls them in code, with no agent model, on every hit labelled or suggested
-  `exam_file` and on every file harvested from the hub set. The validator's own
+  `exam_file`, on every file harvested from the hub set, and on every URL in **E3's
+  reach set** (below). The validator's own
   classifier does run, because the recorded page type must be what a run would see; its
   calls are counted in the dump's budget (R14).
 - **These are bounded validation samples, not evidence.** The fetch is the crawler's
@@ -143,6 +146,16 @@ judgment. Opening the page is optional.
     one hop from any HTML page it can reach, not only from the hub set.
 - A URL that failed a gate or the probe has a **probe-only** verdict: the sample fields
   are null (data model).
+- **E3's reach set.** E3 checks its whole worklist, which holds every search hit, not
+  only `exam_file` hits, and every hub at depth ≤1, not only the selected hub set. So the
+  dump computes, in code and with the current crawler's rules, every URL E3 can reach
+  from `sat past papers`: all hits of that query from both providers; the site lists of
+  the official domains among them; and, for each successful HTML page among those, its
+  harvested files and depth-1 hubs, and their harvested files. Every URL in that set
+  gets a verdict, with links for HTML pages. Then `unrecorded` is 0 for a correct replay,
+  and it rises above 0 only when a change makes E3 reach a URL the current rules could
+  not, which is exactly when a dump refresh is due (FR-008c). A test replays the
+  committed recordings with the baseline policy and asserts `unrecorded == 0`.
 - No title text, file text or bytes are saved.
 - E3 replay builds a stand-in for each verdict:
   - A PDF verdict becomes `minimal_pdf` lines with `item_count` items, choices from
@@ -264,9 +277,11 @@ rule and its `SECOND_PAGE_MIN_SHARE` setting.
   fetched again in the same run. The old per-URL retries are dropped for this tool,
   because a retry is a second download. A real transient failure is rare, is reported
   with its reason code, and the next run checks the URL again.
-- **Time limit by the busiest host:** `(per-URL timeout + HOST_SLOT_S) × max URLs for any
-  one host + 5 s`. Averaging over hosts would under-budget a batch of 18 URLs on one
-  host and 2 elsewhere, because the slot limiter serialises the 18.
+- **Time limit in waves:** `(per-URL timeout + HOST_SLOT_S) × (max URLs for any one host
+  + ceil(n / concurrency)) + 5 s`. The slot limiter serialises each host and also caps
+  requests in flight at `concurrency` (default 8), so both bound the schedule. Averaging
+  over hosts would under-budget a batch of 18 URLs on one host, and ignoring the global
+  cap would under-budget 20 URLs on 20 hosts.
 - **Compact output.** The agent gets one `CheckSummary` per URL (verdict, reason, kind,
   page type, language, item count, key status, harvest counts), at most 200 characters
   each, so a batch of 20 stays within the 4,000-character tool-output limit. The full
@@ -466,8 +481,8 @@ was not confirmed. The plan uses `limit=` and a per-request size check instead.
   queue. The schema is truncated at the start of each eval run.
 - Only one isolated eval runs at a time. Each one takes the Postgres advisory lock
   `crawler_eval` (`pg_try_advisory_lock`) before it truncates the schema, and holds it
-  for the whole run. A second eval that cannot take the lock exits 3 with "another eval
-  is running" and touches nothing. One shared schema stays simple, and a lock is enough
+  for the whole run. A second eval that cannot take the lock exits 4 (busy, as spec
+  003's run lock) with "another eval is running" and touches nothing. One shared schema stays simple, and a lock is enough
   for a maintainer's hand-run commands.
 - They keep the shared `host_requests` slot table, so a concurrent real run and an eval
   never hit one host faster than 1 request per 5 s.
@@ -502,9 +517,22 @@ enough and needs no new configuration.
     runs, including type checks, active-content refusal, the PDF worker, adaptive pages,
     structure, key status, language and harvest.
   - The fake resolver and virtual clock come from the replay eval.
-  - Offline, the classifier is a fake that returns the page type the verified role
-    implies, so only the classifier is not under test.
-  - `--online` uses the real classifier, with budget approval.
+  - **Offline, the classifier's real predictions are replayed.** `crawler eval e0
+    --online` calls the real classifier on every gold file, with budget approval, and
+    stores each prediction (page type and confidence) in a local cache keyed by the
+    file's sha256 and the classifier's prompt version. Offline E0 serves those cached
+    predictions. The verified role stays the ground truth, and the prediction is
+    independent of it, so a misclassification still fails the file and shows in the
+    metrics.
+  - A file with no cached prediction is not given its expected page type. It is counted
+    as `classifier_missing` and left out of every rate, and `report --write-baseline`
+    refuses an E0 result with any such file. The first baseline therefore needs one
+    `--online` run (about 400 classifier calls, shown with their cost before approval).
+  - A cache made under an older prompt version is treated as missing, so a classifier
+    change forces a fresh `--online` run before the baseline moves.
+  - A diagnostic mode, `--assume-classifier`, still feeds the verified role's page type,
+    to isolate the non-classifier checks. Its numbers are labelled as such and never
+    reach the baseline.
 - **Expected verdicts:**
 
   | Role | Expected |
