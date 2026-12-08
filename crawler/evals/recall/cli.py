@@ -80,6 +80,7 @@ def register_eval(
     e0.add_argument("--online", action="store_true")
     e0.add_argument("--exam")
     e0.add_argument("--misses", action="store_true")
+    e0.add_argument("--assume-classifier", action="store_true")
 
     e1 = sub.add_parser("e1", parents=[common], help="discovery recall (E1)")
     e1.add_argument("--allow-unlabelled", action="store_true")
@@ -120,6 +121,13 @@ def emit(
     return path
 
 
+def _load_handlers() -> None:
+    """Register the commands that exist, importing them only when one runs."""
+    from crawler.evals.recall.e0 import handle_e0
+
+    HANDLERS.setdefault("e0", handle_e0)
+
+
 def _not_built(name: str) -> Handler:
     def handler(args: argparse.Namespace, env: Mapping[str, str], now: datetime) -> int:
         print(f"crawler eval {name}: not implemented in this build", file=sys.stderr)
@@ -131,6 +139,7 @@ def _not_built(name: str) -> Handler:
 def run_eval(args: argparse.Namespace, env: Mapping[str, str], now: datetime) -> int:
     """Run one eval command and map what it raises to its exit code."""
     name = args.eval_command
+    _load_handlers()
     handler = HANDLERS.get(name) or _not_built(name)
     try:
         return handler(args, env, now)

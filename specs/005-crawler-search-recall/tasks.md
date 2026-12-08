@@ -63,14 +63,14 @@ description: "Task list for Crawler Search Recall (spec 005)"
 
 ### Tests for User Story 1b
 
-- [ ] T013 [P] [US1b] Write `tests/crawler/test_recall_e0_harness.py` on synthetic gold files (not real ones): paper pass, key not passed as paper, index page not passed, harvested links include approved papers, offline classifier cache replay, file with no cached prediction excluded and reported, determinism across two runs
+- [X] T013 [P] [US1b] Write `tests/crawler/test_recall_e0_harness.py` on synthetic gold files (not real ones): paper pass, key not passed as paper, index page not passed, harvested links include approved papers, offline classifier cache replay, file with no cached prediction excluded and reported, determinism across two runs
 
 ### Implementation for User Story 1b
 
-- [ ] T014 [US1b] Implement the ledger reader in `crawler/evals/recall/e0.py`: approved sources only with roles and blob keys, read from `.pipeline-data/raw/` and the pipeline ledger as data; never downloads, never writes to the blob store. Written from scratch: `crawler/evals/structure.py` is an uncommitted prototype outside this branch, and is neither relied on nor migrated (plan, phase order step 1)
-- [ ] T015 [US1b] Implement the E0 run in `crawler/evals/recall/e0.py`: feed each file through the current probe and sample checks (before the `check_urls` merge, via the existing `crawler/probe.py` and `crawler/sample.py` functions), compare verdict to verified role, collect miss reasons, compute the metrics in data-model `EvalResult` (E0) (FR-004b, FR-004c)
-- [ ] T016 [US1b] Implement the classifier prediction cache (cached/live/assumed, `classifier_missing`) in `crawler/evals/recall/e0.py`: offline replays predictions from the last `--online` run, never the expected page type (FR-004d, research R17)
-- [ ] T017 [US1b] Wire `crawler eval e0 [--online] [--exam X] [--misses]` in `crawler/cli.py`: exit 7 with no blob store or no cache for a baseline run; `--online` needs budget approval (exit 3 if declined) and runs isolated
+- [X] T014 [US1b] Implement the ledger reader in `crawler/evals/recall/e0.py`: approved sources only with roles and blob keys, read from `.pipeline-data/raw/` and the pipeline ledger as data; never downloads, never writes to the blob store. Written from scratch: `crawler/evals/structure.py` is an uncommitted prototype outside this branch, and is neither relied on nor migrated (plan, phase order step 1)
+- [X] T015 [US1b] Implement the E0 run in `crawler/evals/recall/e0.py`: feed each file through the current probe and sample checks (before the `check_urls` merge, via the existing `crawler/probe.py` and `crawler/sample.py` functions), compare verdict to verified role, collect miss reasons, compute the metrics in data-model `EvalResult` (E0) (FR-004b, FR-004c)
+- [X] T016 [US1b] Implement the classifier prediction cache (cached/live/assumed, `classifier_missing`) in `crawler/evals/recall/e0.py`: offline replays predictions from the last `--online` run, never the expected page type (FR-004d, research R17)
+- [X] T017 [US1b] Wire `crawler eval e0 [--online] [--exam X] [--misses]` in `crawler/cli.py`: exit 7 with no blob store or no cache for a baseline run; `--online` needs budget approval (exit 3 if declined) and runs isolated
 - [ ] T018 [US1b] Run E0 offline on the real blob store, record its counts locally for the baseline (T051), and list every miss with its reason (needs a prior `--online` run for the classifier cache; ask the maintainer to approve that budget first)
 
 **Checkpoint**: E0 gives the trust check under every later number.

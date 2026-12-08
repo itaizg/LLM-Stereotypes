@@ -42,7 +42,7 @@ def test_exit_codes_match_the_contract() -> None:
     assert (EXIT_PRECONDITION, EXIT_REGRESSION) == (7, 8)
 
 
-@pytest.mark.parametrize("name", COMMANDS)
+@pytest.mark.parametrize("name", [c for c in COMMANDS if c != "e0"])
 def test_unbuilt_command_exits_one_with_a_message(
     name: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
