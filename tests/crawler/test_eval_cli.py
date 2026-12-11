@@ -42,7 +42,7 @@ def test_exit_codes_match_the_contract() -> None:
     assert (EXIT_PRECONDITION, EXIT_REGRESSION) == (7, 8)
 
 
-BUILT = {"e0", "e1", "label"}
+BUILT = {"dump", "e0", "e1", "label"}
 
 
 @pytest.mark.parametrize("name", [c for c in COMMANDS if c not in BUILT])

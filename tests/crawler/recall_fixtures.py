@@ -1,9 +1,15 @@
-"""Small builders for recall-eval tests: recordings, labels and a tree on disk."""
+"""Small builders for recall-eval tests: recordings, labels, a tree and a fake web."""
 
 from __future__ import annotations
 
+import asyncio
+import functools
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
+
+import httpx
 
 from crawler.evals.recall.recordings import (
     DumpHit,
@@ -109,3 +115,56 @@ def put(rec: Recordings, *dumps: SearchDump | SiteCandidateList) -> None:
 def write(root: Path, rec: Recordings) -> str:
     """Write ``rec`` as a real tree (with its manifest); return the manifest hash."""
     return write_tree(root, rec, recorded_at=T0)
+
+
+Reply = tuple[int, bytes, dict[str, str]]
+
+
+def sync(test: Callable[..., Any]) -> Callable[..., None]:
+    """Run an async test body to completion (the suite has no async plugin)."""
+
+    @functools.wraps(test)
+    def run(*args: Any, **kwargs: Any) -> None:
+        asyncio.run(test(*args, **kwargs))
+
+    return run
+
+
+def urlset(*urls: str) -> bytes:
+    rows = "".join(f"<url><loc>{u}</loc></url>" for u in urls)
+    return (
+        '<?xml version="1.0"?>'
+        f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{rows}</urlset>'
+    ).encode()
+
+
+def index(*children: str) -> bytes:
+    rows = "".join(f"<sitemap><loc>{u}</loc></sitemap>" for u in children)
+    return (
+        '<?xml version="1.0"?>'
+        f'<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{rows}'
+        "</sitemapindex>"
+    ).encode()
+
+
+class Web:
+    """Routes by full URL (without the query) to a status, body and headers."""
+
+    def __init__(self) -> None:
+        self.routes: dict[str, Reply | Callable[[httpx.Request], Reply]] = {}
+        self.log: list[str] = []
+
+    def add(
+        self, url: str, body: bytes = b"", status: int = 200, **headers: str
+    ) -> None:
+        self.routes[url] = (status, body, headers)
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        host = request.headers["host"]
+        full = f"https://{host}{request.url.raw_path.decode()}"
+        self.log.append(full)
+        route = self.routes.get(full.partition("?")[0])
+        if route is None:
+            return httpx.Response(404, content=b"")
+        status, body, headers = route(request) if callable(route) else route
+        return httpx.Response(status, content=body, headers=headers)

@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 from recall_fixtures import DOMAIN, T0, label, put, queries, search, site, url, write
 
-from crawler.evals.recall.e1 import UnconfirmedLabels, compute_e1, run_e1
+from crawler.cli import main
+from crawler.evals.recall.e1 import UnconfirmedLabels, compute_e1, run_e1, table
 from crawler.evals.recall.recordings import (
     ExpectedFile,
     HubRecording,
@@ -204,3 +205,38 @@ def test_replay_is_deterministic_from_disk(tmp_path: Path) -> None:
     second = run_e1(tmp_path, allow_unlabelled=False, now=T0)
     assert first == second
     assert first.mode == "replay" and first.recordings_version
+
+
+def test_the_table_names_incomplete_methods_and_the_provider_ceiling(
+    tmp_path: Path,
+) -> None:
+    write(tmp_path, build())
+    text = table(run_e1(tmp_path, allow_unlabelled=False, now=T0))
+    assert "INCOMPLETE: a lower bound, not recall" in text
+    assert "provider ceiling" in text and "labels_complete: True" in text
+    assert "suggestions corrected: 2" in text
+
+
+def test_the_command_prints_the_table_and_writes_a_report(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr("crawler.evals.recall.cli.RESULTS", tmp_path / "results")
+    write(tmp_path / "dumps", build())
+    code = main(
+        ["eval", "e1"],
+        env={"CRAWLER_EVAL_DUMPS": str(tmp_path / "dumps")},
+        now=lambda: T0,
+    )
+    assert code == 0 and "E1 discovery recall" in capsys.readouterr().out
+    assert len(list((tmp_path / "results").rglob("e1.json"))) == 1
+
+
+def test_the_command_exits_7_when_hits_are_unlabelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("crawler.evals.recall.cli.RESULTS", tmp_path / "results")
+    write(tmp_path / "dumps", build(labelled=False))
+    env = {"CRAWLER_EVAL_DUMPS": str(tmp_path / "dumps")}
+    assert main(["eval", "e1"], env=env, now=lambda: T0) == 7

@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
-import functools
 import gzip
 import json
-from collections.abc import Callable
-from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
 from crawler_fakes import FakeReserve, FakeResolver, VirtualClock
+from recall_fixtures import Reply, Web, index, sync, urlset
 
 from crawler.discover import (
     Crawl,
@@ -30,57 +27,6 @@ ORIGIN = f"https://{DOMAIN}"
 CDX = "https://index.commoncrawl.org/CC-MAIN-2026-40-index"
 CRAWL = Crawl("CC-MAIN-2026-40", CDX)
 
-Reply = tuple[int, bytes, dict[str, str]]
-
-
-def sync(test: Callable[..., Any]) -> Callable[..., None]:
-    """Run an async test body to completion (the suite has no async plugin)."""
-
-    @functools.wraps(test)
-    def run(*args: Any, **kwargs: Any) -> None:
-        asyncio.run(test(*args, **kwargs))
-
-    return run
-
-
-def urlset(*urls: str) -> bytes:
-    rows = "".join(f"<url><loc>{u}</loc></url>" for u in urls)
-    return (
-        '<?xml version="1.0"?>'
-        f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{rows}</urlset>'
-    ).encode()
-
-
-def index(*children: str) -> bytes:
-    rows = "".join(f"<sitemap><loc>{u}</loc></sitemap>" for u in children)
-    return (
-        '<?xml version="1.0"?>'
-        f'<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{rows}'
-        "</sitemapindex>"
-    ).encode()
-
-
-class Web:
-    """Routes by full URL (without the query) to a status, body and headers."""
-
-    def __init__(self) -> None:
-        self.routes: dict[str, Reply | Callable[[httpx.Request], Reply]] = {}
-        self.log: list[str] = []
-
-    def add(
-        self, url: str, body: bytes = b"", status: int = 200, **headers: str
-    ) -> None:
-        self.routes[url] = (status, body, headers)
-
-    def handler(self, request: httpx.Request) -> httpx.Response:
-        host = request.headers["host"]
-        full = f"https://{host}{request.url.raw_path.decode()}"
-        self.log.append(full)
-        route = self.routes.get(full.partition("?")[0])
-        if route is None:
-            return httpx.Response(404, content=b"")
-        status, body, headers = route(request) if callable(route) else route
-        return httpx.Response(status, content=body, headers=headers)
 
 
 @pytest.fixture
