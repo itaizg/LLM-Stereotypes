@@ -566,6 +566,23 @@ def verify_manifest(root: Path) -> dict[str, Any]:
     return manifest
 
 
+def replace_recording(root: Path, name: str, text: str) -> str:
+    """Replace one recording file and re-bless ``MANIFEST.json``; return its hash.
+
+    For the files a person edits through a command (``labels.yaml``, ``expected.yaml``),
+    where the hash of the file is part of the manifest. The caller holds ``dumps_lock``.
+    A tree that already disagrees with its manifest is refused first, so a save never
+    blesses damage it did not make.
+    """
+    manifest = verify_manifest(root)
+    _write(safe_path(root, name), text)
+    return write_manifest(
+        root,
+        datetime.fromisoformat(manifest["recorded_at"]),
+        int(manifest["queries_version"]),
+    )
+
+
 def _read_yaml(path: Path) -> Any:
     try:
         return yaml.safe_load(path.read_text(encoding="utf-8"))

@@ -1,0 +1,184 @@
+"""``crawler eval label``: a person confirms or corrects each suggested label.
+
+Every URL and title came from the web, so each value is printed through ``printable()``,
+which escapes control characters, ANSI escape sequences and bidi overrides: a crafted
+title cannot drive the terminal. The recording keeps the original value.
+
+Each answer is saved at once under the dumps lock, so the loop can be stopped and
+resumed, and a dump that publishes meanwhile merges against the labels it re-reads,
+never against an older copy (recordings rules 4 and 6). A label file's hash is part of
+``MANIFEST.json``, so a save re-blesses the manifest in the same locked step.
+"""
+
+from __future__ import annotations
+
+import unicodedata
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from crawler.contracts import normalise_url
+from crawler.evals.recall.recordings import (
+    HitLabel,
+    LabelValue,
+    RecordingError,
+    Recordings,
+    dump_yaml,
+    dumps_lock,
+    replace_recording,
+    verify_manifest,
+)
+from crawler.evals.recall.suggest import Hit, recorded_hits
+
+LABELS = "labels.yaml"
+KEYS: dict[str, LabelValue] = {"e": "exam_file", "h": "hub", "i": "irrelevant"}
+PROMPT = "[y] confirm  [e] exam_file  [h] hub  [i] irrelevant  [s] skip  [q] quit: "
+WAIT_MESSAGE = "waiting for a dump that is publishing; labels save when it finishes…"
+
+
+def printable(text: str) -> str:
+    """``text`` with control and format (bidi, zero-width) characters escaped.
+
+    An ESC is escaped like any control character, so an ANSI sequence is shown as text
+    and never reaches the terminal as a command.
+    """
+    out: list[str] = []
+    for char in text:
+        category = unicodedata.category(char)
+        if category[0] == "C":
+            code = ord(char)
+            out.append(f"\\x{code:02x}" if code < 0x100 else f"\\u{code:04x}")
+        else:
+            out.append(char)
+    return "".join(out)
+
+
+def read_labels(root: Path) -> list[HitLabel]:
+    path = root / LABELS
+    if not path.is_file():
+        return []
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or []
+    except yaml.YAMLError as error:
+        raise RecordingError(f"{LABELS}: not valid YAML ({error})") from None
+    return [HitLabel.model_validate(item) for item in raw]
+
+
+def write_labels(root: Path, labels: list[HitLabel]) -> str:
+    """Write ``labels.yaml`` sorted by (exam, url) and re-bless the manifest.
+
+    The caller holds ``dumps_lock``.
+    """
+    ordered = sorted(labels, key=lambda x: (x.exam, x.url))
+    text = dump_yaml([x.model_dump(mode="json") for x in ordered])
+    return replace_recording(root, LABELS, text)
+
+
+def answer_label(
+    root: Path, exam: str, url: str, value: LabelValue | None, now: datetime
+) -> HitLabel:
+    """Confirm one label (``None`` keeps the suggestion) and save under the lock."""
+    key = (exam, normalise_url(url))
+    with dumps_lock(root, notify=[WAIT_MESSAGE]):
+        verify_manifest(root)
+        labels = read_labels(root)
+        for index, label in enumerate(labels):
+            if (label.exam, label.url) == key:
+                changed = label.model_copy(
+                    update={
+                        "label": value or label.suggested,
+                        "confirmed": True,
+                        "confirmed_at": now,
+                    }
+                )
+                labels[index] = changed
+                write_labels(root, labels)
+                return changed
+    raise RecordingError(f"no label for {exam} {url}")
+
+
+@dataclass(frozen=True)
+class Progress:
+    confirmed: int
+    corrected: int
+    skipped: int
+    remaining: int
+
+
+def pending(
+    root: Path, rec: Recordings, exam: str | None
+) -> list[tuple[HitLabel, Hit]]:
+    """Unconfirmed labels of URLs still recorded, in (exam, URL) order."""
+    titles = {(h.exam, normalise_url(h.url)): h for h in recorded_hits(rec)}
+    found = []
+    for label in read_labels(root):
+        hit = titles.get((label.exam, label.url))
+        if label.confirmed or hit is None or (exam and label.exam != exam):
+            continue
+        found.append((label, hit))
+    return found
+
+
+def run_label_loop(
+    root: Path,
+    rec: Recordings,
+    *,
+    exam: str | None,
+    ask: Callable[[str], str],
+    out: Callable[[str], None],
+    now: Callable[[], datetime],
+) -> Progress:
+    """Ask for one key per unconfirmed label until none are left or the person quits."""
+    todo = pending(root, rec, exam)
+    confirmed = corrected = skipped = 0
+    for position, (label, hit) in enumerate(todo, start=1):
+        out(
+            f"\n[{position}/{len(todo)}] {printable(label.exam)}\n"
+            f"  title: {printable(hit.title)}\n"
+            f"  url:   {printable(hit.url)}\n"
+            f"  suggested: {label.suggested}"
+        )
+        while True:
+            key = ask(PROMPT).strip().lower()[:1]
+            if key in {"y", "s", "q", *KEYS}:
+                break
+            out("one of y e h i s q")
+        if key == "q":
+            return Progress(confirmed, corrected, skipped, len(todo) - position + 1)
+        if key == "s":
+            skipped += 1
+            continue
+        value = KEYS.get(key)
+        saved = answer_label(root, label.exam, label.url, value, now())
+        confirmed += 1
+        corrected += saved.label != saved.suggested
+    return Progress(confirmed, corrected, skipped, skipped)
+
+
+def handle_label(args: Any, env: Any, now: datetime) -> int:
+    """``crawler eval label``: needs a terminal, makes no request, spends nothing."""
+    import sys
+
+    from crawler.evals.recall.cli import Precondition, dumps_root
+    from crawler.evals.recall.recordings import load_tree
+
+    if not sys.stdin.isatty():
+        raise Precondition("labelling needs a terminal (stdin is not a TTY)")
+    root = dumps_root(env)
+    progress = run_label_loop(
+        root,
+        load_tree(root),
+        exam=args.exam,
+        ask=input,
+        out=print,
+        now=lambda: datetime.now(UTC),
+    )
+    print(
+        f"confirmed {progress.confirmed} ({progress.corrected} corrected), "
+        f"skipped {progress.skipped}, {progress.remaining} still unconfirmed"
+    )
+    return 0

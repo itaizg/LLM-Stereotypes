@@ -21,7 +21,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from crawler.evals.recall.isolate import EvalBusy
-from crawler.evals.recall.recordings import RecordingError
+from crawler.evals.recall.recordings import DUMPS_DIR, RecordingError
 
 REPO = Path(__file__).resolve().parents[3]
 RESULTS = REPO / "results" / "crawler" / "evals"
@@ -97,6 +97,14 @@ def register_eval(
     report.add_argument("--write-baseline", action="store_true")
 
 
+DUMPS_ENV = "CRAWLER_EVAL_DUMPS"
+
+
+def dumps_root(env: Mapping[str, str]) -> Path:
+    """The recordings tree, or the folder ``CRAWLER_EVAL_DUMPS`` names."""
+    return Path(env[DUMPS_ENV]) if env.get(DUMPS_ENV) else DUMPS_DIR
+
+
 def report_dir(now: datetime) -> Path:
     """``results/crawler/evals/<YYYYMMDD-HHMMSS>/`` (gitignored)."""
     return RESULTS / f"{now.astimezone(UTC):%Y%m%d-%H%M%S}"
@@ -124,8 +132,12 @@ def emit(
 def _load_handlers() -> None:
     """Register the commands that exist, importing them only when one runs."""
     from crawler.evals.recall.e0 import handle_e0
+    from crawler.evals.recall.e1 import handle_e1
+    from crawler.evals.recall.label import handle_label
 
     HANDLERS.setdefault("e0", handle_e0)
+    HANDLERS.setdefault("e1", handle_e1)
+    HANDLERS.setdefault("label", handle_label)
 
 
 def _not_built(name: str) -> Handler:
