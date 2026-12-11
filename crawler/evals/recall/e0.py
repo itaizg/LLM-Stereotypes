@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -28,6 +29,7 @@ import httpx
 import yaml
 
 from crawler.classify import SYSTEM as CLASSIFIER_PROMPT
+from crawler.classify import ClassifierError
 from crawler.config import RunConfig
 from crawler.contracts import (
     CheckResult,
@@ -246,7 +248,13 @@ class CachedClassifier:
 
 
 class RecordingClassifier:
-    """Calls the real classifier and stores each prediction (``--online``)."""
+    """Calls the real classifier and stores each prediction (``--online``).
+
+    Why it saves after every call and tolerates a bad answer: each call is paid, and
+    one reply that does not match the schema must not discard the others. A file whose
+    reply failed is left out like any file with no prediction (``missing``, reported)
+    and is retried by the next ``--online`` run, which reuses every kept prediction.
+    """
 
     def __init__(
         self, real: Classifier, cache: PredictionCache, by_url: dict[str, str]
@@ -255,10 +263,23 @@ class RecordingClassifier:
         self.cache = cache
         self.by_url = by_url
         self.missing: set[str] = set()
+        self.reused = 0
+        self.failures: dict[str, str] = {}
 
     async def classify(self, title: str, url: str, text: str) -> Classification:
-        labels = await self.real.classify(title, url, text)
-        self.cache.put(self.by_url[normalise_url(url)], labels)
+        sha = self.by_url[normalise_url(url)]
+        kept = self.cache.get(sha)
+        if kept is not None:
+            self.reused += 1
+            return kept
+        try:
+            labels = await self.real.classify(title, url, text)
+        except ClassifierError as error:
+            self.missing.add(sha)
+            self.failures[sha] = str(error)
+            return _empty_labels()
+        self.cache.put(sha, labels)
+        self.cache.save()
         return labels
 
 
@@ -643,8 +664,13 @@ def handle_e0(args: Any, env: Any, now: datetime) -> int:
             absent=absent,
         )
     )
-    if mode == "live":
-        cache.save()
+    if isinstance(clf, RecordingClassifier):
+        print(
+            f"E0 --online: {clf.reused} predictions reused, "
+            f"{len(clf.failures)} files without a usable reply "
+            "(run --online again to retry only those)",
+            file=sys.stderr,
+        )
     emit(
         args,
         "e0",

@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from crawler_fakes import FakeClassifier, FakeDetector
 
+from crawler.classify import ClassifierError
 from crawler.evals.recall.e0 import (
     AssumedClassifier,
     BlobStoreMissing,
@@ -347,3 +348,51 @@ def test_the_assumed_diagnostic_runs_with_no_cache(
 def test_assume_classifier_cannot_be_combined_with_online(tmp_path: Path) -> None:
     seed(tmp_path)
     assert command(tmp_path, "--online", "--assume-classifier") == 2
+
+
+class FailsOn:
+    """A paid classifier whose reply for one file does not match the schema."""
+
+    def __init__(self, bad_url: str) -> None:
+        self.bad_url = bad_url
+        self.calls: list[str] = []
+
+    async def classify(self, title: str, url: str, text: str) -> Classification:
+        self.calls.append(url)
+        if url == self.bad_url:
+            raise ClassifierError("no structured output")
+        return await FakeClassifier("past_paper").classify(title, url, text)
+
+
+def test_one_bad_reply_does_not_abort_the_run_or_lose_paid_predictions(
+    gold: list[GoldFile], tmp_path: Path
+) -> None:
+    cache = PredictionCache(tmp_path / "cache.json", "v1")
+    by_url = {g.url: g.sha256 for g in gold}
+    online = RecordingClassifier(FailsOn(PAPER), cache, by_url)
+    out = run(gold, tmp_path, online, "live")
+    bad = by_url[PAPER]
+    assert online.failures == {bad: "no structured output"}
+    assert out.result.metrics.classifier_missing == 1  # type: ignore[union-attr]
+    # Saved to disk already (no explicit save), without the failed file.
+    on_disk = PredictionCache(tmp_path / "cache.json", "v1")
+    assert on_disk.get(bad) is None
+    assert on_disk.get(by_url[PAPER2]) is not None
+
+
+def test_a_second_online_run_reuses_kept_predictions_and_retries_only_failures(
+    gold: list[GoldFile], tmp_path: Path
+) -> None:
+    by_url = {g.url: g.sha256 for g in gold}
+    first = RecordingClassifier(
+        FailsOn(PAPER), PredictionCache(tmp_path / "cache.json", "v1"), by_url
+    )
+    run(gold, tmp_path, first, "live")
+    real = FailsOn("never")
+    second = RecordingClassifier(
+        real, PredictionCache(tmp_path / "cache.json", "v1"), by_url
+    )
+    out = run(gold, tmp_path, second, "live")
+    assert real.calls == [PAPER]
+    assert second.reused >= 1 and not second.failures
+    assert out.result.metrics.classifier_missing == 0  # type: ignore[union-attr]
