@@ -115,6 +115,16 @@ def exam_languages(catalog: Path) -> dict[str, str]:
     }
 
 
+def exam_domains(catalog: Path) -> dict[str, tuple[str, ...]]:
+    """Each catalog exam's official domains (an allowlist the maintainer confirmed)."""
+    data = yaml.safe_load(catalog.read_text(encoding="utf-8")) or {}
+    return {
+        str(exam): tuple(str(d).lower() for d in body.get("domains") or ())
+        for exam, body in (data.get("exams") or {}).items()
+        if isinstance(body, dict)
+    }
+
+
 def gold_files(
     ledger: list[dict[str, Any]],
     blob_root: Path,
