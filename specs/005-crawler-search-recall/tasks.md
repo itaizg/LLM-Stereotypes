@@ -71,7 +71,7 @@ description: "Task list for Crawler Search Recall (spec 005)"
 - [X] T015 [US1b] Implement the E0 run in `crawler/evals/recall/e0.py`: feed each file through the current probe and sample checks (before the `check_urls` merge, via the existing `crawler/probe.py` and `crawler/sample.py` functions), compare verdict to verified role, collect miss reasons, compute the metrics in data-model `EvalResult` (E0) (FR-004b, FR-004c)
 - [X] T016 [US1b] Implement the classifier prediction cache (cached/live/assumed, `classifier_missing`) in `crawler/evals/recall/e0.py`: offline replays predictions from the last `--online` run, never the expected page type (FR-004d, research R17)
 - [X] T017 [US1b] Wire `crawler eval e0 [--online] [--exam X] [--misses]` in `crawler/cli.py`: exit 7 with no blob store or no cache for a baseline run; `--online` needs budget approval (exit 3 if declined) and runs isolated
-- [ ] T018 [US1b] Run E0 offline on the real blob store, record its counts locally for the baseline (T051), and list every miss with its reason (needs a prior `--online` run for the classifier cache; ask the maintainer to approve that budget first)
+- [X] T018 [US1b] Run E0 offline on the real blob store, record its counts locally for the baseline (T051), and list every miss with its reason (needs a prior `--online` run for the classifier cache; ask the maintainer to approve that budget first) Done 2026-12-11: 397 gold files, 386 scored; 11 files stay `classifier_missing` (the classifier reply failed the schema twice) and are left out of every rate. Counts are in `results/crawler/evals/20261211-162241/e0.json` (local only).
 
 **Checkpoint**: E0 gives the trust check under every later number.
 
