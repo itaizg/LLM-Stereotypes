@@ -724,7 +724,7 @@ def handle_dump(args: Any, env: Mapping[str, str], now: datetime) -> int:
     from crawler.guard import load_safety
     from crawler.lexicon import load_lexicon
     from crawler.netsafe import SystemResolver
-    from crawler.slots import HostSlots, postgres_reserve
+    from crawler.slots import HostSlots, Reserve, postgres_reserve
     from pipeline.web import SystemClock, new_client
 
     if args.approve_standing:
@@ -744,11 +744,8 @@ def handle_dump(args: Any, env: Mapping[str, str], now: datetime) -> int:
     for name, var in (("tavily", "TAVILY_API_KEY"), ("brave", "BRAVE_API_KEY")):
         if not keys[name]:
             raise Precondition(f"{var} is not set")
-    for var in (CATALOG_ENV, "PIPELINE_DSN"):
-        if not env.get(var):
-            raise Precondition(
-                f"set {var} (the dump reads the official domains and slots)"
-            )
+    if not env.get(CATALOG_ENV):
+        raise Precondition(f"set {CATALOG_ENV} (the dump reads the official domains)")
     root = dumps_root(env)
     queries = QuerySet.model_validate(
         yaml.safe_load((root / "queries.yaml").read_text(encoding="utf-8"))
@@ -756,6 +753,10 @@ def handle_dump(args: Any, env: Mapping[str, str], now: datetime) -> int:
     domains = exam_domains(Path(env[CATALOG_ENV]))
     plan = make_plan(queries, domains, exam=args.exam, only=args.only)
     check_limits(plan)
+    if plan.sites and not env.get("PIPELINE_DSN"):
+        raise Precondition(
+            "set PIPELINE_DSN: site lists book host slots in the pipeline database"
+        )
     verified = verified_entries(env)
     print(budget_text(plan))
     if not sys.stdin.isatty():
@@ -764,29 +765,33 @@ def handle_dump(args: Any, env: Mapping[str, str], now: datetime) -> int:
         raise NotApproved("the dump was not approved")
     config = RunConfig.model_validate({"run_id": RUN_ID})
 
-    async def live() -> DumpResult:
-        with isolated_eval(env["PIPELINE_DSN"]) as store:
-            async with new_client() as web, httpx.AsyncClient(timeout=30) as api:
-                slots = HostSlots(
-                    postgres_reserve(store.slot_conn),
-                    SystemClock(),
-                    config.host_interval_s,
-                    config.concurrency,
-                )
-                return await run_dump(
-                    plan,
-                    root,
-                    client=api,
-                    safe=SafeClient(web, SystemResolver(), slots),
-                    robots=RobotsCache(load_safety()),
-                    keys=keys,
-                    lexicon=load_lexicon(),
-                    domains_by_exam=domains,
-                    verified=verified,
-                    now=now,
-                )
+    async def live(reserve: Reserve) -> DumpResult:
+        async with new_client() as web, httpx.AsyncClient(timeout=30) as api:
+            slots = HostSlots(
+                reserve, SystemClock(), config.host_interval_s, config.concurrency
+            )
+            return await run_dump(
+                plan,
+                root,
+                client=api,
+                safe=SafeClient(web, SystemResolver(), slots),
+                robots=RobotsCache(load_safety()),
+                keys=keys,
+                lexicon=load_lexicon(),
+                domains_by_exam=domains,
+                verified=verified,
+                now=now,
+            )
 
-    result = asyncio.run(live())
+    def no_slots(host: str, interval_s: float) -> tuple[float, datetime]:
+        raise AssertionError("a search-only dump fetches nothing from official sites")
+
+    if plan.sites:
+        # Only site fetching books host slots, so only it needs the database.
+        with isolated_eval(env["PIPELINE_DSN"]) as store:
+            result = asyncio.run(live(postgres_reserve(store.slot_conn)))
+    else:
+        result = asyncio.run(live(no_slots))
     emit(
         args,
         "dump",

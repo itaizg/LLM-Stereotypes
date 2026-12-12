@@ -548,3 +548,20 @@ def test_a_dump_url_path_never_becomes_a_file_path(world: World) -> None:
     assert urlsplit(
         "https://x.example/../../etc/passwd.pdf"
     ).path  # recorded as text only
+
+
+def test_a_search_only_dump_needs_no_database(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = dump_env(tmp_path, 1)
+    del env["PIPELINE_DSN"]
+    assert run_cli(env, "--only", "search") == 3  # reaches the approval, not exit 7
+
+
+def test_a_site_dump_without_a_database_exits_7_before_any_request(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = dump_env(tmp_path, 1)
+    del env["PIPELINE_DSN"]
+    assert run_cli(env, "--only", "sites") == 7
+    assert "PIPELINE_DSN" in capsys.readouterr().err
