@@ -93,7 +93,7 @@ description: "Task list for Crawler Search Recall (spec 005)"
 
 - [X] T022 [P] [US1] Implement the relevance rule `looks_relevant(url, title, lexicon)` (host alone is not enough; research R6) in `crawler/harvest.py`, reusing `crawler/lexicon.py`
 - [X] T023 [US1] Implement rule-based label suggestions in `crawler/evals/recall/suggest.py` using `looks_relevant` (FR-003a)
-- [X] T024 [US1] Implement the TTY label loop in `crawler/evals/recall/label.py` (keys `y e h i s q`, save after each key under the dumps lock, `printable()` escaping control/ANSI/bidi characters, waits with a message while a publish runs) and wire `crawler eval label [--exam X]` (FR-003)
+- [X] T024 [US1] Implement the TTY label loop in `crawler/evals/recall/label.py` (keys `y e h i s q`, save after each key under the dumps lock, `printable()` escaping control/ANSI/bidi characters, waits with a message while a publish runs) and wire `crawler eval label [--exam X]` (FR-003) Also `--web`: a local page that confirms 25 rows per save (added 2026-12-12 at the maintainer's request; the TTY loop is unchanged).
 - [X] T025 [US1] Implement `crawler/evals/recall/dump.py` for plain searches: Tavily top 20, Brave top 40 over two pages, redacted recording, per-query/provider/date, budget-approval prompt, staged publish (recordings.md rules 4, 6, 7) (FR-002, FR-009)
 - [X] T026 [US1] Implement robots outcome recording and `verified_index.yaml` generation (exam, redacted URL, role; no content hashes) in `crawler/evals/recall/dump.py`
 - [X] T027 [US1] Implement the E1 metrics in `crawler/evals/recall/e1.py` (FR-004, FR-004a): per query × provider, combined, per exam/provider totals, per method, unique gain, verified-file share, incomplete methods, `unlabelled`

@@ -13,7 +13,7 @@ never against an older copy (recordings rules 4 and 6). A label file's hash is p
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -78,27 +78,47 @@ def write_labels(root: Path, labels: list[HitLabel]) -> str:
     return replace_recording(root, LABELS, text)
 
 
-def answer_label(
-    root: Path, exam: str, url: str, value: LabelValue | None, now: datetime
-) -> HitLabel:
-    """Confirm one label (``None`` keeps the suggestion) and save under the lock."""
-    key = (exam, normalise_url(url))
+Answer = tuple[str, str, LabelValue | None]
+
+
+def answer_labels(
+    root: Path, answers: Sequence[Answer], now: datetime
+) -> list[HitLabel]:
+    """Confirm several labels in one locked write (``None`` keeps the suggestion).
+
+    Every answer is checked before anything is written, so one unknown URL leaves the
+    file as it was. The web page confirms a page of rows at a time through this.
+    """
+    wanted = {(exam, normalise_url(url)): value for exam, url, value in answers}
     with dumps_lock(root, notify=[WAIT_MESSAGE]):
         verify_manifest(root)
         labels = read_labels(root)
+        known = {(label.exam, label.url) for label in labels}
+        for exam, url in wanted:
+            if (exam, url) not in known:
+                raise RecordingError(f"no label for {exam} {url}")
+        saved: list[HitLabel] = []
         for index, label in enumerate(labels):
-            if (label.exam, label.url) == key:
-                changed = label.model_copy(
+            key = (label.exam, label.url)
+            if key in wanted:
+                labels[index] = label.model_copy(
                     update={
-                        "label": value or label.suggested,
+                        "label": wanted[key] or label.suggested,
                         "confirmed": True,
                         "confirmed_at": now,
                     }
                 )
-                labels[index] = changed
-                write_labels(root, labels)
-                return changed
-    raise RecordingError(f"no label for {exam} {url}")
+                saved.append(labels[index])
+        if saved:
+            write_labels(root, labels)
+        return saved
+
+
+def answer_label(
+    root: Path, exam: str, url: str, value: LabelValue | None, now: datetime
+) -> HitLabel:
+    """Confirm one label (``None`` keeps the suggestion) and save under the lock."""
+    return answer_labels(root, [(exam, url, value)], now)[0]
 
 
 @dataclass(frozen=True)
@@ -166,9 +186,13 @@ def handle_label(args: Any, env: Any, now: datetime) -> int:
     from crawler.evals.recall.cli import Precondition, dumps_root
     from crawler.evals.recall.recordings import load_tree
 
+    root = dumps_root(env)
+    if getattr(args, "web", False):
+        from crawler.evals.recall.label_web import serve
+
+        return serve(root, port=args.port, exam=args.exam)
     if not sys.stdin.isatty():
         raise Precondition("labelling needs a terminal (stdin is not a TTY)")
-    root = dumps_root(env)
     progress = run_label_loop(
         root,
         load_tree(root),

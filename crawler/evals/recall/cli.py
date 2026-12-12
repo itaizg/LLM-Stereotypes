@@ -73,6 +73,12 @@ def register_eval(
 
     label = sub.add_parser("label", parents=[common], help="confirm suggested labels")
     label.add_argument("--exam")
+    label.add_argument(
+        "--web",
+        action="store_true",
+        help="label in a browser page served on 127.0.0.1 instead of the terminal loop",
+    )
+    label.add_argument("--port", type=int, default=8765, help="port for --web (0: any)")
 
     sub.add_parser("hubs", parents=[common], help="select hubs and edit expectations")
 
