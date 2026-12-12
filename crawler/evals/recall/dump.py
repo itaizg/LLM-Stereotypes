@@ -175,8 +175,16 @@ def budget_text(plan: Plan) -> str:
 # --- providers ------------------------------------------------------------------------
 
 
+def _reason(response: httpx.Response) -> str:
+    """The provider's own error text (first 200 characters), for the failure message."""
+    return " ".join(response.text.split())[:200]
+
+
 async def _send(
-    send: Callable[[], Awaitable[httpx.Response]], provider: str, pause: Pause
+    send: Callable[[], Awaitable[httpx.Response]],
+    provider: str,
+    pause: Pause,
+    what: str,
 ) -> httpx.Response:
     """One provider request with the crawler's retries; quota and 4xx end the dump."""
     last = "unavailable"
@@ -190,17 +198,21 @@ async def _send(
         else:
             if response.status_code in QUOTA_CODES:
                 raise DumpFailed(
-                    f"{provider}: quota or rate limit ({response.status_code})"
+                    f"{provider}: quota or rate limit ({response.status_code}) "
+                    f"for {what}: {_reason(response)}"
                 )
             if response.status_code >= 500:
                 last = f"http {response.status_code}"
             elif response.status_code != 200:
-                raise DumpFailed(f"{provider}: http {response.status_code}")
+                raise DumpFailed(
+                    f"{provider}: http {response.status_code} for {what}: "
+                    f"{_reason(response)}"
+                )
             else:
                 return response
         if attempt < SEARCH_RETRIES:
             await pause(PROVIDER_GAP_S)
-    raise DumpFailed(f"{provider}: {last} after {SEARCH_RETRIES + 1} tries")
+    raise DumpFailed(f"{provider}: {last} after {SEARCH_RETRIES + 1} tries for {what}")
 
 
 def _rows(rows: object) -> list[RawHit]:
@@ -232,7 +244,7 @@ async def call_tavily(
             timeout=SEARCH_TIMEOUT_S,
         )
 
-    response = await _send(send, "tavily", pause)
+    response = await _send(send, "tavily", pause, f"query {text!r}")
     try:
         return _rows(response.json().get("results"))
     except (ValueError, AttributeError):
@@ -268,7 +280,7 @@ async def call_brave(
             timeout=SEARCH_TIMEOUT_S,
         )
 
-    response = await _send(send, "brave", pause)
+    response = await _send(send, "brave", pause, f"page {page} of {text!r}")
     try:
         data = response.json()
         more = bool((data.get("query") or {}).get("more_results_available"))

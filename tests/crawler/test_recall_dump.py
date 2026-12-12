@@ -60,12 +60,14 @@ class Providers:
         self.brave: dict[tuple[str, int], tuple[list[tuple[str, str]], bool]] = {}
         self.on_call: Callable[[], None] | None = None
         self.fail_after: int | None = None
+        self.fail_status = 429
+        self.fail_text = "quota"
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if self.on_call:
             self.on_call()
         if self.fail_after is not None and len(self.calls) >= self.fail_after:
-            return httpx.Response(429, json={"error": "quota"})
+            return httpx.Response(self.fail_status, json={"error": self.fail_text})
         if request.url.host == "api.tavily.com":
             body = json.loads(request.content)
             self.calls.append(
@@ -565,3 +567,17 @@ def test_a_site_dump_without_a_database_exits_7_before_any_request(
     del env["PIPELINE_DSN"]
     assert run_cli(env, "--only", "sites") == 7
     assert "PIPELINE_DSN" in capsys.readouterr().err
+
+
+def test_a_rejected_request_names_the_query_page_and_the_providers_reason(
+    world: World,
+) -> None:
+    world.seed()
+    world.providers.fail_after = 1
+    world.providers.fail_status = 422
+    world.providers.fail_text = "offset must be 0 to 9"
+    with pytest.raises(DumpFailed) as stop:
+        world.dump(world.plan(only="search"))
+    message = str(stop.value)
+    assert "http 422" in message and "page 1 of 'sat practice test sat-01'" in message
+    assert "offset must be 0 to 9" in message
