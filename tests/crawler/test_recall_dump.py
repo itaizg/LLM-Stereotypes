@@ -18,6 +18,7 @@ from crawler.cli import main
 from crawler.evals.recall.dump import (
     DumpFailed,
     Plan,
+    brave_lang,
     budget_text,
     check_limits,
     make_plan,
@@ -581,3 +582,19 @@ def test_a_rejected_request_names_the_query_page_and_the_providers_reason(
     message = str(stop.value)
     assert "http 422" in message and "page 1 of 'sat practice test sat-01'" in message
     assert "offset must be 0 to 9" in message
+
+
+@pytest.mark.parametrize(
+    ("query_lang", "sent"),
+    [
+        ("en", "en"),
+        ("ja", "ja"),
+        ("ko", "ko"),
+        ("he", "he"),
+        ("pt-BR", "pt-br"),
+        ("zh-Hans", "zh-hans"),
+        ("pt", "pt"),
+    ],
+)
+def test_brave_gets_the_language_tag_it_accepts(query_lang: str, sent: str) -> None:
+    assert brave_lang(query_lang) == sent

@@ -82,6 +82,9 @@ from crawler.search import BRAVE_URL, QUOTA_CODES, TAVILY_URL
 STAGING_PREFIX = ".dumps-staging-"
 PROVIDER_GAP_S = 1.1  # Brave's free plan allows about one request a second
 BRAVE_PAGES = 2
+# Brave's ``search_lang`` takes a bare code for most languages (ja, ko, he, en) but
+# rejects "pt" and "zh" with 422: Portuguese and Chinese need the regional tag.
+BRAVE_REGIONAL = frozenset({"pt-br", "pt-pt", "zh-hans", "zh-hant", "en-gb"})
 Pause = Callable[[float], Awaitable[None]]
 RawHit = tuple[str, str]
 
@@ -176,8 +179,14 @@ def budget_text(plan: Plan) -> str:
 
 
 def _reason(response: httpx.Response) -> str:
-    """The provider's own error text (first 200 characters), for the failure message."""
-    return " ".join(response.text.split())[:200]
+    """The provider's own error text (first 800 characters), for the failure message."""
+    return " ".join(response.text.split())[:800]
+
+
+def brave_lang(lang: str) -> str:
+    """The ``search_lang`` Brave accepts for a query language such as ``pt-BR``."""
+    tag = lang.lower()
+    return tag if tag in BRAVE_REGIONAL else tag.split("-", 1)[0]
 
 
 async def _send(
@@ -270,7 +279,7 @@ async def call_brave(
         "safesearch": "strict",
     }
     if lang:
-        params["search_lang"] = lang.split("-", 1)[0]
+        params["search_lang"] = brave_lang(lang)
 
     async def send() -> httpx.Response:
         return await client.get(
