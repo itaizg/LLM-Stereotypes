@@ -57,6 +57,7 @@ from crawler.discover import (
     read_sitemaps,
 )
 from crawler.evals.recall.label import SelectedHub, read_labels, select_hubs
+from crawler.evals.recall.progress import HEARTBEAT_S, Progress, log, run_log
 from crawler.evals.recall.recordings import (
     DumpHit,
     HubRecording,
@@ -261,6 +262,7 @@ async def _send(
             else:
                 return response
         if attempt < SEARCH_RETRIES:
+            log.warning("%s: %s for %s, retrying", provider, last, what)
             await pause(PROVIDER_GAP_S)
     raise DumpFailed(f"{provider}: {last} after {SEARCH_RETRIES + 1} tries for {what}")
 
@@ -364,35 +366,43 @@ async def record_search(
     keys: Mapping[str, str],
     now: datetime,
     pause: Pause,
+    *,
+    progress: Progress | None = None,
 ) -> dict[str, SearchDump]:
     """Plain searches: Tavily page 1, Brave pages 1 and 2 (page 2 if offered)."""
+    progress = progress or Progress()
+    progress.phase("search queries", len(plan.queries))
     found: dict[str, SearchDump] = {}
     for query in plan.queries:
-        tavily = await call_tavily(client, keys["tavily"], query.text, pause)
-        dump = SearchDump(
-            query_id=query.id,
-            provider="tavily",
-            page=1,
-            recorded_at=now,
-            hits=_hits(tavily, 1),
-        )
-        found[search_name(dump)] = dump
-        for page in range(1, BRAVE_PAGES + 1):
-            await pause(PROVIDER_GAP_S)
-            raw, more = await call_brave(
-                client, keys["brave"], query.text, query.lang, page, pause
-            )
+        with progress.unit(query.id) as unit:
+            tavily = await call_tavily(client, keys["tavily"], query.text, pause)
             dump = SearchDump(
                 query_id=query.id,
-                provider="brave",
-                page=page,  # type: ignore[arg-type]
+                provider="tavily",
+                page=1,
                 recorded_at=now,
-                more_results_available=more,
-                hits=_hits(raw, (page - 1) * SEARCH_MAX_RESULTS + 1),
+                hits=_hits(tavily, 1),
             )
             found[search_name(dump)] = dump
-            if not more:
-                break
+            hits = len(dump.hits)
+            for page in range(1, BRAVE_PAGES + 1):
+                await pause(PROVIDER_GAP_S)
+                raw, more = await call_brave(
+                    client, keys["brave"], query.text, query.lang, page, pause
+                )
+                dump = SearchDump(
+                    query_id=query.id,
+                    provider="brave",
+                    page=page,  # type: ignore[arg-type]
+                    recorded_at=now,
+                    more_results_available=more,
+                    hits=_hits(raw, (page - 1) * SEARCH_MAX_RESULTS + 1),
+                )
+                found[search_name(dump)] = dump
+                hits += len(dump.hits)
+                if not more:
+                    break
+            unit.outcome = f"{hits} hits from tavily and brave"
     return found
 
 
@@ -498,43 +508,74 @@ async def record_sites(
     pause: Pause,
     *,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    progress: Progress | None = None,
 ) -> tuple[dict[str, SiteCandidateList], dict[str, RobotsOutcome]]:
     """Operator, sitemap and Common Crawl lists for each official domain of the plan."""
+    progress = progress or Progress()
     lists: dict[str, SiteCandidateList] = {}
     by_host: dict[str, set[str]] = {}
     budget = RequestBudget()
     crawl: Crawl | None = None
     if plan.cc_requests:
         crawl = await latest_crawl(safe)
+    progress.phase("site lists", sum(len(d) for d in plan.domains.values()))
     for exam, domains in plan.domains.items():
         exam_queries = tuple(q for q in plan.queries if q.exam == exam)
         for domain in domains:
             host = safe_hostname(domain)
-            methods: list[tuple[SiteSource, Listing, Mapping[str, str]]] = []
-            if exam_queries:
-                brave, tavily, titles = await _operator_listing(
-                    exam_queries, host, client, keys, pause
-                )
-                methods += [
-                    ("operator_brave", brave, titles),
-                    ("operator_tavily", tavily, titles),
-                ]
-            methods.append(("sitemap", await read_sitemaps(safe, robots, host), {}))
-            if crawl is None:
-                cc = Listing((), 0, False, "crawl list unavailable")
-            else:
-                cc = await read_commoncrawl(safe, crawl, host, budget, sleep=sleep)
-            methods.append(("commoncrawl", cc, {}))
-            for source, listing, titles in methods:
-                recorded = _list(exam, host, source, now, listing, titles, lexicon)
-                lists[site_name(recorded)] = recorded
-                for url, _ in recorded.candidates:
-                    by_host.setdefault(urlsplit(url).hostname or host, set()).add(url)
-    outcomes = {
-        host: await robots_outcome(safe, robots, host, sorted(urls), now)
-        for host, urls in sorted(by_host.items())
-    }
+            with progress.unit(f"{exam} {host}") as unit:
+                methods: list[tuple[SiteSource, Listing, Mapping[str, str]]] = []
+                if exam_queries:
+                    brave, tavily, titles = await _operator_listing(
+                        exam_queries, host, client, keys, pause
+                    )
+                    methods += [
+                        ("operator_brave", brave, titles),
+                        ("operator_tavily", tavily, titles),
+                    ]
+                methods.append(("sitemap", await read_sitemaps(safe, robots, host), {}))
+                if crawl is None:
+                    cc = Listing((), 0, False, "crawl list unavailable")
+                else:
+                    cc = await read_commoncrawl(safe, crawl, host, budget, sleep=sleep)
+                methods.append(("commoncrawl", cc, {}))
+                kept = 0
+                for source, listing, titles in methods:
+                    recorded = _list(exam, host, source, now, listing, titles, lexicon)
+                    lists[site_name(recorded)] = recorded
+                    kept += len(recorded.candidates)
+                    if not listing.complete:
+                        log.warning(
+                            "%s %s %s: list incomplete: %s",
+                            exam,
+                            host,
+                            source,
+                            listing.reason,
+                        )
+                    for url, _ in recorded.candidates:
+                        by_host.setdefault(urlsplit(url).hostname or host, set()).add(
+                            url
+                        )
+                unit.outcome = f"{len(methods)} lists, {kept} relevant candidates"
+    outcomes = await _robots_for(safe, robots, by_host, now, progress)
     return lists, outcomes
+
+
+async def _robots_for(
+    safe: SafeClient,
+    robots: RobotsCache,
+    by_host: Mapping[str, Collection[str]],
+    now: datetime,
+    progress: Progress,
+) -> dict[str, RobotsOutcome]:
+    """One robots outcome per host, logged per host, as each may fetch robots.txt."""
+    progress.phase("robots outcomes", len(by_host))
+    outcomes: dict[str, RobotsOutcome] = {}
+    for host, urls in sorted(by_host.items()):
+        with progress.unit(host) as unit:
+            outcomes[host] = await robots_outcome(safe, robots, host, sorted(urls), now)
+            unit.outcome = f"{len(urls)} urls checked"
+    return outcomes
 
 
 # --- hubs -----------------------------------------------------------------------------
@@ -601,10 +642,12 @@ async def record_hub(
             if refused.reason is ReasonCode.BLOCKED:
                 return result("blocked")
             if refused.reason in TRANSIENT:
+                log.warning("hub %s: %s, retrying", clean, refused.reason.value)
                 continue
             return result("unreachable")
         status = response.status
         if status >= 500:
+            log.warning("hub %s: http %s, retrying", clean, status)
             continue
         if status == 403:
             return result("blocked", status)
@@ -631,6 +674,8 @@ async def record_hubs(
     robots: RobotsCache,
     lexicon: Lexicon,
     now: datetime,
+    *,
+    progress: Progress | None = None,
 ) -> HubDump:
     """Each selected hub, then the same-site hubs ``harvest`` finds on it (one hop).
 
@@ -638,24 +683,43 @@ async def record_hubs(
     is read once per exam, however many hubs link to it. Robots outcomes cover the hub
     pages and the harvested files on those same hosts, so no extra host is contacted.
     """
+    progress = progress or Progress()
     done: dict[tuple[str, str], HubRecording] = {}
     skipped = 0
 
     async def fetch(hub: SelectedHub) -> HubRecording:
         key = (hub.exam, normalise_url(hub.url))
         if key not in done:
-            done[key] = await record_hub(safe, robots, hub, now)
+            with progress.unit(f"{hub.exam} {redact_url(hub.url)[0]}") as unit:
+                done[key] = await record_hub(safe, robots, hub, now)
+                unit.outcome = _hub_outcome(done[key])
         return done[key]
 
+    progress.phase("hub pages", len(hubs))
     selected = [await fetch(h) for h in hubs]
+    wanted_by_hub: list[tuple[SelectedHub, HubRecording, list[str]]] = []
     for hub, first in zip(hubs, selected, strict=True):
         if first.outcome != "ok":
             continue
         wanted = harvest(first.links, lexicon, base_url=first.url).hubs
         kept = [u for u in wanted if u != normalise_url(first.url)]
-        skipped += max(0, len(kept) - HUB_CHILDREN_MAX)
+        left_out = max(0, len(kept) - HUB_CHILDREN_MAX)
+        if left_out:
+            log.warning(
+                "hub %s: %s hop-1 pages left out by the %s-per-hub cap",
+                first.url,
+                left_out,
+                HUB_CHILDREN_MAX,
+            )
+        skipped += left_out
+        wanted_by_hub.append((hub, first, kept[:HUB_CHILDREN_MAX]))
+    pending = {
+        (hub.exam, normalise_url(url)) for hub, _, urls in wanted_by_hub for url in urls
+    } - set(done)
+    progress.phase("hop-1 pages", len(pending))
+    for hub, first, urls in wanted_by_hub:
         children: list[str] = []
-        for child_url in kept[:HUB_CHILDREN_MAX]:
+        for child_url in urls:
             await fetch(SelectedHub(hub.exam, child_url, hub.source, None))
             children.append(child_url)
         done[(hub.exam, normalise_url(hub.url))] = first.model_copy(
@@ -672,11 +736,13 @@ async def record_hubs(
                 for f in harvest(rec.links, lexicon, base_url=rec.url).files
                 if urlsplit(f.url).hostname == host
             )
-    outcomes = {
-        host: await robots_outcome(safe, robots, host, sorted(urls), now)
-        for host, urls in sorted(by_host.items())
-    }
+    outcomes = await _robots_for(safe, robots, by_host, now, progress)
     return HubDump({hub_name(r): r for r in done.values()}, outcomes, skipped)
+
+
+def _hub_outcome(rec: HubRecording) -> str:
+    status = "no response" if rec.status is None else f"http {rec.status}"
+    return f"{rec.outcome} ({status}), {len(rec.links)} links"
 
 
 # --- staging and publishing -----------------------------------------------------------
@@ -857,24 +923,46 @@ async def run_dump(
     now: datetime,
     pause: Pause = asyncio.sleep,
     sleep: Pause = asyncio.sleep,
+    heartbeat_s: float = HEARTBEAT_S,
 ) -> DumpResult:
     """Record, stage and publish. Approval has already been given by the caller."""
     started = time.monotonic()
+    progress = Progress()
     staging = start_staging(root, now)
+    log.info(
+        "staging in %s; nothing in %s changes until the dump is published",
+        staging,
+        root,
+    )
     try:
         searches: dict[str, SearchDump] = {}
         sites: dict[str, SiteCandidateList] = {}
         outcomes: dict[str, RobotsOutcome] = {}
         hub_dump: HubDump | None = None
-        if plan.search:
-            searches = await record_search(plan, client, keys, now, pause)
-        if plan.sites:
-            sites, outcomes = await record_sites(
-                plan, client, safe, robots, keys, lexicon, now, pause, sleep=sleep
-            )
-        if plan.record_hubs:
-            hub_dump = await record_hubs(plan.hubs, safe, robots, lexicon, now)
-            outcomes = hub_dump.outcomes
+        async with progress.heartbeat(heartbeat_s):
+            if plan.search:
+                searches = await record_search(
+                    plan, client, keys, now, pause, progress=progress
+                )
+            if plan.sites:
+                sites, outcomes = await record_sites(
+                    plan,
+                    client,
+                    safe,
+                    robots,
+                    keys,
+                    lexicon,
+                    now,
+                    pause,
+                    sleep=sleep,
+                    progress=progress,
+                )
+            if plan.record_hubs:
+                hub_dump = await record_hubs(
+                    plan.hubs, safe, robots, lexicon, now, progress=progress
+                )
+                outcomes = hub_dump.outcomes
+        log.info("recording finished; staging and publishing")
         stage_recordings(
             staging,
             searches,
@@ -888,10 +976,18 @@ async def run_dump(
         )
         before = {(x.exam, x.url) for x in read_labels(root)}
         manifest = publish(root, staging, now, lexicon, domains_by_exam)
-    except BaseException:
+    except BaseException as error:
+        log.error(
+            "dump stopped before publishing (%s); %s is untouched",
+            type(error).__name__,
+            root,
+        )
         shutil.rmtree(staging, ignore_errors=True)
         raise
     after = {(x.exam, x.url) for x in read_labels(root)}
+    log.info(
+        "published recordings %s in %.0fs", manifest[:12], time.monotonic() - started
+    )
     return DumpResult(
         searches=len(searches),
         sites=len(sites),
@@ -1030,49 +1126,61 @@ def handle_dump(args: Any, env: Mapping[str, str], now: datetime) -> int:
         )
     # A hub dump leaves the verified index alone: it is not what it records.
     verified = None if plan.record_hubs else verified_entries(env)
-    print(budget_text(plan))
-    if not sys.stdin.isatty():
-        raise NotApproved("a dump needs a person at the terminal to approve it")
-    if input("Approve this spend? [y/N] ").strip().lower() not in {"y", "yes"}:
-        raise NotApproved("the dump was not approved")
-    config = RunConfig.model_validate({"run_id": RUN_ID})
+    with run_log(root.parent / f"dump-{now:%Y%m%dT%H%M%S}.log"):
+        log.info(
+            "crawler eval dump --only %s --exam %s",
+            args.only or "(all)",
+            args.exam or "(all)",
+        )
+        log.info("plan, as shown for approval:\n%s", budget_text(plan))
+        print(budget_text(plan))
+        if not sys.stdin.isatty():
+            raise NotApproved("a dump needs a person at the terminal to approve it")
+        if input("Approve this spend? [y/N] ").strip().lower() not in {"y", "yes"}:
+            raise NotApproved("the dump was not approved")
+        log.info("approved at the terminal; starting")
+        config = RunConfig.model_validate({"run_id": RUN_ID})
 
-    async def live(reserve: Reserve) -> DumpResult:
-        async with new_client() as web, httpx.AsyncClient(timeout=30) as api:
-            slots = HostSlots(
-                reserve, SystemClock(), config.host_interval_s, config.concurrency
+        async def live(reserve: Reserve) -> DumpResult:
+            async with new_client() as web, httpx.AsyncClient(timeout=30) as api:
+                slots = HostSlots(
+                    reserve, SystemClock(), config.host_interval_s, config.concurrency
+                )
+                return await run_dump(
+                    plan,
+                    root,
+                    client=api,
+                    safe=SafeClient(web, SystemResolver(), slots),
+                    robots=RobotsCache(load_safety()),
+                    keys=keys,
+                    lexicon=load_lexicon(),
+                    domains_by_exam=domains,
+                    verified=verified,
+                    now=now,
+                )
+
+        def no_slots(host: str, interval_s: float) -> tuple[float, datetime]:
+            raise AssertionError(
+                "a search-only dump fetches nothing from official sites"
             )
-            return await run_dump(
-                plan,
-                root,
-                client=api,
-                safe=SafeClient(web, SystemResolver(), slots),
-                robots=RobotsCache(load_safety()),
-                keys=keys,
-                lexicon=load_lexicon(),
-                domains_by_exam=domains,
-                verified=verified,
-                now=now,
-            )
 
-    def no_slots(host: str, interval_s: float) -> tuple[float, datetime]:
-        raise AssertionError("a search-only dump fetches nothing from official sites")
-
-    if plan.sites or plan.record_hubs:
-        # Only fetching official pages books host slots, so only it needs the database.
-        with isolated_eval(env["PIPELINE_DSN"]) as store:
-            result = asyncio.run(live(postgres_reserve(store.slot_conn)))
-    else:
-        result = asyncio.run(live(no_slots))
-    emit(
-        args,
-        "dump",
-        {
-            "manifest": result.manifest,
-            "searches": result.searches,
-            "sites": result.sites,
-        },
-        table(result, plan),
-        now,
-    )
-    return 0
+        if plan.sites or plan.record_hubs:
+            # Only fetching official pages books host slots: only it needs the database.
+            log.info("preparing the isolated slot schema in the pipeline database")
+            with isolated_eval(env["PIPELINE_DSN"]) as store:
+                result = asyncio.run(live(postgres_reserve(store.slot_conn)))
+        else:
+            result = asyncio.run(live(no_slots))
+        log.info("summary:\n%s", table(result, plan))
+        emit(
+            args,
+            "dump",
+            {
+                "manifest": result.manifest,
+                "searches": result.searches,
+                "sites": result.sites,
+            },
+            table(result, plan),
+            now,
+        )
+        return 0

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -28,6 +29,7 @@ from crawler.evals.recall.dump import (
 from crawler.evals.recall.label import (
     LANDING_HUB,
     PAPER_HUB,
+    SelectedHub,
     answer_label,
     read_labels,
     select_hubs,
@@ -863,3 +865,114 @@ def test_a_hub_dump_for_an_exam_with_no_hub_exits_7(
 ) -> None:
     assert run_cli(dump_env(tmp_path, 1), "--only", "hubs", "--exam", "x") == 7
     assert "no hubs are selected" in capsys.readouterr().err
+
+
+# --- logs (constitution: logs for evaluation and development scripts) -----------
+
+
+def log_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name == "crawler.evals"]
+
+
+def test_a_hub_dump_logs_each_page_with_its_count_and_a_published_line(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    seed_hub_labels(world)
+    serve_hubs(world)
+    with caplog.at_level(logging.INFO, logger="crawler.evals"):
+        world.dump(hub_plan(world))
+    lines = log_lines(caplog)
+    assert any(line.startswith("staging in ") for line in lines)
+    assert "hub pages: starting, 3 to do" in lines
+    assert any(
+        line.startswith("hub pages 1 of 3  sat " + PAPER_HUB)
+        and "ok (http 200)" in line
+        for line in lines
+    )
+    assert "hop-1 pages: starting, 1 to do" in lines
+    assert any(line.startswith("hop-1 pages 1 of 1  ") for line in lines)
+    assert any(line.startswith("robots outcomes 1 of 1  ") for line in lines)
+    assert any(line.startswith("published recordings ") for line in lines)
+
+
+def test_a_blocked_and_a_retried_hub_page_are_logged_with_their_reason(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    seed_hub_labels(world)
+    serve_hubs(world)
+    world.web.add(LABELLED_HUB, b"", status=403)
+    world.web.add(LANDING_HUB, b"", status=503)
+    with caplog.at_level(logging.INFO, logger="crawler.evals"):
+        world.dump(hub_plan(world))
+    lines = log_lines(caplog)
+    assert any(f"hub {LANDING_HUB}: http 503, retrying" in line for line in lines)
+    assert any(
+        line.endswith("s") and "blocked (http 403), 0 links" in line for line in lines
+    )
+
+
+def test_hub_pages_left_out_by_the_cap_are_logged_as_a_warning(
+    world: World, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dump_module, "HUB_CHILDREN_MAX", 0)
+    seed_hub_labels(world)
+    serve_hubs(world)
+    with caplog.at_level(logging.INFO, logger="crawler.evals"):
+        world.dump(hub_plan(world))
+    warned = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert any(
+        "hop-1 pages left out by the 0-per-hub cap" in r.getMessage() for r in warned
+    )
+
+
+def test_a_logged_hub_url_has_its_secret_parameters_removed(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    hub = SelectedHub("sat", f"{LABELLED_HUB}?token=sekret-abc&page=2", "e1_label", 1)
+    with caplog.at_level(logging.INFO, logger="crawler.evals"):
+        asyncio.run(dump_module.record_hubs([hub], world.safe, RobotsCache(), LEX, T0))
+    text = "\n".join(log_lines(caplog))
+    assert "sekret-abc" not in text
+    assert f"{LABELLED_HUB}?page=2" in text
+
+
+def test_a_search_dump_logs_each_query_with_its_count(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    world.seed()
+    with caplog.at_level(logging.INFO, logger="crawler.evals"):
+        world.dump(world.plan(only="search"))
+    lines = log_lines(caplog)
+    assert "search queries: starting, 1 to do" in lines
+    assert any(
+        line.startswith("search queries 1 of 1  sat-01  ") and "hits" in line
+        for line in lines
+    )
+    assert not any(value in line for line in lines for value in KEYS.values())
+
+
+def test_a_dump_that_fails_logs_why_before_it_raises(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    world.seed()
+    world.providers.fail_after = 1  # Tavily answers, Brave hits its quota
+    with (
+        caplog.at_level(logging.INFO, logger="crawler.evals"),
+        pytest.raises(DumpFailed),
+    ):
+        world.dump(world.plan(only="search"))
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert any("FAILED DumpFailed" in line for line in errors)
+    assert any("dump stopped before publishing (DumpFailed)" in line for line in errors)
+
+
+def test_the_command_writes_its_plan_and_the_approval_result_to_a_log_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_cli(dump_env(tmp_path, 1), "--only", "search") == 3
+    capsys.readouterr()
+    (log_file,) = tmp_path.glob("dump-*.log")
+    text = log_file.read_text(encoding="utf-8")
+    assert "crawler eval dump --only search --exam (all)" in text
+    assert "plan, as shown for approval:" in text
+    assert "tv-test" not in text  # keys are never written
