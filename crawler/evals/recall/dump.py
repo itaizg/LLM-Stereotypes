@@ -104,10 +104,9 @@ from crawler.search import BRAVE_URL, QUOTA_CODES, TAVILY_URL
 STAGING_PREFIX = ".dumps-staging-"
 PROVIDER_GAP_S = 1.1  # Brave's free plan allows about one request a second
 BRAVE_PAGES = 2
-# Hop depth is 1 (R7): a hub's own same-site hubs are read, theirs are not. The cap
-# keeps one oversized index page from turning a hub run into a crawl; every page left
-# out is counted in the result, never dropped silently.
-HUB_CHILDREN_MAX = 25
+# Hop depth is 1 (R7): a hub's own same-site hubs are read, theirs are not. Every one is
+# read, never a shortened list: an expected file on a page that was not recorded could
+# not be listed or measured. Depth 1 is what bounds the run.
 # Brave's ``search_lang`` takes a bare code for most languages (ja, ko, he, en) but
 # rejects "pt" and "zh" with 422: Portuguese and Chinese need the regional tag.
 BRAVE_REGIONAL = frozenset({"pt-br", "pt-pt", "zh-hans", "zh-hant", "en-gb"})
@@ -195,9 +194,9 @@ def budget_text(plan: Plan) -> str:
         return "\n".join(
             [
                 "crawler eval dump --only hubs will fetch, at most:",
-                f"  hub pages: {len(plan.hubs)} selected, plus up to "
-                f"{HUB_CHILDREN_MAX} same-site hop-1 pages each "
-                f"(at most {len(plan.hubs) * (1 + HUB_CHILDREN_MAX)} pages in all)",
+                f"  hub pages: {len(plan.hubs)} selected, plus every same-site hop-1 "
+                "page each of them links to (one hop, no cap; the count is known only "
+                "once the hubs are read, and the log shows it as `n of N`)",
                 f"  hosts: {', '.join(hosts)}",
                 "  every fetch goes through robots.txt, the address policy and the "
                 "shared host-slot spacing; a 403 or a robots refusal is recorded as "
@@ -696,7 +695,6 @@ async def record_hub(
 class HubDump:
     recorded: dict[str, HubRecording]  # staged path -> recording
     outcomes: dict[str, RobotsOutcome]
-    skipped_children: int
 
 
 async def record_hubs(
@@ -743,23 +741,13 @@ async def record_hubs(
 
     progress.phase("hub pages", len(hubs))
     selected = await _gather(fetch(h) for h in hubs)
-    skipped = 0
     followed: list[tuple[SelectedHub, HubRecording, list[str]]] = []
     for hub, first in zip(hubs, selected, strict=True):
         if first.outcome != "ok":
             continue
         wanted = harvest(first.links, lexicon, base_url=first.url).hubs
         kept = [u for u in wanted if u != normalise_url(first.url)]
-        left_out = max(0, len(kept) - HUB_CHILDREN_MAX)
-        if left_out:
-            log.warning(
-                "hub %s: %s hop-1 pages left out by the %s-per-hub cap",
-                first.url,
-                left_out,
-                HUB_CHILDREN_MAX,
-            )
-        skipped += left_out
-        followed.append((hub, first, kept[:HUB_CHILDREN_MAX]))
+        followed.append((hub, first, kept))
     pending = {
         (hub.exam, normalise_url(url)) for hub, _, urls in followed for url in urls
     } - set(done)
@@ -786,7 +774,7 @@ async def record_hubs(
             )
     outcomes = await _robots_for(safe, robots, by_host, now, progress)
     ordered = sorted(done.values(), key=lambda r: (r.exam, r.url))
-    return HubDump({hub_name(r): r for r in ordered}, outcomes, skipped)
+    return HubDump({hub_name(r): r for r in ordered}, outcomes)
 
 
 def _hub_outcome(rec: HubRecording) -> str:
@@ -955,7 +943,6 @@ class DumpResult:
     hubs: int = 0
     hubs_blocked: int = 0
     hubs_unreachable: int = 0
-    hop_pages_left_out: int = 0
 
 
 async def run_dump(
@@ -1054,7 +1041,6 @@ async def run_dump(
         )
         if hub_dump
         else 0,
-        hop_pages_left_out=hub_dump.skipped_children if hub_dump else 0,
     )
 
 
@@ -1100,8 +1086,6 @@ def table(result: DumpResult, plan: Plan) -> str:
                 f"  hub pages recorded: {result.hubs} "
                 f"({result.hubs_blocked} blocked, "
                 f"{result.hubs_unreachable} unreachable)",
-                f"  hop-1 pages left out by the {HUB_CHILDREN_MAX}-per-hub cap: "
-                f"{result.hop_pages_left_out}",
                 "  next: fill in each hub's expected files with `crawler eval hubs`",
             ]
         )

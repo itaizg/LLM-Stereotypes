@@ -361,7 +361,8 @@ def test_size_warning_above_budget(
     monkeypatch.setattr(rec, "SIZE_WARN_BYTES", 10)
     with caplog.at_level("WARNING"):
         rec.load_tree(tmp_path)
-    assert "2 MB" in caplog.text
+    assert f"{rec.SIZE_BUDGET_MB} MB" in caplog.text
+    assert rec.SIZE_BUDGET_MB == 12
 
 
 def test_lock_excludes_a_second_writer(

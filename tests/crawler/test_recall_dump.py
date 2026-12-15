@@ -775,20 +775,23 @@ def test_a_hub_that_is_not_a_web_page_has_nothing_to_harvest(world: World) -> No
     assert (hub.outcome, hub.links) == ("unreachable", ())
 
 
-def test_one_hop_stops_at_the_cap_and_the_pages_left_out_are_counted(
-    world: World, monkeypatch: pytest.MonkeyPatch
+def test_every_hop_1_page_of_a_hub_is_recorded_however_many_there_are(
+    world: World,
 ) -> None:
-    monkeypatch.setattr(dump_module, "HUB_CHILDREN_MAX", 1)
     seed_hub_labels(world)
     serve_hubs(world)
     more = [
         (f"{ORIGIN}/practice/practice-tests/paper/p{n}", "SAT paper practice tests")
-        for n in range(3)
+        for n in range(60)
     ]
     world.web.add(PAPER_HUB, html(*more), **{"content-type": "text/html"})
-    result = world.dump(hub_plan(world))
-    assert len(hubs_by_url(world)[PAPER_HUB].children) == 1
-    assert result.hop_pages_left_out == 2
+    for link, _ in more:
+        world.web.add(link, html(), **{"content-type": "text/html"})
+    world.dump(hub_plan(world))
+    hubs = hubs_by_url(world)
+    assert len(hubs[PAPER_HUB].children) == 60
+    assert {u for u in hubs if "/paper/p" in u} == set(hubs[PAPER_HUB].children)
+    assert all(hubs[u].outcome == "ok" for u in hubs[PAPER_HUB].children)
 
 
 def test_a_page_linked_from_two_hubs_is_fetched_once(world: World) -> None:
@@ -908,20 +911,6 @@ def test_a_blocked_and_a_retried_hub_page_are_logged_with_their_reason(
     assert any(f"hub {LANDING_HUB}: http 503, retrying" in line for line in lines)
     assert any(
         line.endswith("s") and "blocked (http 403), 0 links" in line for line in lines
-    )
-
-
-def test_hub_pages_left_out_by_the_cap_are_logged_as_a_warning(
-    world: World, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(dump_module, "HUB_CHILDREN_MAX", 0)
-    seed_hub_labels(world)
-    serve_hubs(world)
-    with caplog.at_level(logging.INFO, logger="crawler.evals"):
-        world.dump(hub_plan(world))
-    warned = [r for r in caplog.records if r.levelno == logging.WARNING]
-    assert any(
-        "hop-1 pages left out by the 0-per-hub cap" in r.getMessage() for r in warned
     )
 
 

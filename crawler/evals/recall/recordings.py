@@ -42,7 +42,8 @@ from crawler.contracts import (
 log = logging.getLogger(__name__)
 
 DUMPS_DIR = Path(__file__).resolve().parents[1] / "dumps"
-SIZE_WARN_BYTES = 2 * 1024 * 1024
+SIZE_BUDGET_MB = 12  # hub pages keep every outbound link, so the tree is large
+SIZE_WARN_BYTES = SIZE_BUDGET_MB * 1024 * 1024
 # Not part of the manifest: the baseline is derived from it, and the rest are not data.
 UNHASHED = frozenset({"baseline.json", "MANIFEST.json", ".lock", "README.md"})
 
@@ -642,8 +643,9 @@ def load_tree(root: Path = DUMPS_DIR, *, verify: bool = True) -> Recordings:
     )
     if rec.size_bytes > SIZE_WARN_BYTES:
         log.warning(
-            "dumps tree is %.1f MB, above the 2 MB budget (recordings rule 5)",
+            "dumps tree is %.1f MB, above the %d MB budget (recordings rule 5)",
             rec.size_bytes / 1e6,
+            SIZE_BUDGET_MB,
         )
     return rec
 
