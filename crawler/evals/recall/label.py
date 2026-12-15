@@ -12,8 +12,12 @@ never against an older copy (recordings rules 4 and 6). A label file's hash is p
 
 from __future__ import annotations
 
+import os
+import shlex
+import subprocess
+import tempfile
 import unicodedata
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +27,7 @@ import yaml
 
 from crawler.contracts import normalise_url
 from crawler.evals.recall.recordings import (
+    ExpectedFile,
     HitLabel,
     LabelValue,
     RecordingError,
@@ -258,3 +263,133 @@ def select_hubs(rec: Recordings) -> list[SelectedHub]:
         hubs = sorted(by_exam[exam], key=lambda h: (h.rank is None, h.rank or 0, h.url))
         chosen.extend(hubs[:HUBS_PER_EXAM])
     return chosen
+
+
+# --- crawler eval hubs: people write the expected files (FR-005) ----------------------
+
+EXPECTED = "expected.yaml"
+EXPECTED_HEADER = """\
+# Expected exam files per hub (spec 005, FR-005). Written by people, never by a dump.
+# For each hub, list the files you find on the page (hop 0) or one same-site page away
+# (hop 1), from the page itself, not from what the crawler harvested:
+#   - {url: https://.../paper.pdf, role: paper, hop: 0}
+#   - {url: https://.../answers.pdf, role: key, hop: 1}
+"""
+
+
+@dataclass(frozen=True)
+class HubStatus:
+    recorded: list[SelectedHub]
+    missing: list[SelectedHub]
+
+
+def hub_status(rec: Recordings) -> HubStatus:
+    have = {normalise_url(url) for url in rec.hubs}
+    chosen = select_hubs(rec)
+    return HubStatus(
+        recorded=[h for h in chosen if normalise_url(h.url) in have],
+        missing=[h for h in chosen if normalise_url(h.url) not in have],
+    )
+
+
+def expected_template(
+    current: Mapping[str, list[ExpectedFile]], hubs: Sequence[SelectedHub]
+) -> str:
+    """The current expectations plus an empty list for each recorded hub without one.
+
+    Expectations for hubs that left the set stay, so a person's work is never lost.
+    """
+    merged = {
+        url: [f.model_dump(mode="json") for f in files]
+        for url, files in current.items()
+    }
+    for hub in hubs:
+        merged.setdefault(hub.url, [])
+    return EXPECTED_HEADER + dump_yaml(dict(sorted(merged.items())))
+
+
+def parse_expected(text: str) -> dict[str, list[ExpectedFile]]:
+    """Validate an edited ``expected.yaml``: unknown fields and bad roles fail."""
+    raw = yaml.safe_load(text) or {}
+    if not isinstance(raw, dict):
+        raise RecordingError("expected.yaml must map each hub URL to a list of files")
+    out: dict[str, list[ExpectedFile]] = {}
+    for url, files in raw.items():
+        if not isinstance(files, list):
+            raise RecordingError(f"expected files of {url} must be a list")
+        out[str(url)] = [ExpectedFile.model_validate(f) for f in files]
+    return out
+
+
+def edit_expected(
+    root: Path, rec: Recordings, editor: Callable[[Path], int]
+) -> dict[str, list[ExpectedFile]] | None:
+    """Open the expectations in an editor; save them under the lock when they validate.
+
+    The edit happens on a copy, without the lock, so a long edit never blocks a dump.
+    A copy that does not validate is kept and named in the error, so no work is lost.
+    Returns ``None`` when the person left the file unchanged.
+    """
+    status = hub_status(rec)
+    before = expected_template(rec.expected, status.recorded)
+    with tempfile.NamedTemporaryFile(
+        "w", suffix=".yaml", prefix="expected-", delete=False, encoding="utf-8"
+    ) as handle:
+        handle.write(before)
+        copy = Path(handle.name)
+    if editor(copy) != 0:
+        raise RecordingError(f"the editor failed; your copy is {copy}")
+    after = copy.read_text(encoding="utf-8")
+    if after == before:
+        copy.unlink()
+        return None
+    try:
+        expected = parse_expected(after)
+    except (RecordingError, ValueError) as error:
+        raise RecordingError(f"{error}; your edited copy is kept at {copy}") from error
+    with dumps_lock(root, notify=[WAIT_MESSAGE]):
+        replace_recording(root, EXPECTED, after)
+    copy.unlink()
+    return expected
+
+
+def run_editor(env: Mapping[str, str]) -> Callable[[Path], int]:
+    command = env.get("VISUAL") or env.get("EDITOR")
+    if not command:
+        from crawler.evals.recall.cli import Precondition
+
+        raise Precondition("set $EDITOR (or $VISUAL) to edit expected.yaml")
+
+    def edit(path: Path) -> int:
+        return subprocess.call([*shlex.split(command), str(path)])
+
+    return edit
+
+
+def handle_hubs(args: Any, env: Any, now: datetime) -> int:
+    """``crawler eval hubs``: makes no request and spends nothing."""
+    from crawler.evals.recall.cli import dumps_root
+    from crawler.evals.recall.recordings import load_tree
+
+    root = dumps_root(env)
+    rec = load_tree(root)
+    status = hub_status(rec)
+    print(f"hub set: {len(status.recorded) + len(status.missing)} hubs")
+    for hub in [*status.recorded, *status.missing]:
+        mark = "recorded" if hub in status.recorded else "MISSING "
+        rank = "anchor" if hub.rank is None and hub.source == "anchor" else hub.rank
+        print(f"  {mark}  {hub.exam:<13} rank {rank!s:<6} {printable(hub.url)}")
+    if status.missing:
+        print(
+            f"{len(status.missing)} hubs have no recording yet; record them with:\n"
+            "  uv run --extra crawler --extra pipeline crawler eval dump --only hubs"
+        )
+    if not status.recorded:
+        return 0
+    saved = edit_expected(root, rec, run_editor({**os.environ, **env}))
+    print(
+        "expected.yaml unchanged"
+        if saved is None
+        else (f"saved expected files for {sum(1 for v in saved.values() if v)} hubs")
+    )
+    return 0

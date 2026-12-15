@@ -121,7 +121,7 @@ description: "Task list for Crawler Search Recall (spec 005)"
 ### Implementation for User Story 2
 
 - [X] T034 [US2] Implement `harvest(links, lexicon, base_url)` in `crawler/harvest.py` (no per-page limit; documents always kept) as a pure function; do not wire it into the crawler yet (that is T058) (FR-014)
-- [ ] T035 [US2] Implement hub selection (up to 5 per exam by best rank from confirmed `hub` labels, plus the two College Board anchor pages, blocked hubs kept) and `crawler eval hubs` (lists missing recordings, opens `expected.yaml` in `$EDITOR`, under the dumps lock) in `crawler/evals/recall/label.py` and `crawler/cli.py` (FR-005a)
+- [X] T035 [US2] Implement hub selection (up to 5 per exam by best rank from confirmed `hub` labels, plus the two College Board anchor pages, blocked hubs kept) and `crawler eval hubs` (lists missing recordings, opens `expected.yaml` in `$EDITOR`, under the dumps lock) in `crawler/evals/recall/label.py` and `crawler/cli.py` (FR-005a)
 - [ ] T036 [US2] Implement `dump --only hubs` in `crawler/evals/recall/dump.py`: record links, anchor text, status codes, robots outcomes and verdicts of hub files; never writes `expected.yaml` (FR-005)
 - [X] T037 [US2] Implement the E2 metrics in `crawler/evals/recall/e2.py` (FR-006): replay hubs through `harvest`, score against `expected.yaml`, count hops, report blocked hubs; wire `crawler eval e2`
 - [ ] T038 [US2] **Maintainer step**: run `crawler eval hubs`, then `crawler eval dump --only hubs`, then fill in each hub's expected files (College Board paper page: its 54 PDFs); commit
