@@ -28,7 +28,15 @@ import asyncio
 import os
 import shutil
 import time
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Collection,
+    Coroutine,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -561,6 +569,22 @@ async def record_sites(
     return lists, outcomes
 
 
+async def _gather[T](work: Iterable[Coroutine[Any, Any, T]]) -> list[T]:
+    """``asyncio.gather`` that stops its siblings when one fails, then re-raises it.
+
+    A dump that fails must stop fetching at once, and its caller must see the failure
+    itself (``DumpFailed``, ``RecordingError``), not an ``ExceptionGroup`` around it.
+    """
+    tasks = [asyncio.ensure_future(item) for item in work]
+    try:
+        return await asyncio.gather(*tasks)
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+
+
 async def _robots_for(
     safe: SafeClient,
     robots: RobotsCache,
@@ -568,14 +592,21 @@ async def _robots_for(
     now: datetime,
     progress: Progress,
 ) -> dict[str, RobotsOutcome]:
-    """One robots outcome per host, logged per host, as each may fetch robots.txt."""
+    """One robots outcome per host, hosts in parallel (one host's URLs in order).
+
+    A host reads its own robots.txt once, so hosts never contend; the host slots keep
+    each host's requests apart and cap the requests in flight overall.
+    """
     progress.phase("robots outcomes", len(by_host))
-    outcomes: dict[str, RobotsOutcome] = {}
-    for host, urls in sorted(by_host.items()):
+
+    async def one(host: str, urls: Collection[str]) -> tuple[str, RobotsOutcome]:
         with progress.unit(host) as unit:
-            outcomes[host] = await robots_outcome(safe, robots, host, sorted(urls), now)
+            outcome = await robots_outcome(safe, robots, host, sorted(urls), now)
             unit.outcome = f"{len(urls)} urls checked"
-    return outcomes
+        return host, outcome
+
+    pairs = await _gather(one(host, urls) for host, urls in sorted(by_host.items()))
+    return dict(pairs)
 
 
 # --- hubs -----------------------------------------------------------------------------
@@ -682,22 +713,38 @@ async def record_hubs(
     ``children`` lists the hop-1 pages that were recorded, as E2 looks them up. A page
     is read once per exam, however many hubs link to it. Robots outcomes cover the hub
     pages and the harvested files on those same hosts, so no extra host is contacted.
+
+    Different hosts are fetched in parallel; one host's pages go one at a time, in the
+    order they were asked for. That is the politeness the host slots enforce anyway
+    (one request per host per interval), so a lock per host costs no time and keeps a
+    host's robots.txt to a single read. The recordings do not depend on the order in
+    which pages finish.
     """
     progress = progress or Progress()
     done: dict[tuple[str, str], HubRecording] = {}
-    skipped = 0
+    started: dict[tuple[str, str], asyncio.Future[HubRecording]] = {}
+    host_locks: dict[str, asyncio.Lock] = {}
 
-    async def fetch(hub: SelectedHub) -> HubRecording:
-        key = (hub.exam, normalise_url(hub.url))
-        if key not in done:
+    async def load(hub: SelectedHub, key: tuple[str, str]) -> HubRecording:
+        host = urlsplit(hub.url).hostname or ""
+        async with host_locks.setdefault(host, asyncio.Lock()):
             with progress.unit(f"{hub.exam} {redact_url(hub.url)[0]}") as unit:
                 done[key] = await record_hub(safe, robots, hub, now)
                 unit.outcome = _hub_outcome(done[key])
         return done[key]
 
+    async def fetch(hub: SelectedHub) -> HubRecording:
+        key = (hub.exam, normalise_url(hub.url))
+        if key in done:
+            return done[key]
+        if key not in started:
+            started[key] = asyncio.ensure_future(load(hub, key))
+        return await started[key]
+
     progress.phase("hub pages", len(hubs))
-    selected = [await fetch(h) for h in hubs]
-    wanted_by_hub: list[tuple[SelectedHub, HubRecording, list[str]]] = []
+    selected = await _gather(fetch(h) for h in hubs)
+    skipped = 0
+    followed: list[tuple[SelectedHub, HubRecording, list[str]]] = []
     for hub, first in zip(hubs, selected, strict=True):
         if first.outcome != "ok":
             continue
@@ -712,18 +759,19 @@ async def record_hubs(
                 HUB_CHILDREN_MAX,
             )
         skipped += left_out
-        wanted_by_hub.append((hub, first, kept[:HUB_CHILDREN_MAX]))
+        followed.append((hub, first, kept[:HUB_CHILDREN_MAX]))
     pending = {
-        (hub.exam, normalise_url(url)) for hub, _, urls in wanted_by_hub for url in urls
+        (hub.exam, normalise_url(url)) for hub, _, urls in followed for url in urls
     } - set(done)
     progress.phase("hop-1 pages", len(pending))
-    for hub, first, urls in wanted_by_hub:
-        children: list[str] = []
-        for child_url in urls:
-            await fetch(SelectedHub(hub.exam, child_url, hub.source, None))
-            children.append(child_url)
+    await _gather(
+        fetch(SelectedHub(hub.exam, url, hub.source, None))
+        for hub, _, urls in followed
+        for url in urls
+    )
+    for hub, first, urls in followed:
         done[(hub.exam, normalise_url(hub.url))] = first.model_copy(
-            update={"children": tuple(children)}
+            update={"children": tuple(urls)}
         )
     by_host: dict[str, set[str]] = {}
     for rec in done.values():
@@ -737,7 +785,8 @@ async def record_hubs(
                 if urlsplit(f.url).hostname == host
             )
     outcomes = await _robots_for(safe, robots, by_host, now, progress)
-    return HubDump({hub_name(r): r for r in done.values()}, outcomes, skipped)
+    ordered = sorted(done.values(), key=lambda r: (r.exam, r.url))
+    return HubDump({hub_name(r): r for r in ordered}, outcomes, skipped)
 
 
 def _hub_outcome(rec: HubRecording) -> str:

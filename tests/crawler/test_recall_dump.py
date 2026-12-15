@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -976,3 +976,139 @@ def test_the_command_writes_its_plan_and_the_approval_result_to_a_log_file(
     assert "crawler eval dump --only search --exam (all)" in text
     assert "plan, as shown for approval:" in text
     assert "tv-test" not in text  # keys are never written
+
+
+# --- hubs on different hosts run in parallel -------------------------------------
+
+
+def parallel_world(
+    world: World,
+    handler: Callable[[httpx.Request], Coroutine[None, None, httpx.Response]],
+) -> None:
+    """Route the world's safe client through an async handler that can hold requests."""
+    clock = VirtualClock()
+    world.safe = SafeClient(
+        httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        FakeResolver(),
+        HostSlots(FakeReserve(clock), clock, 5.0, 4),
+        monotonic=clock.now,
+    )
+
+
+def hub_on(host: str, path: str = "/hub") -> SelectedHub:
+    return SelectedHub("sat", f"https://{host}{path}", "e1_label", 1)
+
+
+def serve_page(world: World, host: str, path: str = "/hub") -> None:
+    world.web.add(
+        f"https://{host}{path}",
+        html((f"https://{host}/media/sat-practice-test.pdf", "Practice Test")),
+        **{"content-type": "text/html"},
+    )
+
+
+def test_hubs_on_different_hosts_are_fetched_at_the_same_time(world: World) -> None:
+    gate = asyncio.Barrier(2)
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/hub":
+            # Each hub waits for the other: a sequential dump never gets past the first.
+            await asyncio.wait_for(gate.wait(), 1)
+        return world.web.handler(request)
+
+    parallel_world(world, handler)
+    serve_page(world, "a.example")
+    serve_page(world, "b.example")
+    result = asyncio.run(
+        dump_module.record_hubs(
+            [hub_on("a.example"), hub_on("b.example")],
+            world.safe,
+            RobotsCache(),
+            LEX,
+            T0,
+        )
+    )
+    assert {r.outcome for r in result.recorded.values()} == {"ok"}
+    assert set(result.outcomes) == {"a.example", "b.example"}
+
+
+def test_one_host_is_fetched_one_page_at_a_time_and_its_robots_file_once(
+    world: World,
+) -> None:
+    in_flight = {"now": 0, "most": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/hub"):
+            in_flight["now"] += 1
+            in_flight["most"] = max(in_flight["most"], in_flight["now"])
+            await asyncio.sleep(0.01)
+            in_flight["now"] -= 1
+        return world.web.handler(request)
+
+    parallel_world(world, handler)
+    serve_page(world, "a.example", "/hub1")
+    serve_page(world, "a.example", "/hub2")
+    serve_page(world, "a.example", "/hub3")
+    hubs = [hub_on("a.example", f"/hub{n}") for n in (1, 2, 3)]
+    asyncio.run(dump_module.record_hubs(hubs, world.safe, RobotsCache(), LEX, T0))
+    assert in_flight["most"] == 1
+    robots_reads = [u for u in world.web.log if u.endswith("/robots.txt")]
+    assert robots_reads == ["https://a.example/robots.txt"]
+
+
+def test_the_recordings_do_not_depend_on_which_host_answers_first(
+    world: World,
+) -> None:
+    def run(slow_host: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+        async def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/hub" and request.headers["host"] == slow_host:
+                await asyncio.sleep(0.02)
+            return world.web.handler(request)
+
+        parallel_world(world, handler)
+        serve_page(world, "a.example")
+        serve_page(world, "b.example")
+        out = asyncio.run(
+            dump_module.record_hubs(
+                [hub_on("a.example"), hub_on("b.example")],
+                world.safe,
+                RobotsCache(),
+                LEX,
+                T0,
+            )
+        )
+        # Lists, not dicts: the order the recordings come back in must hold too.
+        return (
+            [(n, r.model_dump_json()) for n, r in out.recorded.items()],
+            [(h, o.model_dump_json()) for h, o in out.outcomes.items()],
+        )
+
+    assert run("a.example") == run("b.example")
+
+
+def test_a_failure_on_one_host_stops_the_others_and_is_raised_as_itself(
+    world: World,
+) -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/hub":
+            if request.headers["host"] == "a.example":
+                raise RuntimeError("boom")
+            await asyncio.sleep(30)  # b.example would take far longer than the test
+        return world.web.handler(request)
+
+    parallel_world(world, handler)
+    serve_page(world, "a.example")
+    serve_page(world, "b.example")
+    with pytest.raises(RuntimeError, match="boom"):
+        asyncio.run(
+            asyncio.wait_for(
+                dump_module.record_hubs(
+                    [hub_on("a.example"), hub_on("b.example")],
+                    world.safe,
+                    RobotsCache(),
+                    LEX,
+                    T0,
+                ),
+                5,
+            )
+        )
