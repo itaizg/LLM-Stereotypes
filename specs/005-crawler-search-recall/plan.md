@@ -69,7 +69,7 @@ enforced before parsing.
 **Storage**:
 - **Committed, under `crawler/evals/dumps/`:** the query set, search dumps, site lists,
   labels, hubs, verdicts, robots outcomes, `MANIFEST.json` and `baseline.json`. The tree
-  stays under 12 MB (hub pages keep every link; see recordings contract rule 5).
+  stays under 200 MB (hub pages keep every link; 17 MB at 727 hub pages; see recordings contract rule 5).
 - **Local, never committed:** E0 reads the pipeline blob store (`.pipeline-data/raw/`)
   and ledger, approved sources only, and adds nothing to it. `dumps/.lock` and the
   dump's staging directory are gitignored.

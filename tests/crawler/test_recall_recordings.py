@@ -362,7 +362,7 @@ def test_size_warning_above_budget(
     with caplog.at_level("WARNING"):
         rec.load_tree(tmp_path)
     assert f"{rec.SIZE_BUDGET_MB} MB" in caplog.text
-    assert rec.SIZE_BUDGET_MB == 12
+    assert rec.SIZE_BUDGET_MB == 200
 
 
 def test_lock_excludes_a_second_writer(

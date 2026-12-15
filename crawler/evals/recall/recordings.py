@@ -42,7 +42,9 @@ from crawler.contracts import (
 log = logging.getLogger(__name__)
 
 DUMPS_DIR = Path(__file__).resolve().parents[1] / "dumps"
-SIZE_BUDGET_MB = 12  # hub pages keep every outbound link, so the tree is large
+SIZE_BUDGET_MB = (
+    200  # hub pages keep every outbound link: the tree was 17 MB at 727 hubs
+)
 SIZE_WARN_BYTES = SIZE_BUDGET_MB * 1024 * 1024
 # Not part of the manifest: the baseline is derived from it, and the rest are not data.
 UNHASHED = frozenset({"baseline.json", "MANIFEST.json", ".lock", "README.md"})

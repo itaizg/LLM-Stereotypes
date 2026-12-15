@@ -72,7 +72,7 @@ crawler/evals/dumps/
      file at publish time;
    - a new URL gets a suggestion with `confirmed: false`;
    - labels for URLs no longer present stay, but count nowhere.
-5. **Size.** The whole tree should stay under 12 MB. The loader warns above that. A hub
+5. **Size.** The whole tree should stay under 200 MB. The loader warns above that. A hub
    page keeps every outbound link with its anchor (so a later lexicon change can be
    replayed), and every hop-1 page of a hub is recorded: that is most of the size. Site
    lists keep only relevant URLs, but they keep **every** relevant URL. A list is never
