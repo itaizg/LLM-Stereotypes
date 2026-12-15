@@ -115,11 +115,12 @@ description: "Task list for Crawler Search Recall (spec 005)"
 ### Tests for User Story 2
 
 - [ ] T032 [P] [US2] Write `tests/crawler/test_harvest.py`: every exam link returned with no per-page limit, document-extension links kept without exam terms, HTML links kept only with exam terms in anchor or path, relevance rule shared with E1, depth and `merge_found` smallest-depth rule, answer/paper link pairing
+  - Note (2026-12-15): the `merge_found` smallest-depth test belongs with T054 (US4), where `merge_found` is built. Pairing is open: the spec says a paper and its key are "linked to each other" but defines no matching rule or field; awaiting the maintainer's choice.
 - [ ] T033 [P] [US2] Write `tests/crawler/test_recall_e2.py`: recall/precision against `expected.yaml`, hop counts (landing page → paper page at hop 1), blocked hub listed and excluded from recall, never silently skipped
 
 ### Implementation for User Story 2
 
-- [ ] T034 [US2] Implement `harvest(links, lexicon, base_url)` in `crawler/harvest.py` (no per-page limit; documents always kept) as a pure function; do not wire it into the crawler yet (that is T058) (FR-014)
+- [X] T034 [US2] Implement `harvest(links, lexicon, base_url)` in `crawler/harvest.py` (no per-page limit; documents always kept) as a pure function; do not wire it into the crawler yet (that is T058) (FR-014)
 - [ ] T035 [US2] Implement hub selection (up to 5 per exam by best rank from confirmed `hub` labels, plus the two College Board anchor pages, blocked hubs kept) and `crawler eval hubs` (lists missing recordings, opens `expected.yaml` in `$EDITOR`, under the dumps lock) in `crawler/evals/recall/label.py` and `crawler/cli.py` (FR-005a)
 - [ ] T036 [US2] Implement `dump --only hubs` in `crawler/evals/recall/dump.py`: record links, anchor text, status codes, robots outcomes and verdicts of hub files; never writes `expected.yaml` (FR-005)
 - [ ] T037 [US2] Implement the E2 metrics in `crawler/evals/recall/e2.py` (FR-006): replay hubs through `harvest`, score against `expected.yaml`, count hops, report blocked hubs; wire `crawler eval e2`
