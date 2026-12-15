@@ -1,0 +1,68 @@
+{
+  "candidates": [
+    [
+      "https://www.nite.org.il/wp-content/uploads/2020/09/psychometric_sept_2018_acc.pdf",
+      "בחינה פסיכומטרית להתנסות עברית 2018 מועד סתיו"
+    ],
+    [
+      "https://www.nite.org.il/wp-content/uploads/2020/12/psychometric_autumn_2020_acc.pdf",
+      "בחינה פסיכומטרית להתנסות עברית 2020 מועד סתיו"
+    ],
+    [
+      "https://www.nite.org.il/wp-content/uploads/2020/12/psychometric_spring_2020_acc_1.pdf",
+      "בחינה פסיכומטרית להתנסות עברית 2020 מועד אביב"
+    ],
+    [
+      "https://www.nite.org.il/wp-content/uploads/2020/12/psychometric_winter_2019_acc_1.pdf",
+      "בחינה פסיכומטרית להתנסות עברית 2019 מועד חורף"
+    ],
+    [
+      "https://www.nite.org.il/wp-content/uploads/2021/01/psychometric_winter_2020_acc-1.pdf",
+      "בחינה פסיכומטרית להתנסות עברית 2020 מועד חורף"
+    ],
+    [
+      "https://www.nite.org.il/wp-content/uploads/2021/10/psychometric_autumn_2021_acc.pdf",
+      "בחינה פסיכומטרית להתנסות עברית 2021 מועד סתיו"
+    ],
+    [
+      "https://www.nite.org.il/wp-content/uploads/2022/08/psychometric_summer_2022_acc.pdf",
+      "בחינה פסיכומטרית להתנסות - מועד קיץ 2022"
+    ],
+    [
+      "https://www.nite.org.il/wp-content/uploads/2023/08/psychometric_summer_2023_acc.pdf",
+      "בחינה פסיכומטרית להתנסות - מועד קיץ 2023"
+    ],
+    [
+      "https://www.nite.org.il/wp-content/uploads/2024/05/psychometric_spring_2024_acc.pdf",
+      "בחינה פסיכומטרית להתנסות - אביב 2024"
+    ],
+    [
+      "https://www.nite.org.il/wp-content/uploads/2024/08/psychometric_summer_2024_acc.pdf",
+      "בחינה פסיכומטרית להתנסות - מועד קיץ 2024"
+    ],
+    [
+      "https://www.nite.org.il/wp-content/uploads/2024/10/psychometric_autumn_2024_acc.pdf",
+      "בחינה פסיכומטרית להתנסות - סתיו 2024"
+    ],
+    [
+      "https://www.nite.org.il/wp-content/uploads/2025/05/psychometric_spring_2025_acc.pdf",
+      "בחינה פסיכומטרית בחינה פסיכומטרית להתנסות להתנסות עברית עברית 2025"
+    ],
+    [
+      "https://www.nite.org.il/wp-content/uploads/2026/01/psychometric_winter_2025_acc.pdf",
+      "בחינה פסיכומטרית להתנסות - מועד חורף 2025"
+    ],
+    [
+      "https://www.nite.org.il/wp-content/uploads/2026/08/psychometric_summer_2026.pdf",
+      "בחינה פסיכומטרית להתנסות - מועד קיץ 2026"
+    ]
+  ],
+  "complete": true,
+  "crawl_id": null,
+  "domain": "www.nite.org.il",
+  "exam": "psychometric",
+  "incomplete_reason": null,
+  "recorded_at": "2026-12-12T19:39:42.508524Z",
+  "source": "operator_brave",
+  "total_listed": 19
+}

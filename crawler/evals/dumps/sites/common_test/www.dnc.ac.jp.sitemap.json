@@ -1,0 +1,48 @@
+{
+  "candidates": [
+    [
+      "https://www.dnc.ac.jp/about/kisoku/wa/test.html",
+      null
+    ],
+    [
+      "https://www.dnc.ac.jp/disclosure/other/eigo_seiseki_system/en_youken_test.html",
+      null
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/daigakunyugakukibousyagakuryokuhyoka/pre-test/",
+      null
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/daigakunyugakukibousyagakuryokuhyoka/pre-test/index.html",
+      null
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/daigakunyugakukibousyagakuryokuhyoka/pre-test/pre-test_h29.html",
+      null
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/daigakunyugakukibousyagakuryokuhyoka/pre-test/pre-test_h29_01.html",
+      null
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/daigakunyugakukibousyagakuryokuhyoka/pre-test/pre-test_h30.html",
+      null
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/daigakunyugakukibousyagakuryokuhyoka/pre-test/pre-test_h30_1110.html",
+      null
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/daigakunyugakukibousyagakuryokuhyoka/pre-test/pre-test_h30_1111.html",
+      null
+    ]
+  ],
+  "complete": true,
+  "crawl_id": null,
+  "domain": "www.dnc.ac.jp",
+  "exam": "common_test",
+  "incomplete_reason": null,
+  "recorded_at": "2026-12-12T19:39:42.508524Z",
+  "source": "sitemap",
+  "total_listed": 423
+}

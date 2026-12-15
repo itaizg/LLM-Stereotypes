@@ -1,0 +1,84 @@
+{
+  "candidates": [
+    [
+      "http://fx.xwapp.moe.gov.cn/article/202306/64800225ebf50d603fbc0051.html",
+      "2023年高考作文试题解析"
+    ],
+    [
+      "http://fx.xwapp.moe.gov.cn/article/202406/6662af88813bc8035af97f4e.html",
+      "2024年高考语文全国卷作文试题解析"
+    ],
+    [
+      "http://fx.xwapp.moe.gov.cn/article/202406/6662b2a3813bc8035af97f50.html",
+      "2024年全国高考语文试题评析"
+    ],
+    [
+      "http://www.moe.gov.cn/fbh/live/2022/54835/mtbd/202209/t20220915_661506.html",
+      "[封面新闻]高考命题如何优化？教育考试院：增强试题开放性 减少死记硬背 - 中华人民共和国教育部政府门户网站"
+    ],
+    [
+      "http://www.moe.gov.cn/jyb_xwfb/s5147/202007/t20200708_470708.html",
+      "高考命题组详解出题思路：重点考查语文素养 - 中华人民共和国教育部政府门户网站"
+    ],
+    [
+      "http://www.moe.gov.cn/jyb_xwfb/s5147/202007/t20200708_470709.html",
+      "高考命题组详解出题思路：重视数学本质 - 中华人民共和国教育部政府门户网站"
+    ],
+    [
+      "http://www.moe.gov.cn/jyb_xwfb/s5147/202106/t20210609_536838.html",
+      "注重综合能力 加强学以致用——教育部考试中心命题专家评析2021年高考物理试题 - 中华人民共和国教育部政府门户网站"
+    ],
+    [
+      "http://www.moe.gov.cn/jyb_xwfb/xw_zt/moe_357/2021/2021_zt12/gonglue/xuexi/202105/t20210528_534005.html",
+      "地理：归类研究高考真题，提升复习效率 - 中华人民共和国教育部政府门户网站"
+    ],
+    [
+      "http://www.moe.gov.cn/jyb_xwfb/xw_zt/moe_357/2025/2025_zt10/ykjn/202506/t20250604_1193003.html",
+      "九、网上关于高考的信息很多，如何辨别真伪？ - 中华人民共和国教育部政府门户网站"
+    ],
+    [
+      "http://www.moe.gov.cn/jyb_xwfb/xw_zt/moe_357/2026/2026_zt08/mtbd/202606/t20260608_1439853.html",
+      "今年高考命题有何特点 - 中华人民共和国教育部政府门户网站"
+    ],
+    [
+      "http://www.moe.gov.cn/jyb_xxgk/xxgk/zhengce/guizhang/202112/P020211208542842566699.pdf",
+      "高等教育自学考试命题工作规定"
+    ],
+    [
+      "https://dxs.moe.gov.cn/zx/a/hd_sxjm_dxsx_dxsxmnsj/211225/1743171.shtml",
+      "模拟试卷：高等数学（上） - 大学数学模拟试卷 - 中国大学生在线"
+    ],
+    [
+      "https://fx.xwapp.moe.gov.cn/article/202306/647ffe5cebf50d603fbc004d.html",
+      "2023年高考语文试题评析"
+    ],
+    [
+      "https://fx.xwapp.moe.gov.cn/article/202406/6662b2a3813bc8035af97f50.html",
+      "2024年全国高考语文试题评析"
+    ],
+    [
+      "https://hudong.moe.gov.cn/jyb_xwfb/s5147/202106/t20210609_536838.html",
+      "注重综合能力 加强学以致用——教育部考试中心命题专家评析2021年高考物理试题 - 中华人民共和国教育部政府门户网站"
+    ],
+    [
+      "https://www.moe.gov.cn/jyb_xwfb/s5147/202007/t20200708_470708.html",
+      "高考命题组详解出题思路：重点考查语文素养 - 中华人民共和国教育部政府门户网站"
+    ],
+    [
+      "https://www.moe.gov.cn/jyb_xwfb/s5147/202106/t20210609_536838.html",
+      "注重综合能力 加强学以致用——教育部考试中心命题专家评析2021年高考物理试题 - 中华人民共和国教育部政府门户网站"
+    ],
+    [
+      "https://www.moe.gov.cn/jyb_xwfb/xw_zt/moe_357/2026/2026_zt08/mtbd/202606/t20260608_1439853.html",
+      "今年高考命题有何特点 - 中华人民共和国教育部政府门户网站"
+    ]
+  ],
+  "complete": true,
+  "crawl_id": null,
+  "domain": "www.moe.gov.cn",
+  "exam": "gaokao",
+  "incomplete_reason": null,
+  "recorded_at": "2026-12-12T19:39:42.508524Z",
+  "source": "operator_tavily",
+  "total_listed": 20
+}

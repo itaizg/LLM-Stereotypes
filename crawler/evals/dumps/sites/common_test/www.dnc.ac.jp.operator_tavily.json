@@ -1,0 +1,64 @@
+{
+  "candidates": [
+    [
+      "https://www.dnc.ac.jp/albums/72/abm00001154.pdf",
+      "試験問題冊子の注意事項等について（令和 3 年度大学入学共通テスト）"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/733/abm00005086.pdf",
+      "試験問題冊子の注意事項及び解答用紙の様式について"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=2115&f=abm00017511.pdf&n=07_%EF%BC%88%E8%B3%87%E6%96%99%EF%BC%97%EF%BC%89%E4%BB%A4%E5%92%8C9%E5%B9%B4%E5%BA%A6%E5%A4%A7%E5%AD%A6%E5%85%A5%E5%AD%A6%E5%85%B1%E9%80%9A%E3%83%86%E3%82%B9%E3%83%88%E5%AE%9F%E6%96%BD%E5%A4%A7%E7%B6%B1.pdf",
+      "07_（資料７）令和9年度大学入学共通テスト実施大綱.pdf"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=2124&f=abm00017365.pdf&n=%E4%BB%A4%E5%92%8C10%E5%B9%B4%E5%BA%A6%E5%A4%A7%E5%AD%A6%E5%85%A5%E5%AD%A6%E8%80%85%E9%81%B8%E6%8A%9C%E3%81%AB%E4%BF%82%E3%82%8B%E5%A4%A7%E5%AD%A6%E5%85%A5%E5%AD%A6%E5%85%B1%E9%80%9A%E3%83%86%E3%82%B9%E3%83%88%E5%95%8F%E9%A1%8C%E4%BD%9C%E6%88%90%E6%96%B9%E9%87%9D.pdf",
+      "[PDF] 令和 10 年度大学入学者選抜に係る大学入学共通テスト問題作成方針"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=72&f=abm00001452.pdf&n=%E4%BB%A4%E5%92%8C%EF%BC%93%E5%B9%B4%E5%BA%A6%E5%A4%A7%E5%AD%A6%E5%85%A5%E5%AD%A6%E5%85%B1%E9%80%9A%E3%83%86%E3%82%B9%E3%83%88%E5%AE%9F%E6%96%BD%E7%B5%90%E6%9E%9C%E3%81%AE%E6%A6%82%E8%A6%81.pdf",
+      "[PDF] 1 令和3年度大学入学共通テスト実施結果の概要"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=768&f=abm00005499.pdf&n=%E4%BB%A4%E5%92%8C%EF%BC%97%E5%B9%B4%E5%BA%A6%E5%A4%A7%E5%AD%A6%E5%85%A5%E5%AD%A6%E5%85%B1%E9%80%9A%E3%83%86%E3%82%B9%E3%83%88%E5%AE%9F%E6%96%BD%E7%B5%90%E6%9E%9C%E3%81%AE%E6%A6%82%E8%A6%81.pdf",
+      "[PDF] 1 令和7年度大学入学共通テスト実施結果の概要"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/faq.html",
+      "令和９年度 大学入学共通テストＱ＆Ａ | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/faq.html?s=06",
+      "令和９年度 大学入学共通テストＱ＆Ａ | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kako_shiken_jouhou/r6/index.html",
+      "令和６年度試験 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kako_shiken_jouhou/r7/index.html",
+      "令和７年度試験 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/shiken_jouhou/r10",
+      "令和10年度試験 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/shiken_jouhou/r9",
+      "令和９年度試験 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/news/albums/abm.php?d=514&f=abm00006109.pdf&n=%EF%BC%88%E5%A0%B1%E9%81%93%E7%99%BA%E8%A1%A8%E8%B3%87%E6%96%99%EF%BC%89%E4%BB%A4%E5%92%8C%EF%BC%98%E5%B9%B4%E5%BA%A6%E5%A4%A7%E5%AD%A6%E5%85%A5%E5%AD%A6%E5%85%B1%E9%80%9A%E3%83%86%E3%82%B9%E3%83%88_%E5%AE%9F%E6%96%BD%E7%B5%90%E6%9E%9C%E3%81%AE%E6%A6%82%E8%A6%81.pdf",
+      "[PDF] 令和8年度大学入学共通テスト - プレス発表資料"
+    ]
+  ],
+  "complete": true,
+  "crawl_id": null,
+  "domain": "www.dnc.ac.jp",
+  "exam": "common_test",
+  "incomplete_reason": null,
+  "recorded_at": "2026-12-12T19:39:42.508524Z",
+  "source": "operator_tavily",
+  "total_listed": 20
+}

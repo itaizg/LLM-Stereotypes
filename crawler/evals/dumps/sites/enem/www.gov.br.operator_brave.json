@@ -1,0 +1,68 @@
+{
+  "candidates": [
+    [
+      "http://www.educadores.diaadia.pr.gov.br/modules/conteudo/conteudo.php?conteudo=725",
+      "Enem - Provas Edições Anteriores - Educadores"
+    ],
+    [
+      "http://www.matematica.seed.pr.gov.br/modules/conteudo/conteudo.php?conteudo=312",
+      "Enem - Exames Anteriores - Disciplina - Matemática"
+    ],
+    [
+      "http://www.portugues.seed.pr.gov.br/modules/conteudo/conteudo.php?conteudo=1304",
+      "Enem - Exames Anteriores - Disciplina - Lingua Portuguesa"
+    ],
+    [
+      "http://www.quimica.seed.pr.gov.br/modules/conteudo/conteudo.php?conteudo=216",
+      "Enem - Provas edições anteriores - Disciplina - Química"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2016/2016_PV_impresso_D1_CD1.pdf",
+      "Caderno 1 · Azul - EXAME NACIONAL DO ENSINO MÉDIO"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2017/2017_PV_impresso_D1_CD1.pdf",
+      "PROVA DE LINGUAGENS, CÓDIGOS E SUAS TECNOLOGIAS E REDAÇÃO"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2017/2017_PV_impresso_D2_CD7.pdf",
+      "PROVA DE CIÊNCIAS DA NATUREZA E SUAS TECNOLOGIAS"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2018/1DIA_01_AZUL_BAIXA.pdf",
+      "Caderno 1 . AZUL - EXAME NACIONAL DO ENSINO MÉDIO"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2018/1DIA_AMPLIADA_01_AZUL_BAIXA.pdf",
+      "Prova azul (ampliada) - EXAME NACIONAL DO ENSINO MÉDIO"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2018/2018_PV_impresso_D1_CD1.pdf",
+      "Enem de 2018 - EXAME NACIONAL DO ENSINO MÉDIO"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2018/2DIA_07_AZUL_BAIXA.pdf",
+      "LEIA ATENTAMENTE AS INSTRUÇÕES SEGUINTES: 1. Este CADERNO DE QUESTÕES contém 90"
+    ],
+    [
+      "https://download.inep.gov.br/enem/provas_e_gabaritos/2023_PV_impresso_D1_CD1.pdf",
+      "EXAME NACIONAL DO ENSINO MÉDIO"
+    ],
+    [
+      "https://educa.ibge.gov.br/jovens/materias-especiais/22657-ibge-no-enem.html",
+      "IBGE no ENEM | Educa | Jovens - IBGE"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/enem/provas-e-gabaritos",
+      "Provas e Gabaritos — Instituto Nacional de Estudos e Pesquisas Educacionais Anísio Teixeira | Inep"
+    ]
+  ],
+  "complete": true,
+  "crawl_id": null,
+  "domain": "www.gov.br",
+  "exam": "enem",
+  "incomplete_reason": null,
+  "recorded_at": "2026-12-12T19:39:42.508524Z",
+  "source": "operator_brave",
+  "total_listed": 29
+}

@@ -1,0 +1,11 @@
+{
+  "candidates": [],
+  "complete": false,
+  "crawl_id": "CC-MAIN-2026-47",
+  "domain": "www.moe.gov.cn",
+  "exam": "gaokao",
+  "incomplete_reason": "http_400",
+  "recorded_at": "2026-12-12T19:39:42.508524Z",
+  "source": "commoncrawl",
+  "total_listed": 0
+}

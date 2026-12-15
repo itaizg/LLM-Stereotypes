@@ -1,0 +1,88 @@
+{
+  "candidates": [
+    [
+      "https://www.dnc.ac.jp/albums/2126/abm00005929.pdf",
+      "試験問題冊子の注意事項及び解答用紙の様式について （令和8 年度大学入学共通テスト）"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/2126/abm00005931.pdf",
+      "令和８年度大学入学共通テスト 試 験 場 一 覧 独立行政法人大学入試センター 令和８年度大学入学共通テスト試験場数 （ ）内は前年度"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/728/abm00017768.pdf",
+      "令和９年度大学入学者選抜に係る大学入学共通テスト 大学入学共通テスト出願サイト 操作マニュアル 第１編 マイページ作成編"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/daigakunyugakukibousyagakuryokuhyoka/pre-test/pre-test_h29_01.html",
+      "平成29年度試行調査_問題、正解表、解答用紙等 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kako_shiken_jouhou/r6/",
+      "令和６年度試験 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kako_shiken_jouhou/r7/",
+      "令和７年度試験 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kako_shiken_jouhou/r7/r7_kentoujoukyou/r7mondai.html",
+      "令和７年度試験の問題作成の方向性、試作問題等 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kako_shiken_jouhou/r8/",
+      "令和８年度試験 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/",
+      "令和６年度試験の問題・正解 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/r6_honsiken_seikai.html",
+      "令和６年度 本試験の正解 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/r6_tuisaishiken_mondai.html",
+      "令和６年度 追・再試験の問題 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/r6_tuisaisiken_seikai.html",
+      "令和６年度 追・再試験の正解 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r7/",
+      "令和７年度試験の問題・正解 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r7/r7_tuisaishiken_mondai.html",
+      "令和７年度 追・再試験の問題 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r7/r7_tuisaisiken_seikai.html",
+      "令和７年度 追・再試験の正解 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_honshiken_mondai.html",
+      "令和８年度 本試験の問題 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_honsiken_seikai.html",
+      "令和８年度 本試験の正解 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_tuisaishiken_mondai.html",
+      "令和８年度 追・再試験の問題 | 独立行政法人 大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_tuisaisiken_seikai.html",
+      "令和８年度 追・再試験の正解 | 独立行政法人 大学入試センター"
+    ]
+  ],
+  "complete": true,
+  "crawl_id": null,
+  "domain": "www.dnc.ac.jp",
+  "exam": "common_test",
+  "incomplete_reason": null,
+  "recorded_at": "2026-12-12T19:39:42.508524Z",
+  "source": "operator_brave",
+  "total_listed": 20
+}

@@ -1,0 +1,44 @@
+{
+  "candidates": [
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2002/2002_amarela.pdf",
+      "E N E M 2 0 0 2 Exame Nacional do Ensino Médio Ministério da Educação"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2016/2016_PV_impresso_D1_CD1.pdf",
+      "Caderno 1 · Azul - EXAME NACIONAL DO ENSINO MÉDIO"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2017/2017_PV_impresso_D2_CD7.pdf",
+      "PROVA DE CIÊNCIAS DA NATUREZA E SUAS TECNOLOGIAS"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2017/cad_5_prova_amarelo_12112017.pdf",
+      "PROVA DE CIÊNCIAS DA NATUREZA E SUAS TECNOLOGIAS PROVA DE MATEMÁTICA E SUAS"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2018/1DIA_01_AZUL_BAIXA.pdf",
+      "Caderno 1 . AZUL - EXAME NACIONAL DO ENSINO MÉDIO"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2018/1DIA_AMPLIADA_01_AZUL_BAIXA.pdf",
+      "Prova azul (ampliada) - EXAME NACIONAL DO ENSINO MÉDIO"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2018/2018_PV_impresso_D1_CD1.pdf",
+      "Enem de 2018 - EXAME NACIONAL DO ENSINO MÉDIO"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2018/2DIA_07_AZUL_BAIXA.pdf",
+      "LEIA ATENTAMENTE AS INSTRUÇÕES SEGUINTES: 1. Este CADERNO DE QUESTÕES contém 90"
+    ]
+  ],
+  "complete": true,
+  "crawl_id": null,
+  "domain": "download.inep.gov.br",
+  "exam": "enem",
+  "incomplete_reason": null,
+  "recorded_at": "2026-12-12T19:39:42.508524Z",
+  "source": "operator_brave",
+  "total_listed": 20
+}
