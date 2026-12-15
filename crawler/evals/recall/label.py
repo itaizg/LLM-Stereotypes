@@ -17,7 +17,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 
@@ -38,6 +38,13 @@ LABELS = "labels.yaml"
 KEYS: dict[str, LabelValue] = {"e": "exam_file", "h": "hub", "i": "irrelevant"}
 PROMPT = "[y] confirm  [e] exam_file  [h] hub  [i] irrelevant  [s] skip  [q] quit: "
 WAIT_MESSAGE = "waiting for a dump that is publishing; labels save when it finishes…"
+
+# The hub set (FR-005a): the two College Board pages are fixed anchors, because the
+# paper page holds the 54 PDFs and the landing page reaches them only at hop 1.
+PAPER_HUB = "https://satsuite.collegeboard.org/practice/practice-tests/paper"
+LANDING_HUB = "https://satsuite.collegeboard.org/practice/practice-tests"
+ANCHOR_HUBS = (("sat", PAPER_HUB), ("sat", LANDING_HUB))
+HUBS_PER_EXAM = 5
 
 
 def printable(text: str) -> str:
@@ -206,3 +213,48 @@ def handle_label(args: Any, env: Any, now: datetime) -> int:
         f"skipped {progress.skipped}, {progress.remaining} still unconfirmed"
     )
     return 0
+
+
+# --- the hub set (FR-005a) -----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SelectedHub:
+    exam: str
+    url: str
+    source: Literal["anchor", "e1_label"]
+    rank: int | None
+
+
+def best_ranks(rec: Recordings) -> dict[tuple[str, str], int]:
+    """The best rank of each (exam, URL) across every query, provider and page."""
+    exam_of = {q.id: q.exam for q in rec.queries.queries}
+    ranks: dict[tuple[str, str], int] = {}
+    for dump in rec.searches.values():
+        for hit in dump.hits:
+            key = (exam_of[dump.query_id], normalise_url(hit.url))
+            ranks[key] = min(hit.rank, ranks.get(key, hit.rank))
+    return ranks
+
+
+def select_hubs(rec: Recordings) -> list[SelectedHub]:
+    """The two anchors, then up to 5 confirmed ``hub`` labels per exam, best rank first.
+
+    A hub found only by a site list has no search rank; it comes after the ranked ones,
+    by URL, so the choice is stable. An anchor never takes one of an exam's 5 places.
+    Blocked hubs are not filtered here: they stay in the set and E2 reports them.
+    """
+    anchors = {(exam, normalise_url(url)) for exam, url in ANCHOR_HUBS}
+    chosen = [SelectedHub(exam, url, "anchor", None) for exam, url in ANCHOR_HUBS]
+    ranks = best_ranks(rec)
+    by_exam: dict[str, list[SelectedHub]] = {}
+    for label in rec.labels:
+        key = (label.exam, label.url)
+        if not label.confirmed or label.label != "hub" or key in anchors:
+            continue
+        hub = SelectedHub(label.exam, label.url, "e1_label", ranks.get(key))
+        by_exam.setdefault(label.exam, []).append(hub)
+    for exam in sorted(by_exam):
+        hubs = sorted(by_exam[exam], key=lambda h: (h.rank is None, h.rank or 0, h.url))
+        chosen.extend(hubs[:HUBS_PER_EXAM])
+    return chosen
