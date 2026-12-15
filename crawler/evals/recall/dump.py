@@ -14,6 +14,12 @@ merged against the file as it is *at publish time*, under the lock, so a confirm
 person saved while the dump ran is never overwritten by an older copy.
 
 A refresh never writes ``expected.yaml``: it is a person's ground truth.
+
+``--only hubs`` is a separate, later step: it needs the labels a person confirmed, so a
+plain dump never fetches hubs. It reads each selected hub page and its same-site hop-1
+pages once, and records their links; it sends no search query and no classifier call.
+The verdicts of the files on those pages belong to ``--only verdicts`` (T047), which
+covers every URL a replay can reach.
 """
 
 from __future__ import annotations
@@ -22,11 +28,11 @@ import asyncio
 import os
 import shutil
 import time
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -34,11 +40,14 @@ import yaml
 
 from crawler.config import (
     CC_MAX_REQUESTS_PER_RUN,
+    SAMPLE_MAX_BYTES,
+    SAMPLE_RETRIES,
+    SAMPLE_TIMEOUT_S,
     SEARCH_MAX_RESULTS,
     SEARCH_RETRIES,
     SEARCH_TIMEOUT_S,
 )
-from crawler.contracts import TITLE_MAX, clip, normalise_url
+from crawler.contracts import TITLE_MAX, ReasonCode, clip, normalise_url
 from crawler.discover import (
     Crawl,
     Listing,
@@ -47,9 +56,10 @@ from crawler.discover import (
     read_commoncrawl,
     read_sitemaps,
 )
-from crawler.evals.recall.label import read_labels
+from crawler.evals.recall.label import SelectedHub, read_labels, select_hubs
 from crawler.evals.recall.recordings import (
     DumpHit,
+    HubRecording,
     Query,
     QuerySet,
     RecordingError,
@@ -62,26 +72,33 @@ from crawler.evals.recall.recordings import (
     dump_json,
     dump_yaml,
     dumps_lock,
+    hub_name,
     load_tree,
     recording_files,
     redact_url,
     safe_hostname,
     safe_path,
+    safe_slug,
     search_name,
     site_name,
     write_manifest,
 )
 from crawler.evals.recall.suggest import merge_suggestions, recorded_hits
-from crawler.guard import sanitise_for_model
-from crawler.harvest import looks_relevant
+from crawler.guard import detect_type, sanitise_for_model
+from crawler.harvest import harvest, looks_relevant
 from crawler.lexicon import Lexicon
 from crawler.netsafe import Refused, SafeClient
-from crawler.probe import RobotsCache
+from crawler.probe import TRANSIENT, RobotsCache
+from crawler.sample import read_page
 from crawler.search import BRAVE_URL, QUOTA_CODES, TAVILY_URL
 
 STAGING_PREFIX = ".dumps-staging-"
 PROVIDER_GAP_S = 1.1  # Brave's free plan allows about one request a second
 BRAVE_PAGES = 2
+# Hop depth is 1 (R7): a hub's own same-site hubs are read, theirs are not. The cap
+# keeps one oversized index page from turning a hub run into a crawl; every page left
+# out is counted in the result, never dropped silently.
+HUB_CHILDREN_MAX = 25
 # Brave's ``search_lang`` takes a bare code for most languages (ja, ko, he, en) but
 # rejects "pt" and "zh" with 422: Portuguese and Chinese need the regional tag.
 BRAVE_REGIONAL = frozenset({"pt-br", "pt-pt", "zh-hans", "zh-hant", "en-gb"})
@@ -104,6 +121,9 @@ class Plan:
     domains: Mapping[str, tuple[str, ...]]
     search: bool
     sites: bool
+    hubs: tuple[SelectedHub, ...] = ()
+    record_hubs: bool = False
+    exam: str | None = None
 
     @property
     def plain_tavily(self) -> int:
@@ -133,6 +153,7 @@ def make_plan(
     *,
     exam: str | None,
     only: str | None,
+    hubs: Sequence[SelectedHub] = (),
 ) -> Plan:
     known = {q.exam for q in queries.queries} | set(domains)
     if exam is not None and exam not in known:
@@ -143,6 +164,9 @@ def make_plan(
         domains={e: d for e, d in sorted(domains.items()) if exam in (None, e)},
         search=only in (None, "search"),
         sites=only in (None, "sites"),
+        hubs=tuple(h for h in hubs if exam in (None, h.exam)) if only == "hubs" else (),
+        record_hubs=only == "hubs",
+        exam=exam,
     )
 
 
@@ -157,6 +181,23 @@ def check_limits(plan: Plan) -> None:
 
 def budget_text(plan: Plan) -> str:
     """The numbers a person approves, each counted apart (research R14)."""
+    if plan.record_hubs:
+        hosts = sorted({urlsplit(h.url).hostname or "" for h in plan.hubs})
+        return "\n".join(
+            [
+                "crawler eval dump --only hubs will fetch, at most:",
+                f"  hub pages: {len(plan.hubs)} selected, plus up to "
+                f"{HUB_CHILDREN_MAX} same-site hop-1 pages each "
+                f"(at most {len(plan.hubs) * (1 + HUB_CHILDREN_MAX)} pages in all)",
+                f"  hosts: {', '.join(hosts)}",
+                "  every fetch goes through robots.txt, the address policy and the "
+                "shared host-slot spacing; a 403 or a robots refusal is recorded as "
+                "blocked, with no retry",
+                "  search queries: 0; classifier calls: 0 "
+                "(the verdicts of the files on these pages come from "
+                "`crawler eval dump --only verdicts`)",
+            ]
+        )
     return "\n".join(
         [
             "crawler eval dump will send, at most:",
@@ -496,6 +537,148 @@ async def record_sites(
     return lists, outcomes
 
 
+# --- hubs -----------------------------------------------------------------------------
+
+
+def _hub_links(
+    links: Sequence[tuple[str, str]], own: str
+) -> tuple[tuple[str, str], ...]:
+    """Outbound links, redacted and clipped, in page order, with no repeat pair."""
+    kept: dict[tuple[str, str], None] = {}
+    for link, anchor in links:
+        try:
+            clean, _ = redact_url(link)
+        except RecordingError:
+            continue
+        if normalise_url(clean) == normalise_url(own):
+            continue  # a link to the page itself says nothing about its files
+        kept[(clean, clip(sanitise_for_model(" ".join(anchor.split())), TITLE_MAX))] = (
+            None
+        )
+    return tuple(kept)
+
+
+async def record_hub(
+    safe: SafeClient,
+    robots: RobotsCache,
+    hub: SelectedHub,
+    now: datetime,
+) -> HubRecording:
+    """One page: its status, its outcome, and its outbound links when it was read.
+
+    A robots refusal and a 403 are ``blocked`` and never retried (FR-020); a missing
+    page, a server error that outlasts the retry and a refused address are
+    ``unreachable``. The links are what the crawler's own page reader sees.
+    """
+    clean, _ = redact_url(hub.url)
+
+    def result(
+        outcome: Literal["ok", "blocked", "unreachable"],
+        status: int | None = None,
+        links: tuple[tuple[str, str], ...] = (),
+    ) -> HubRecording:
+        return HubRecording(
+            url=clean,
+            exam=hub.exam,
+            source=hub.source,
+            rank=hub.rank,
+            status=status,
+            outcome=outcome,
+            links=links,
+            recorded_at=now,
+        )
+
+    status: int | None = None
+    for _attempt in range(SAMPLE_RETRIES + 1):
+        try:
+            response = await safe.get(
+                hub.url,
+                max_bytes=SAMPLE_MAX_BYTES,
+                timeout_s=SAMPLE_TIMEOUT_S,
+                allow=robots.checker(safe),
+            )
+        except Refused as refused:
+            if refused.reason is ReasonCode.BLOCKED:
+                return result("blocked")
+            if refused.reason in TRANSIENT:
+                continue
+            return result("unreachable")
+        status = response.status
+        if status >= 500:
+            continue
+        if status == 403:
+            return result("blocked", status)
+        if not 200 <= status < 300:
+            return result("unreachable", status)
+        content_type = response.headers.get("content-type") or ""
+        if detect_type(response.body, content_type) != "html":
+            return result("unreachable", status)  # no page to read links from
+        page = await asyncio.to_thread(read_page, response)
+        return result("ok", status, _hub_links(page.links, hub.url))
+    return result("unreachable", status)
+
+
+@dataclass(frozen=True)
+class HubDump:
+    recorded: dict[str, HubRecording]  # staged path -> recording
+    outcomes: dict[str, RobotsOutcome]
+    skipped_children: int
+
+
+async def record_hubs(
+    hubs: Sequence[SelectedHub],
+    safe: SafeClient,
+    robots: RobotsCache,
+    lexicon: Lexicon,
+    now: datetime,
+) -> HubDump:
+    """Each selected hub, then the same-site hubs ``harvest`` finds on it (one hop).
+
+    ``children`` lists the hop-1 pages that were recorded, as E2 looks them up. A page
+    is read once per exam, however many hubs link to it. Robots outcomes cover the hub
+    pages and the harvested files on those same hosts, so no extra host is contacted.
+    """
+    done: dict[tuple[str, str], HubRecording] = {}
+    skipped = 0
+
+    async def fetch(hub: SelectedHub) -> HubRecording:
+        key = (hub.exam, normalise_url(hub.url))
+        if key not in done:
+            done[key] = await record_hub(safe, robots, hub, now)
+        return done[key]
+
+    selected = [await fetch(h) for h in hubs]
+    for hub, first in zip(hubs, selected, strict=True):
+        if first.outcome != "ok":
+            continue
+        wanted = harvest(first.links, lexicon, base_url=first.url).hubs
+        kept = [u for u in wanted if u != normalise_url(first.url)]
+        skipped += max(0, len(kept) - HUB_CHILDREN_MAX)
+        children: list[str] = []
+        for child_url in kept[:HUB_CHILDREN_MAX]:
+            await fetch(SelectedHub(hub.exam, child_url, hub.source, None))
+            children.append(child_url)
+        done[(hub.exam, normalise_url(hub.url))] = first.model_copy(
+            update={"children": tuple(children)}
+        )
+    by_host: dict[str, set[str]] = {}
+    for rec in done.values():
+        host = urlsplit(rec.url).hostname or ""
+        urls = by_host.setdefault(host, set())
+        urls.add(rec.url)
+        if rec.outcome == "ok":
+            urls.update(
+                f.url
+                for f in harvest(rec.links, lexicon, base_url=rec.url).files
+                if urlsplit(f.url).hostname == host
+            )
+    outcomes = {
+        host: await robots_outcome(safe, robots, host, sorted(urls), now)
+        for host, urls in sorted(by_host.items())
+    }
+    return HubDump({hub_name(r): r for r in done.values()}, outcomes, skipped)
+
+
 # --- staging and publishing -----------------------------------------------------------
 
 
@@ -532,8 +715,16 @@ def stage_recordings(
     verified: list[VerifiedIndexEntry] | None,
     replaced_exams: Collection[str],
     replaced_queries: Collection[str],
+    hubs: Mapping[str, HubRecording] | None = None,
+    replaced_hub_exams: Collection[str] | None = None,
 ) -> None:
-    """Overwrite the parts this dump re-recorded; leave every other file as copied."""
+    """Overwrite the parts this dump re-recorded; leave every other file as copied.
+
+    ``hubs`` is ``None`` when this dump did not record hubs. Otherwise the hub files of
+    ``replaced_hub_exams`` (every exam when ``None``) are swapped for the new ones. A
+    hub dump adds to a host's robots entry instead of replacing it: the site dump
+    recorded that host's candidate paths, and they must stay.
+    """
     if searches or replaced_queries:
         for old in (staging / "search").glob("*.json"):
             if old.name.split(".", 1)[0] in replaced_queries:
@@ -546,6 +737,18 @@ def stage_recordings(
                 old.unlink()
         for rel, site in sites.items():
             stage(staging, rel, dump_json(site.model_dump(mode="json")))
+    if hubs is not None:
+        wiped = (
+            None
+            if replaced_hub_exams is None
+            else {safe_slug(e, "exam") for e in replaced_hub_exams}
+        )
+        for folder in sorted((staging / "hubs").glob("*")):
+            if folder.is_dir() and (wiped is None or folder.name in wiped):
+                for old in folder.glob("*.json"):
+                    old.unlink()
+        for rel, hub in hubs.items():
+            stage(staging, rel, dump_json(hub.model_dump(mode="json")))
     if robots:
         path = staging / "robots.yaml"
         merged: dict[str, Any] = (
@@ -556,6 +759,14 @@ def stage_recordings(
         for host, outcome in robots.items():
             entry = outcome.model_dump(mode="json")
             entry.pop("host")
+            before = merged.get(host) if hubs is not None else None
+            if before:
+                # The new outcome wins for every path it covers; the rest stay.
+                covered = set(entry["allowed_paths"]) | set(entry["disallowed_paths"])
+                for key in ("allowed_paths", "disallowed_paths"):
+                    entry[key] = sorted(
+                        set(entry[key]) | (set(before.get(key, ())) - covered)
+                    )
             merged[host] = entry
         stage(staging, "robots.yaml", dump_yaml(merged))
     if verified is not None:
@@ -626,6 +837,10 @@ class DumpResult:
     labels_new: int
     manifest: str
     seconds: float
+    hubs: int = 0
+    hubs_blocked: int = 0
+    hubs_unreachable: int = 0
+    hop_pages_left_out: int = 0
 
 
 async def run_dump(
@@ -650,12 +865,16 @@ async def run_dump(
         searches: dict[str, SearchDump] = {}
         sites: dict[str, SiteCandidateList] = {}
         outcomes: dict[str, RobotsOutcome] = {}
+        hub_dump: HubDump | None = None
         if plan.search:
             searches = await record_search(plan, client, keys, now, pause)
         if plan.sites:
             sites, outcomes = await record_sites(
                 plan, client, safe, robots, keys, lexicon, now, pause, sleep=sleep
             )
+        if plan.record_hubs:
+            hub_dump = await record_hubs(plan.hubs, safe, robots, lexicon, now)
+            outcomes = hub_dump.outcomes
         stage_recordings(
             staging,
             searches,
@@ -664,6 +883,8 @@ async def run_dump(
             verified,
             replaced_exams=set(plan.domains) if plan.sites else set(),
             replaced_queries={q.id for q in plan.queries} if plan.search else set(),
+            hubs=hub_dump.recorded if hub_dump else None,
+            replaced_hub_exams=None if plan.exam is None else {plan.exam},
         )
         before = {(x.exam, x.url) for x in read_labels(root)}
         manifest = publish(root, staging, now, lexicon, domains_by_exam)
@@ -679,6 +900,16 @@ async def run_dump(
         labels_new=len(after - before),
         manifest=manifest,
         seconds=time.monotonic() - started,
+        hubs=len(hub_dump.recorded) if hub_dump else 0,
+        hubs_blocked=sum(r.outcome == "blocked" for r in hub_dump.recorded.values())
+        if hub_dump
+        else 0,
+        hubs_unreachable=sum(
+            r.outcome == "unreachable" for r in hub_dump.recorded.values()
+        )
+        if hub_dump
+        else 0,
+        hop_pages_left_out=hub_dump.skipped_children if hub_dump else 0,
     )
 
 
@@ -716,13 +947,27 @@ def verified_entries(env: Mapping[str, str]) -> list[VerifiedIndexEntry] | None:
 
 
 def table(result: DumpResult, plan: Plan) -> str:
+    if plan.record_hubs:
+        return "\n".join(
+            [
+                f"dump published: recordings {result.manifest[:12]}, "
+                f"{result.seconds:.0f}s",
+                f"  hub pages recorded: {result.hubs} "
+                f"({result.hubs_blocked} blocked, "
+                f"{result.hubs_unreachable} unreachable)",
+                f"  hop-1 pages left out by the {HUB_CHILDREN_MAX}-per-hub cap: "
+                f"{result.hop_pages_left_out}",
+                "  next: fill in each hub's expected files with `crawler eval hubs`",
+            ]
+        )
     return "\n".join(
         [
             f"dump published: recordings {result.manifest[:12]}, {result.seconds:.0f}s",
             f"  search dumps: {result.searches}, hits recorded: {result.hits}",
             f"  site lists: {result.sites}, relevant candidates: {result.candidates}",
             f"  new labels to confirm: {result.labels_new} (run `crawler eval label`)",
-            "  hubs and verdicts: not part of this build's dump (T036, T047)",
+            "  hubs: `crawler eval dump --only hubs`, after labelling; "
+            "verdicts: not part of this build's dump (T047)",
         ]
     )
 
@@ -752,9 +997,9 @@ def handle_dump(args: Any, env: Mapping[str, str], now: datetime) -> int:
         raise UsageProblem(
             "--approve-standing has no meaning for a dump yet: approve at the terminal"
         )
-    if args.only in {"hubs", "verdicts"}:
+    if args.only == "verdicts":
         print(
-            f"crawler eval dump --only {args.only}: not implemented in this build",
+            "crawler eval dump --only verdicts: not implemented in this build",
             file=sys.stderr,
         )
         return EXIT_FAILED
@@ -762,9 +1007,10 @@ def handle_dump(args: Any, env: Mapping[str, str], now: datetime) -> int:
         "tavily": env.get("TAVILY_API_KEY", ""),
         "brave": env.get("BRAVE_API_KEY", ""),
     }
-    for name, var in (("tavily", "TAVILY_API_KEY"), ("brave", "BRAVE_API_KEY")):
-        if not keys[name]:
-            raise Precondition(f"{var} is not set")
+    if args.only != "hubs":  # a hub dump sends no search query
+        for name, var in (("tavily", "TAVILY_API_KEY"), ("brave", "BRAVE_API_KEY")):
+            if not keys[name]:
+                raise Precondition(f"{var} is not set")
     if not env.get(CATALOG_ENV):
         raise Precondition(f"set {CATALOG_ENV} (the dump reads the official domains)")
     root = dumps_root(env)
@@ -772,13 +1018,18 @@ def handle_dump(args: Any, env: Mapping[str, str], now: datetime) -> int:
         yaml.safe_load((root / "queries.yaml").read_text(encoding="utf-8"))
     )
     domains = exam_domains(Path(env[CATALOG_ENV]))
-    plan = make_plan(queries, domains, exam=args.exam, only=args.only)
+    selected = select_hubs(load_tree(root)) if args.only == "hubs" else []
+    plan = make_plan(queries, domains, exam=args.exam, only=args.only, hubs=selected)
     check_limits(plan)
-    if plan.sites and not env.get("PIPELINE_DSN"):
+    if plan.record_hubs and not plan.hubs:
+        raise Precondition("no hubs are selected: label hits as hub first")
+    if (plan.sites or plan.record_hubs) and not env.get("PIPELINE_DSN"):
         raise Precondition(
-            "set PIPELINE_DSN: site lists book host slots in the pipeline database"
+            "set PIPELINE_DSN: fetching official pages books host slots "
+            "in the pipeline database"
         )
-    verified = verified_entries(env)
+    # A hub dump leaves the verified index alone: it is not what it records.
+    verified = None if plan.record_hubs else verified_entries(env)
     print(budget_text(plan))
     if not sys.stdin.isatty():
         raise NotApproved("a dump needs a person at the terminal to approve it")
@@ -807,8 +1058,8 @@ def handle_dump(args: Any, env: Mapping[str, str], now: datetime) -> int:
     def no_slots(host: str, interval_s: float) -> tuple[float, datetime]:
         raise AssertionError("a search-only dump fetches nothing from official sites")
 
-    if plan.sites:
-        # Only site fetching books host slots, so only it needs the database.
+    if plan.sites or plan.record_hubs:
+        # Only fetching official pages books host slots, so only it needs the database.
         with isolated_eval(env["PIPELINE_DSN"]) as store:
             result = asyncio.run(live(postgres_reserve(store.slot_conn)))
     else:

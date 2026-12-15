@@ -15,6 +15,7 @@ from crawler_fakes import FakeReserve, FakeResolver, VirtualClock
 from recall_fixtures import T0, Web, label, put, queries, search, url, urlset, write
 
 from crawler.cli import main
+from crawler.evals.recall import dump as dump_module
 from crawler.evals.recall.dump import (
     DumpFailed,
     Plan,
@@ -24,12 +25,19 @@ from crawler.evals.recall.dump import (
     make_plan,
     run_dump,
 )
-from crawler.evals.recall.label import answer_label, read_labels
+from crawler.evals.recall.label import (
+    LANDING_HUB,
+    PAPER_HUB,
+    answer_label,
+    read_labels,
+    select_hubs,
+)
 from crawler.evals.recall.recordings import (
     ExpectedFile,
     HubRecording,
     RecordingError,
     Recordings,
+    RobotsOutcome,
     VerifiedIndexEntry,
     has_secret,
     load_tree,
@@ -528,11 +536,10 @@ def test_standing_approval_is_not_supported_by_a_dump(tmp_path: Path) -> None:
     assert run_cli(dump_env(tmp_path, 1), "--approve-standing") == 2
 
 
-@pytest.mark.parametrize("part", ["hubs", "verdicts"])
-def test_the_later_steps_say_they_are_not_built(
-    tmp_path: Path, part: str, capsys: pytest.CaptureFixture[str]
+def test_the_verdicts_step_says_it_is_not_built(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert run_cli(dump_env(tmp_path, 1), "--only", part) == 1
+    assert run_cli(dump_env(tmp_path, 1), "--only", "verdicts") == 1
     assert "not implemented" in capsys.readouterr().err
 
 
@@ -598,3 +605,261 @@ def test_a_rejected_request_names_the_query_page_and_the_providers_reason(
 )
 def test_brave_gets_the_language_tag_it_accepts(query_lang: str, sent: str) -> None:
     assert brave_lang(query_lang) == sent
+
+
+# --- hubs -----------------------------------------------------------------------------
+
+LABELLED_HUB = f"{ORIGIN}/prep/sat-practice-hub"
+
+
+def html(*links: tuple[str, str]) -> bytes:
+    rows = "".join(f'<a href="{u}">{a}</a>' for u, a in links)
+    return f"<html><head><title>SAT</title></head><body>{rows}</body></html>".encode()
+
+
+def serve_hubs(world: World) -> None:
+    web = world.web
+    web.add(
+        PAPER_HUB,
+        html(
+            (f"{ORIGIN}/media/pdf/sat-practice-test-1.pdf", "Practice Test 1"),
+            (f"{ORIGIN}/media/pdf/sat-practice-test-1-answers.pdf", "Answers"),
+            (
+                f"{ORIGIN}/practice/practice-tests/paper/more",
+                "SAT paper practice tests",
+            ),
+            ("https://elsewhere.example/sat-practice-test.pdf", "Mirror"),
+            (f"{ORIGIN}/about/careers", "Careers"),
+        ),
+        **{"content-type": "text/html"},
+    )
+    web.add(
+        f"{ORIGIN}/practice/practice-tests/paper/more",
+        html((f"{ORIGIN}/media/pdf/sat-practice-test-9.pdf", "Practice Test 9")),
+        **{"content-type": "text/html"},
+    )
+    web.add(
+        LANDING_HUB,
+        html((PAPER_HUB, "SAT paper practice tests")),
+        **{"content-type": "text/html"},
+    )
+    web.add(
+        LABELLED_HUB,
+        html((f"{ORIGIN}/media/pdf/sat-practice-test-5.pdf", "SAT practice test 5")),
+        **{"content-type": "text/html"},
+    )
+
+
+def seed_hub_labels(world: World, *extra: tuple[str, str]) -> None:
+    rec = Recordings(queries=queries("sat-01"))
+    rec.labels = [label("sat", LABELLED_HUB, "hub")] + [
+        label("sat", link, value)
+        for link, value in extra  # type: ignore[arg-type]
+    ]
+    put(rec, search("sat-01", "tavily", 1, [LABELLED_HUB]))
+    world.seed(rec)
+
+
+def hub_plan(world: World, **kw: object) -> Plan:
+    return world.plan(only="hubs", hubs=select_hubs(load_tree(world.root)), **kw)
+
+
+def hubs_by_url(world: World) -> dict[str, HubRecording]:
+    return {h.url: h for h in load_tree(world.root).hubs.values()}
+
+
+def test_a_hub_dump_records_links_status_children_and_robots(world: World) -> None:
+    seed_hub_labels(world)
+    serve_hubs(world)
+    result = world.dump(hub_plan(world))
+    hubs = hubs_by_url(world)
+    paper = hubs[PAPER_HUB]
+    assert (paper.outcome, paper.status, paper.source) == ("ok", 200, "anchor")
+    # Every link on the page is kept, with its anchor, including the off-site one.
+    assert (
+        f"{ORIGIN}/media/pdf/sat-practice-test-1.pdf",
+        "Practice Test 1",
+    ) in paper.links
+    assert ("https://elsewhere.example/sat-practice-test.pdf", "Mirror") in paper.links
+    # Only the same-site hub that passes the shared rule is followed and recorded.
+    assert paper.children == (f"{ORIGIN}/practice/practice-tests/paper/more",)
+    assert f"{ORIGIN}/practice/practice-tests/paper/more" in hubs
+    assert hubs[LABELLED_HUB].source == "e1_label" and hubs[LABELLED_HUB].rank == 1
+    assert result.hubs == 4 and result.hubs_blocked == 0
+    robots = load_tree(world.root).robots[DOMAIN]
+    assert "/practice/practice-tests/paper" in robots.allowed_paths
+
+
+def test_a_hub_dump_sends_no_query_and_leaves_the_other_recordings_alone(
+    world: World,
+) -> None:
+    seed_hub_labels(world)
+    serve_hubs(world)
+    before = snapshot(world.root)
+    world.dump(hub_plan(world))
+    after = snapshot(world.root)
+    assert world.providers.calls == []
+    changed = {n for n in after if before.get(n) != after[n]}
+    assert all(n.startswith("hubs/") or n == "robots.yaml" for n in changed)
+    assert not (world.root / "expected.yaml").exists()
+
+
+def test_a_hub_dump_never_writes_or_changes_expected_yaml(world: World) -> None:
+    rec = Recordings(queries=queries("sat-01"))
+    rec.labels = [label("sat", LABELLED_HUB, "hub")]
+    rec.expected = {PAPER_HUB: [ExpectedFile(url=url("a"), role="paper")]}
+    world.seed(rec)
+    serve_hubs(world)
+    kept = (world.root / "expected.yaml").read_text()
+    world.dump(hub_plan(world))
+    assert (world.root / "expected.yaml").read_text() == kept
+    assert load_tree(world.root).expected[PAPER_HUB] == [
+        ExpectedFile(url=url("a"), role="paper")
+    ]
+
+
+def test_a_403_is_blocked_with_no_retry_and_no_links(world: World) -> None:
+    seed_hub_labels(world)
+    serve_hubs(world)
+    world.web.add(LABELLED_HUB, b"forbidden", status=403)
+    result = world.dump(hub_plan(world))
+    hub = hubs_by_url(world)[LABELLED_HUB]
+    assert (hub.outcome, hub.status, hub.links) == ("blocked", 403, ())
+    assert world.web.log.count(LABELLED_HUB) == 1
+    assert result.hubs_blocked == 1
+
+
+def test_a_page_robots_disallows_is_blocked_and_never_requested(world: World) -> None:
+    seed_hub_labels(world)
+    serve_hubs(world)
+    world.web.add(f"{ORIGIN}/robots.txt", b"User-agent: *\nDisallow: /prep/\n")
+    world.dump(hub_plan(world))
+    hub = hubs_by_url(world)[LABELLED_HUB]
+    assert (hub.outcome, hub.status) == ("blocked", None)
+    assert LABELLED_HUB not in world.web.log
+    assert (
+        "/prep/sat-practice-hub"
+        in load_tree(world.root).robots[DOMAIN].disallowed_paths
+    )
+
+
+def test_a_missing_page_is_unreachable_and_a_server_error_is_retried_once(
+    world: World,
+) -> None:
+    seed_hub_labels(world)
+    serve_hubs(world)
+    world.web.add(LABELLED_HUB, b"", status=500)
+    world.web.add(LANDING_HUB, b"", status=404)
+    result = world.dump(hub_plan(world))
+    hubs = hubs_by_url(world)
+    assert (hubs[LABELLED_HUB].outcome, hubs[LABELLED_HUB].status) == (
+        "unreachable",
+        500,
+    )
+    assert (hubs[LANDING_HUB].outcome, hubs[LANDING_HUB].status) == ("unreachable", 404)
+    assert world.web.log.count(LABELLED_HUB) == 2
+    assert world.web.log.count(LANDING_HUB) == 1
+    assert result.hubs_unreachable == 2
+
+
+def test_a_hub_that_is_not_a_web_page_has_nothing_to_harvest(world: World) -> None:
+    seed_hub_labels(world)
+    serve_hubs(world)
+    world.web.add(
+        LABELLED_HUB, b"%PDF-1.7 not a page", **{"content-type": "application/pdf"}
+    )
+    world.dump(hub_plan(world))
+    hub = hubs_by_url(world)[LABELLED_HUB]
+    assert (hub.outcome, hub.links) == ("unreachable", ())
+
+
+def test_one_hop_stops_at_the_cap_and_the_pages_left_out_are_counted(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dump_module, "HUB_CHILDREN_MAX", 1)
+    seed_hub_labels(world)
+    serve_hubs(world)
+    more = [
+        (f"{ORIGIN}/practice/practice-tests/paper/p{n}", "SAT paper practice tests")
+        for n in range(3)
+    ]
+    world.web.add(PAPER_HUB, html(*more), **{"content-type": "text/html"})
+    result = world.dump(hub_plan(world))
+    assert len(hubs_by_url(world)[PAPER_HUB].children) == 1
+    assert result.hop_pages_left_out == 2
+
+
+def test_a_page_linked_from_two_hubs_is_fetched_once(world: World) -> None:
+    seed_hub_labels(world)
+    serve_hubs(world)
+    shared = f"{ORIGIN}/practice/practice-tests/paper/more"
+    world.web.add(
+        LANDING_HUB,
+        html((shared, "SAT paper practice tests")),
+        **{"content-type": "text/html"},
+    )
+    world.dump(hub_plan(world))
+    assert world.web.log.count(shared) == 1
+    assert hubs_by_url(world)[LANDING_HUB].children == (shared,)
+
+
+def test_a_hub_dump_keeps_what_a_site_dump_recorded_for_the_same_host(
+    world: World,
+) -> None:
+    rec = Recordings(queries=queries("sat-01"))
+    rec.labels = [label("sat", LABELLED_HUB, "hub")]
+    rec.robots[DOMAIN] = RobotsOutcome(
+        host=DOMAIN,
+        allowed_paths=("/media/pdf/older.pdf", "/prep/sat-practice-hub"),
+        disallowed_paths=("/private",),
+        recorded_at=T0,
+    )
+    world.seed(rec)
+    serve_hubs(world)
+    world.dump(hub_plan(world))
+    robots = load_tree(world.root).robots[DOMAIN]
+    assert "/media/pdf/older.pdf" in robots.allowed_paths
+    assert "/private" in robots.disallowed_paths
+    assert "/prep/sat-practice-hub" in robots.allowed_paths
+
+
+def test_a_new_hub_dump_replaces_the_old_hub_files_of_that_scope(world: World) -> None:
+    seed_hub_labels(world)
+    serve_hubs(world)
+    world.dump(hub_plan(world))
+    assert LABELLED_HUB in hubs_by_url(world)
+    # The person re-labels it: the next dump no longer selects it.
+    rec = load_tree(world.root)
+    rec.labels = [label("sat", LABELLED_HUB, "irrelevant")]
+    write(world.root, rec)
+    world.dump(hub_plan(world))
+    assert LABELLED_HUB not in hubs_by_url(world)
+    assert PAPER_HUB in hubs_by_url(world)
+
+
+def test_the_hub_budget_prompt_names_hosts_and_no_classifier_calls(
+    world: World,
+) -> None:
+    seed_hub_labels(world)
+    text = budget_text(hub_plan(world))
+    assert "hub pages: 3 selected" in text and DOMAIN in text
+    assert "search queries: 0; classifier calls: 0" in text
+
+
+def test_a_hub_dump_needs_no_search_keys_but_needs_the_database(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = dump_env(tmp_path, 1)
+    del env["TAVILY_API_KEY"], env["BRAVE_API_KEY"]
+    assert run_cli(env, "--only", "hubs") == 3  # reaches the approval
+    assert "hub pages: 2 selected" in capsys.readouterr().out
+    del env["PIPELINE_DSN"]
+    assert run_cli(env, "--only", "hubs") == 7
+    assert "PIPELINE_DSN" in capsys.readouterr().err
+
+
+def test_a_hub_dump_for_an_exam_with_no_hub_exits_7(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_cli(dump_env(tmp_path, 1), "--only", "hubs", "--exam", "x") == 7
+    assert "no hubs are selected" in capsys.readouterr().err
