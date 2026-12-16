@@ -1,0 +1,319 @@
+"""A second opinion on a drafted ``expected.yaml``: a model reads a sample of each hub.
+
+Why this exists: the draft was made by rules from the recorded pages, and a person
+has to verify 7,000 files. A model that reads a sample of every hub (files the draft
+kept and files it left out) tells the person where to look first. It is advice only:
+
+* its verdicts go to a report, never into ``expected.yaml``, so ground truth stays
+  written by people (spec FR-005) and E2 never grades against a model's guess;
+* it sends only URLs and link texts of public pages, never page text or a key;
+* it is a paid, live step: it shows its plan and asks a person at the terminal first.
+
+Run it with ``python -m crawler.evals.recall.judge_draft <draft.yaml>``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import re
+import sys
+from collections import Counter
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Literal
+
+import httpx
+
+from crawler.contracts import normalise_url, redact_url
+from crawler.evals.recall.label import parse_expected
+from crawler.evals.recall.progress import HEARTBEAT_S, Progress, log, run_log
+from crawler.evals.recall.recordings import (
+    DUMPS_DIR,
+    ExpectedFile,
+    HubRecording,
+    Recordings,
+    load_tree,
+)
+from crawler.harvest import is_document_url
+
+MODEL = "gemini-4-hydrogen"
+KEY_ENV = "GEMINI_API_KEY"
+ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+SAMPLE = 30
+RESULTS = Path(__file__).resolve().parents[3] / "results" / "crawler" / "evals"
+
+Judge = Callable[[str], Awaitable[str]]
+Section = Literal["kept", "left_out"]
+
+# A model's answer per file. ``kept`` files can be right, have the wrong role, or not be
+# an exam file; ``left_out`` files can be rightly left out or should have been kept.
+KEPT_VERDICTS = ("agree", "wrong_role", "not_exam_file")
+LEFT_OUT_VERDICTS = ("agree", "should_include")
+
+
+@dataclass(frozen=True)
+class Item:
+    id: str
+    section: Section
+    url: str
+    anchor: str
+    hop: int
+    role: str | None  # the draft's role for a kept file
+
+
+@dataclass
+class HubResult:
+    hub: str
+    exam: str
+    kept: int
+    left_out: int
+    sampled: int = 0
+    verdicts: Counter[str] = field(default_factory=Counter)
+    flagged: list[dict[str, str]] = field(default_factory=list)
+    unjudged: int = 0
+    error: str | None = None
+
+
+def file_links(rec: Recordings, hub: HubRecording) -> dict[str, tuple[int, str, str]]:
+    """Every document link on the hub (hop 0) and its recorded children (hop 1)."""
+    found: dict[str, tuple[int, str, str]] = {}
+    for url, anchor in hub.links:
+        if is_document_url(url):
+            found.setdefault(normalise_url(url), (0, url, anchor or ""))
+    for child in hub.children:
+        page = rec.hubs.get(child)
+        for url, anchor in page.links if page else ():
+            if is_document_url(url):
+                found.setdefault(normalise_url(url), (1, url, anchor or ""))
+    return found
+
+
+def spread[T](items: Sequence[T], n: int) -> list[T]:
+    """``n`` items spaced evenly through ``items``: stable, and not just the first n."""
+    if len(items) <= n:
+        return list(items)
+    return [items[i * len(items) // n] for i in range(n)]
+
+
+def hub_items(
+    rec: Recordings, hub: HubRecording, kept: Sequence[ExpectedFile], n: int
+) -> tuple[list[Item], int, int]:
+    """A sample of the kept and left-out files of one hub, and the two totals."""
+    drafted = {normalise_url(f.url): f for f in kept}
+    seen = file_links(rec, hub)
+    anchors = {key: anchor for key, (_, _, anchor) in seen.items()}
+    kept_rows = sorted(drafted.items(), key=lambda kv: (kv[1].hop, kv[0]))
+    out_rows = sorted(
+        (kv for kv in seen.items() if kv[0] not in drafted), key=lambda kv: kv[0]
+    )
+    items = [
+        Item(f"k{i}", "kept", f.url, anchors.get(key, ""), f.hop, f.role)
+        for i, (key, f) in enumerate(spread(kept_rows, n), 1)
+    ] + [
+        Item(f"x{i}", "left_out", url, anchor, hop, None)
+        for i, (_, (hop, url, anchor)) in enumerate(spread(out_rows, n), 1)
+    ]
+    return items, len(kept_rows), len(out_rows)
+
+
+def build_prompt(hub: HubRecording, items: Sequence[Item]) -> str:
+    """The question, the rules the draft followed, and one line per sampled file."""
+    lines = [
+        f"{i.id} | {i.section} | role={i.role or '-'} | hop {i.hop} | "
+        f"{redact_url(i.url)} | {i.anchor[:80]}"
+        for i in items
+    ]
+    return (
+        "You review a draft list of exam files for one web page.\n"
+        f"Exam: {hub.exam}. Hub page: {redact_url(hub.url)}\n"
+        "An exam file is a past or practice exam paper (role paper) or its answer key, "
+        "solutions or explanations (role key), for THIS exam. Guides, brochures, "
+        "scoring guides, answer sheets, lessons, news, audio and other exams are not.\n"
+        "Hop 0 means the link is on the hub page; hop 1 means it is on a page the hub "
+        "links to.\n"
+        "Section kept: the draft says each is an exam file with that role. Answer "
+        f"{' | '.join(KEPT_VERDICTS)}.\n"
+        "Section left_out: the draft says each is NOT an exam file. Answer "
+        f"{' | '.join(LEFT_OUT_VERDICTS)}.\n"
+        "Judge only from the URL and link text. Reply with JSON only, no prose: "
+        '{"items": [{"id": "k1", "verdict": "...", "reason": "five words"}]}\n\n'
+        + "\n".join(lines)
+    )
+
+
+def parse_answer(text: str) -> dict[str, tuple[str, str]]:
+    """``{id: (verdict, reason)}`` from the model's reply; a fenced block is allowed."""
+    body = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    data = json.loads(body)
+    return {
+        str(row["id"]): (str(row["verdict"]), str(row.get("reason", "")))
+        for row in data["items"]
+    }
+
+
+async def judge_hub(
+    rec: Recordings,
+    hub: HubRecording,
+    kept: Sequence[ExpectedFile],
+    judge: Judge,
+    n: int,
+) -> HubResult:
+    items, n_kept, n_out = hub_items(rec, hub, kept, n)
+    result = HubResult(hub.url, hub.exam, n_kept, n_out, sampled=len(items))
+    if not items:
+        return result
+    answer = parse_answer(await judge(build_prompt(hub, items)))
+    for item in items:
+        verdict, reason = answer.get(item.id, ("unjudged", "no answer for this file"))
+        allowed = KEPT_VERDICTS if item.section == "kept" else LEFT_OUT_VERDICTS
+        if verdict not in allowed:
+            verdict, reason = "unjudged", f"unknown verdict {verdict!r}"
+        key = f"{item.section}:{verdict}"
+        result.verdicts[key] += 1
+        if verdict == "unjudged":
+            result.unjudged += 1
+        elif verdict != "agree":
+            result.flagged.append(
+                {"url": item.url, "section": item.section, "hop": str(item.hop),
+                 "draft_role": item.role or "", "verdict": verdict, "reason": reason}
+            )  # fmt: skip
+    return result
+
+
+async def judge_draft(
+    rec: Recordings,
+    draft: Mapping[str, Sequence[ExpectedFile]],
+    judge: Judge,
+    *,
+    n: int = SAMPLE,
+    heartbeat_s: float = HEARTBEAT_S,
+) -> list[HubResult]:
+    """Judge each recorded hub of the draft: one call per hub, one hub at a time."""
+    by_url = {h.url: h for h in rec.hubs.values()}
+    todo = [(url, files) for url, files in draft.items() if url in by_url]
+    for url in draft.keys() - by_url.keys():
+        log.warning("hub %s is in the draft but not recorded; skipped", redact_url(url))
+    progress, results = Progress(), []
+    progress.phase("judge hubs", len(todo))
+    async with progress.heartbeat(heartbeat_s):
+        for url, files in todo:
+            hub = by_url[url]
+            try:
+                with progress.unit(redact_url(url)) as unit:
+                    result = await judge_hub(rec, hub, files, judge, n)
+                    flagged = len(result.flagged)
+                    unit.outcome = f"{result.sampled} sampled, {flagged} flagged"
+            except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+                # progress.unit already logged the failure; the report keeps it too
+                result = HubResult(url, hub.exam, len(files), 0, error=str(error))
+            results.append(result)
+    return results
+
+
+def gemini(client: httpx.AsyncClient, model: str, key: str) -> Judge:
+    """A ``Judge`` over Gemini's OpenAI-compatible endpoint; one retry on 429/5xx."""
+
+    async def ask(prompt: str) -> str:
+        body = {"model": model, "messages": [{"role": "user", "content": prompt}]}
+        for attempt in (1, 2):
+            reply = await client.post(
+                ENDPOINT, json=body, headers={"Authorization": f"Bearer {key}"}
+            )
+            if reply.status_code in {429, 500, 502, 503, 504} and attempt == 1:
+                log.warning("model answered %s, retrying once", reply.status_code)
+                await asyncio.sleep(5)
+                continue
+            reply.raise_for_status()
+            return str(reply.json()["choices"][0]["message"]["content"])
+        raise AssertionError("unreachable")
+
+    return ask
+
+
+def summary(results: Sequence[HubResult]) -> dict[str, object]:
+    total: Counter[str] = Counter()
+    for r in results:
+        total.update(r.verdicts)
+    return {
+        "hubs": len(results),
+        "failed_hubs": sum(1 for r in results if r.error),
+        "verdicts": dict(sorted(total.items())),
+    }
+
+
+def table(results: Sequence[HubResult]) -> str:
+    rows = ["flagged  sampled  kept  left out  hub"]
+    for r in sorted(results, key=lambda r: -len(r.flagged)):
+        flag = "ERROR" if r.error else str(len(r.flagged))
+        rows.append(
+            f"{flag:>7}  {r.sampled:>7}  {r.kept:>4}  {r.left_out:>8}  {r.hub[:80]}"
+        )
+    return "\n".join(rows)
+
+
+def main(argv: Sequence[str], env: Mapping[str, str], now: datetime) -> int:
+    parser = argparse.ArgumentParser(prog="judge_draft", description=__doc__)
+    parser.add_argument("draft", type=Path, help="the drafted expected.yaml")
+    parser.add_argument("--model", default=MODEL)
+    parser.add_argument("--sample", type=int, default=SAMPLE, help="files per section")
+    parser.add_argument("--dumps", type=Path, default=DUMPS_DIR)
+    args = parser.parse_args(argv)
+    key = env.get(KEY_ENV)
+    if not key:
+        print(f"judge_draft: set {KEY_ENV}; nothing was sent", file=sys.stderr)
+        return 7
+    rec = load_tree(args.dumps)
+    draft = parse_expected(args.draft.read_text(encoding="utf-8"))
+    hubs = {h.url for h in rec.hubs.values()}
+    calls = sum(1 for url in draft if url in hubs)
+    out = RESULTS / f"judge-draft-{now:%Y%m%dT%H%M%S}.json"
+    with run_log(out.with_suffix(".log")):
+        log.info(
+            "judge_draft %s --model %s --sample %d", args.draft, args.model, args.sample
+        )
+        plan = (
+            f"Send up to {calls} requests to {ENDPOINT.split('/v1beta')[0]} using "
+            f"model {args.model}, each with up to {args.sample * 2} file URLs and "
+            "link texts of public pages. Paid, live. Results go to a report only."
+        )
+        print(plan)
+        if not sys.stdin.isatty():
+            print(
+                "judge_draft: needs a person at the terminal to approve",
+                file=sys.stderr,
+            )
+            return 3
+        if input("Approve this spend? [y/N] ").strip().lower() not in {"y", "yes"}:
+            print("judge_draft: not approved; nothing was sent", file=sys.stderr)
+            return 3
+
+        async def run() -> list[HubResult]:
+            async with httpx.AsyncClient(timeout=120) as client:
+                return await judge_draft(
+                    rec, draft, gemini(client, args.model, key), n=args.sample
+                )
+
+        began = datetime.now(UTC)
+        results = asyncio.run(run())
+        report = {
+            "model": args.model,
+            "summary": summary(results),
+            "hubs": [r.__dict__ | {"verdicts": dict(r.verdicts)} for r in results],
+        }
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(
+            json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        print(table(results))
+        log.info("summary: %s in %.0fs; report %s", summary(results),
+                 (datetime.now(UTC) - began).total_seconds(), out)  # fmt: skip
+        return 1 if any(r.error for r in results) else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:], os.environ, datetime.now(UTC)))

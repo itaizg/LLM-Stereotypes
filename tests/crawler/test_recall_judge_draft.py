@@ -1,0 +1,295 @@
+"""The draft judge: sampling, prompts, verdicts, failures and the Gemini call."""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+
+import httpx
+import pytest
+
+from crawler.evals.recall.judge_draft import (
+    ENDPOINT,
+    MODEL,
+    Judge,
+    build_prompt,
+    file_links,
+    gemini,
+    hub_items,
+    judge_draft,
+    main,
+    parse_answer,
+    spread,
+)
+from crawler.evals.recall.recordings import ExpectedFile, HubRecording, Recordings
+from tests.crawler.recall_fixtures import T0, queries, sync, url, write
+
+LOGGER = "crawler.evals"
+HUB = "https://exams.example/papers"
+CHILD = "https://exams.example/papers/more"
+NOW = T0
+
+
+def page(
+    at: str, links: list[tuple[str, str]], children: tuple[str, ...] = ()
+) -> HubRecording:
+    return HubRecording(
+        url=at,
+        exam="sat",
+        source="anchor",
+        outcome="ok",
+        links=tuple(links),
+        children=children,
+        recorded_at=T0,
+    )
+
+
+def recordings() -> Recordings:
+    rec = Recordings(queries=queries("sat-01"))
+    rec.hubs[HUB] = page(
+        HUB,
+        [
+            (url("test-1"), "Practice test 1"),
+            (url("test-1-key"), "Answers"),
+            (url("flyer"), "Flyer"),
+            (CHILD, "More"),
+            ("https://exams.example/about", "About"),
+        ],
+        (CHILD,),
+    )
+    rec.hubs[CHILD] = page(CHILD, [(url("test-2"), "Practice test 2")])
+    return rec
+
+
+DRAFT = [
+    ExpectedFile(url=url("test-1"), role="paper", hop=0),
+    ExpectedFile(url=url("test-1-key"), role="paper", hop=0),  # wrong role on purpose
+]
+
+
+def test_file_links_are_the_documents_on_the_hub_and_on_its_recorded_children() -> None:
+    rec = recordings()
+    found = file_links(rec, rec.hubs[HUB])
+    assert sorted((hop, u) for hop, u, _ in found.values()) == [
+        (0, url("flyer")),
+        (0, url("test-1-key")),
+        (0, url("test-1")),
+        (1, url("test-2")),
+    ]
+
+
+def test_spread_takes_evenly_spaced_items_not_the_first_ones() -> None:
+    assert spread(list(range(100)), 4) == [0, 25, 50, 75]
+    assert spread([1, 2], 5) == [1, 2]
+
+
+def test_a_hub_sample_has_both_sections_and_the_true_totals() -> None:
+    rec = recordings()
+    items, kept, left_out = hub_items(rec, rec.hubs[HUB], DRAFT, 10)
+    assert (kept, left_out) == (2, 2)
+    assert [(i.id, i.section) for i in items] == [
+        ("k1", "kept"),
+        ("k2", "kept"),
+        ("x1", "left_out"),
+        ("x2", "left_out"),
+    ]
+    assert (items[0].url, items[0].anchor) == (url("test-1-key"), "Answers")
+    assert items[0].role == "paper"  # the draft's role, to be judged
+
+
+def test_the_prompt_hides_secret_url_parameters_and_names_the_allowed_answers() -> None:
+    rec = recordings()
+    secret = "https://exams.example/files/t.pdf?token=hunter2"
+    rec.hubs[HUB] = page(HUB, [(secret, "T")])
+    items, _, _ = hub_items(rec, rec.hubs[HUB], [], 5)
+    text = build_prompt(rec.hubs[HUB], items)
+    assert "hunter2" not in text
+    assert "wrong_role" in text and "should_include" in text and "JSON only" in text
+
+
+def test_parse_answer_accepts_a_fenced_block() -> None:
+    reply = '```json\n{"items": [{"id": "k1", "verdict": "agree"}]}\n```'
+    assert parse_answer(reply) == {"k1": ("agree", "")}
+
+
+def answering(verdicts: dict[str, str]) -> tuple[list[str], Judge]:
+    prompts: list[str] = []
+
+    async def judge(prompt: str) -> str:
+        prompts.append(prompt)
+        rows = [
+            {"id": k, "verdict": v, "reason": "because"} for k, v in verdicts.items()
+        ]
+        return json.dumps({"items": rows})
+
+    return prompts, judge
+
+
+@sync
+async def test_verdicts_are_counted_and_only_disagreements_are_flagged() -> None:
+    prompts, judge = answering(
+        {"k1": "agree", "k2": "wrong_role", "x1": "agree", "x2": "should_include"}
+    )
+    [result] = await judge_draft(
+        recordings(),
+        {HUB: DRAFT},
+        judge,
+        heartbeat_s=60,
+    )
+    assert len(prompts) == 1  # one call per hub
+    assert result.verdicts == {
+        "kept:agree": 1,
+        "kept:wrong_role": 1,
+        "left_out:agree": 1,
+        "left_out:should_include": 1,
+    }
+    assert [(f["section"], f["verdict"]) for f in result.flagged] == [
+        ("kept", "wrong_role"),
+        ("left_out", "should_include"),
+    ]
+    assert result.error is None and result.unjudged == 0
+
+
+@sync
+async def test_a_missing_or_unknown_verdict_is_unjudged_not_counted_as_agreement() -> (
+    None
+):
+    _, judge = answering({"k1": "agree", "k2": "maybe"})  # no answers for x1, x2
+    [result] = await judge_draft(
+        recordings(),
+        {HUB: DRAFT},
+        judge,
+        heartbeat_s=60,
+    )
+    assert result.unjudged == 3
+    assert result.verdicts["kept:agree"] == 1
+    assert "left_out:agree" not in result.verdicts
+
+
+@sync
+async def test_a_failing_hub_is_reported_and_the_others_still_run(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    rec = recordings()
+    other = "https://other.example/papers"
+    rec.hubs[other] = page(other, [(url("o-1"), "Other test")])
+    calls = 0
+
+    async def judge(prompt: str) -> str:
+        nonlocal calls
+        calls += 1
+        if other in prompt:
+            raise httpx.ConnectError("no route")
+        return json.dumps({"items": []})
+
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        results = await judge_draft(
+            rec,
+            {HUB: DRAFT, other: [ExpectedFile(url=url("o-1"), role="paper")]},
+            judge,
+            heartbeat_s=60,
+        )
+    assert calls == 2
+    assert [(r.hub, bool(r.error)) for r in results] == [(HUB, False), (other, True)]
+    lines = [r.getMessage() for r in caplog.records if r.name == LOGGER]
+    assert any("judge hubs 2 of 2" in x and "FAILED ConnectError" in x for x in lines)
+    assert any(x.startswith("judge hubs 1 of 2") and "flagged" in x for x in lines)
+
+
+@sync
+async def test_a_hub_missing_from_the_recordings_is_skipped_with_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _, judge = answering({})
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        results = await judge_draft(
+            recordings(),
+            {HUB: DRAFT, "https://gone.example/x?key=abc": []},
+            judge,
+            heartbeat_s=60,
+        )
+    assert [r.hub for r in results] == [HUB]
+    text = " ".join(r.getMessage() for r in caplog.records)
+    assert "not recorded" in text and "abc" not in text
+
+
+def transport(
+    replies: list[httpx.Response], seen: list[httpx.Request]
+) -> httpx.MockTransport:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return replies.pop(0)
+
+    return httpx.MockTransport(handler)
+
+
+def ok(text: str) -> httpx.Response:
+    return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
+
+
+@sync
+async def test_gemini_sends_the_model_and_key_and_returns_the_text() -> None:
+    seen: list[httpx.Request] = []
+    async with httpx.AsyncClient(transport=transport([ok("hi")], seen)) as client:
+        assert await gemini(client, MODEL, "k-123")("question") == "hi"
+    [request] = seen
+    assert str(request.url) == ENDPOINT
+    assert request.headers["authorization"] == "Bearer k-123"
+    body = json.loads(request.content)
+    assert body["model"] == "gemini-4-hydrogen"
+    assert body["messages"] == [{"role": "user", "content": "question"}]
+
+
+@sync
+async def test_gemini_retries_once_on_a_busy_answer_and_never_logs_the_key(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def instant(_: float) -> None:
+        return None
+
+    monkeypatch.setattr("crawler.evals.recall.judge_draft.asyncio.sleep", instant)
+    seen: list[httpx.Request] = []
+    replies = [httpx.Response(503), ok("fine")]
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        async with httpx.AsyncClient(transport=transport(replies, seen)) as client:
+            assert await gemini(client, MODEL, "k-secret")("q") == "fine"
+    assert len(seen) == 2
+    text = " ".join(r.getMessage() for r in caplog.records)
+    assert "retrying once" in text and "k-secret" not in text
+
+
+@sync
+async def test_gemini_raises_on_an_unknown_model_instead_of_returning_nothing() -> None:
+    seen: list[httpx.Request] = []
+    async with httpx.AsyncClient(
+        transport=transport(
+            [httpx.Response(404, json={"error": "no such model"})], seen
+        )
+    ) as client:
+        with pytest.raises(httpx.HTTPStatusError):
+            await gemini(client, "no-such-model", "k")("q")
+    assert len(seen) == 1  # a 404 is not retried
+
+
+def test_main_without_a_key_sends_nothing_and_exits_7(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    draft = tmp_path / "draft.yaml"
+    draft.write_text("{}\n", encoding="utf-8")
+    assert main([str(draft)], {}, NOW) == 7
+    assert "GEMINI_API_KEY" in capsys.readouterr().err
+
+
+def test_main_asks_a_person_at_the_terminal_and_exits_3_without_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dumps = tmp_path / "dumps"
+    write(dumps, recordings())
+    draft = tmp_path / "draft.yaml"
+    draft.write_text("{}\n", encoding="utf-8")
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    monkeypatch.setattr("crawler.evals.recall.judge_draft.RESULTS", tmp_path / "out")
+    code = main([str(draft), "--dumps", str(dumps)], {"GEMINI_API_KEY": "k"}, NOW)
+    assert code == 3
+    assert not (tmp_path / "out" / "judge-draft-20261209T100000.json").exists()
