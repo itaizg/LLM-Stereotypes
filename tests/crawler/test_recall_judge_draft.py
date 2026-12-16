@@ -12,6 +12,7 @@ import pytest
 from crawler.evals.recall.judge_draft import (
     ENDPOINT,
     MODEL,
+    HubResult,
     Judge,
     build_prompt,
     file_links,
@@ -20,7 +21,9 @@ from crawler.evals.recall.judge_draft import (
     judge_draft,
     main,
     parse_answer,
+    read_report,
     spread,
+    write_report,
 )
 from crawler.evals.recall.recordings import ExpectedFile, HubRecording, Recordings
 from tests.crawler.recall_fixtures import T0, queries, sync, url, write
@@ -293,3 +296,71 @@ def test_main_asks_a_person_at_the_terminal_and_exits_3_without_one(
     code = main([str(draft), "--dumps", str(dumps)], {"GEMINI_API_KEY": "k"}, NOW)
     assert code == 3
     assert not (tmp_path / "out" / "judge-draft-20261209T100000.json").exists()
+
+
+@sync
+async def test_a_timeout_is_retried_once_and_then_raised_with_its_name() -> None:
+    calls = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise httpx.ReadTimeout("slow", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(httpx.ReadTimeout):
+            await gemini(client, MODEL, "k")("q")
+    assert calls == 2
+
+
+@sync
+async def test_reasoning_effort_is_sent_only_when_asked_for() -> None:
+    seen: list[httpx.Request] = []
+    replies = [ok("a"), ok("b")]
+    async with httpx.AsyncClient(transport=transport(replies, seen)) as client:
+        await gemini(client, MODEL, "k")("q")
+        await gemini(client, MODEL, "k", reasoning_effort="low")("q")
+    assert "reasoning_effort" not in json.loads(seen[0].content)
+    assert json.loads(seen[1].content)["reasoning_effort"] == "low"
+
+
+@sync
+async def test_each_hub_is_handed_over_as_it_finishes_and_skipped_hubs_are_not_asked(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    rec = recordings()
+    other = "https://other.example/papers"
+    rec.hubs[other] = page(other, [(url("o-1"), "Other test")])
+    draft = {HUB: DRAFT, other: [ExpectedFile(url=url("o-1"), role="paper")]}
+    saved: list[str] = []
+    prompts, judge = answering({})
+    await judge_draft(
+        rec,
+        draft,
+        judge,
+        heartbeat_s=60,
+        skip={HUB},
+        on_result=lambda r: saved.append(r.hub),
+    )
+    assert saved == [other] and len(prompts) == 1 and other in prompts[0]
+
+
+@sync
+async def test_a_failed_hub_names_the_kind_of_error_even_when_it_has_no_text() -> None:
+    async def judge(prompt: str) -> str:
+        raise httpx.ReadTimeout("")
+
+    [result] = await judge_draft(recordings(), {HUB: DRAFT}, judge, heartbeat_s=60)
+    assert result.error == "ReadTimeout"
+
+
+def test_a_report_round_trips_and_a_resume_drops_the_failed_hubs(
+    tmp_path: Path,
+) -> None:
+    good = HubResult(HUB, "sat", 2, 2, sampled=4)
+    good.verdicts["kept:agree"] = 4
+    bad = HubResult("https://b.example/x", "sat", 1, 0, error="ReadTimeout")
+    path = tmp_path / "r.json"
+    write_report(path, MODEL, [good, bad])
+    assert json.loads(path.read_text())["summary"]["failed_hubs"] == 1
+    assert read_report(path) == [good]

@@ -21,7 +21,7 @@ import os
 import re
 import sys
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -192,10 +192,20 @@ async def judge_draft(
     *,
     n: int = SAMPLE,
     heartbeat_s: float = HEARTBEAT_S,
+    skip: Collection[str] = (),
+    on_result: Callable[[HubResult], None] | None = None,
 ) -> list[HubResult]:
-    """Judge each recorded hub of the draft: one call per hub, one hub at a time."""
+    """Judge each recorded hub of the draft: one call per hub, one hub at a time.
+
+    ``skip`` holds hubs already judged (a resumed run); ``on_result`` is called after
+    each hub so a caller can save it: a paid answer must survive a later failure.
+    """
     by_url = {h.url: h for h in rec.hubs.values()}
-    todo = [(url, files) for url, files in draft.items() if url in by_url]
+    todo = [
+        (url, files)
+        for url, files in draft.items()
+        if url in by_url and url not in skip
+    ]
     for url in draft.keys() - by_url.keys():
         log.warning("hub %s is in the draft but not recorded; skipped", redact_url(url))
     progress, results = Progress(), []
@@ -210,20 +220,45 @@ async def judge_draft(
                     unit.outcome = f"{result.sampled} sampled, {flagged} flagged"
             except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
                 # progress.unit already logged the failure; the report keeps it too
-                result = HubResult(url, hub.exam, len(files), 0, error=str(error))
+                reason = f"{type(error).__name__}: {error}".rstrip(": ")
+                result = HubResult(url, hub.exam, len(files), 0, error=reason)
             results.append(result)
+            if on_result:
+                on_result(result)
     return results
 
 
-def gemini(client: httpx.AsyncClient, model: str, key: str) -> Judge:
-    """A ``Judge`` over Gemini's OpenAI-compatible endpoint; one retry on 429/5xx."""
+def gemini(
+    client: httpx.AsyncClient,
+    model: str,
+    key: str,
+    *,
+    reasoning_effort: str | None = None,
+) -> Judge:
+    """A ``Judge`` over Gemini's OpenAI-compatible endpoint.
+
+    One retry on a timeout or a 429/5xx. ``reasoning_effort`` is sent only when set:
+    a thinking model can take minutes on a long list, and an unknown field is better
+    left out than guessed.
+    """
 
     async def ask(prompt: str) -> str:
-        body = {"model": model, "messages": [{"role": "user", "content": prompt}]}
+        body: dict[str, object] = {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+        }
+        if reasoning_effort:
+            body["reasoning_effort"] = reasoning_effort
         for attempt in (1, 2):
-            reply = await client.post(
-                ENDPOINT, json=body, headers={"Authorization": f"Bearer {key}"}
-            )
+            try:
+                reply = await client.post(
+                    ENDPOINT, json=body, headers={"Authorization": f"Bearer {key}"}
+                )
+            except httpx.TimeoutException as error:
+                if attempt == 2:
+                    raise
+                log.warning("model timed out (%s), retrying once", type(error).__name__)
+                continue
             if reply.status_code in {429, 500, 502, 503, 504} and attempt == 1:
                 log.warning("model answered %s, retrying once", reply.status_code)
                 await asyncio.sleep(5)
@@ -256,12 +291,50 @@ def table(results: Sequence[HubResult]) -> str:
     return "\n".join(rows)
 
 
+def write_report(path: Path, model: str, results: Sequence[HubResult]) -> None:
+    """Save the report; called after every hub, so an interrupted run keeps its work."""
+    report = {
+        "model": model,
+        "summary": summary(results),
+        "hubs": [r.__dict__ | {"verdicts": dict(r.verdicts)} for r in results],
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
+    path.write_text(text, encoding="utf-8")
+
+
+def read_report(path: Path) -> list[HubResult]:
+    """The hubs of an earlier report that were judged without an error."""
+    rows = json.loads(path.read_text(encoding="utf-8"))["hubs"]
+    return [
+        HubResult(
+            hub=row["hub"],
+            exam=row["exam"],
+            kept=row["kept"],
+            left_out=row["left_out"],
+            sampled=row["sampled"],
+            verdicts=Counter(row["verdicts"]),
+            flagged=row["flagged"],
+            unjudged=row["unjudged"],
+        )
+        for row in rows
+        if not row["error"]
+    ]
+
+
 def main(argv: Sequence[str], env: Mapping[str, str], now: datetime) -> int:
     parser = argparse.ArgumentParser(prog="judge_draft", description=__doc__)
     parser.add_argument("draft", type=Path, help="the drafted expected.yaml")
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--sample", type=int, default=SAMPLE, help="files per section")
     parser.add_argument("--dumps", type=Path, default=DUMPS_DIR)
+    parser.add_argument(
+        "--timeout", type=float, default=300, help="seconds a reply may take"
+    )
+    parser.add_argument("--reasoning-effort", choices=["low", "medium", "high"])
+    parser.add_argument(
+        "--resume", type=Path, help="an earlier report: skip its good hubs"
+    )
     args = parser.parse_args(argv)
     key = env.get(KEY_ENV)
     if not key:
@@ -269,17 +342,21 @@ def main(argv: Sequence[str], env: Mapping[str, str], now: datetime) -> int:
         return 7
     rec = load_tree(args.dumps)
     draft = parse_expected(args.draft.read_text(encoding="utf-8"))
+    earlier = read_report(args.resume) if args.resume else []
+    done = {r.hub for r in earlier}
     hubs = {h.url for h in rec.hubs.values()}
-    calls = sum(1 for url in draft if url in hubs)
+    calls = sum(1 for url in draft if url in hubs and url not in done)
     out = RESULTS / f"judge-draft-{now:%Y%m%dT%H%M%S}.json"
     with run_log(out.with_suffix(".log")):
         log.info(
-            "judge_draft %s --model %s --sample %d", args.draft, args.model, args.sample
-        )
+            "judge_draft %s --model %s --sample %d --timeout %.0f --resume %s",
+            args.draft, args.model, args.sample, args.timeout, args.resume or "-",
+        )  # fmt: skip
         plan = (
             f"Send up to {calls} requests to {ENDPOINT.split('/v1beta')[0]} using "
             f"model {args.model}, each with up to {args.sample * 2} file URLs and "
-            "link texts of public pages. Paid, live. Results go to a report only."
+            f"link texts of public pages ({len(done)} hubs kept from the earlier "
+            "report). Paid, live. Results go to a report only."
         )
         print(plan)
         if not sys.stdin.isatty():
@@ -292,26 +369,34 @@ def main(argv: Sequence[str], env: Mapping[str, str], now: datetime) -> int:
             print("judge_draft: not approved; nothing was sent", file=sys.stderr)
             return 3
 
-        async def run() -> list[HubResult]:
-            async with httpx.AsyncClient(timeout=120) as client:
-                return await judge_draft(
-                    rec, draft, gemini(client, args.model, key), n=args.sample
+        results = list(earlier)
+
+        def keep(result: HubResult) -> None:
+            results.append(result)
+            write_report(out, args.model, results)
+
+        async def run() -> None:
+            timeout = httpx.Timeout(args.timeout, connect=15)
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                judge = gemini(
+                    client, args.model, key, reasoning_effort=args.reasoning_effort
+                )
+                await judge_draft(
+                    rec, draft, judge, n=args.sample, skip=done, on_result=keep
                 )
 
         began = datetime.now(UTC)
-        results = asyncio.run(run())
-        report = {
-            "model": args.model,
-            "summary": summary(results),
-            "hubs": [r.__dict__ | {"verdicts": dict(r.verdicts)} for r in results],
-        }
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(
-            json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
+        try:
+            asyncio.run(run())
+        except KeyboardInterrupt:
+            log.error("interrupted; %d hubs are saved in %s", len(results), out)
+            print(table(results))
+            return 130
         print(table(results))
-        log.info("summary: %s in %.0fs; report %s", summary(results),
-                 (datetime.now(UTC) - began).total_seconds(), out)  # fmt: skip
+        log.info(
+            "summary: %s in %.0fs; report %s",
+            summary(results), (datetime.now(UTC) - began).total_seconds(), out,
+        )  # fmt: skip
         return 1 if any(r.error for r in results) else 0
 
 
