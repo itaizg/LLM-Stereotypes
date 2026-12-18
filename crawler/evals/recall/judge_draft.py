@@ -329,7 +329,7 @@ def main(argv: Sequence[str], env: Mapping[str, str], now: datetime) -> int:
     parser.add_argument("--sample", type=int, default=SAMPLE, help="files per section")
     parser.add_argument("--dumps", type=Path, default=DUMPS_DIR)
     parser.add_argument(
-        "--timeout", type=float, default=300, help="seconds a reply may take"
+        "--timeout", type=float, default=120, help="seconds a reply may take"
     )
     parser.add_argument("--reasoning-effort", choices=["low", "medium", "high"])
     parser.add_argument(
