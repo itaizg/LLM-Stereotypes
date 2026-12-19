@@ -12,6 +12,7 @@ import pytest
 from crawler.evals.recall.judge_draft import (
     ENDPOINT,
     MODEL,
+    RETRY_AFTER_MAX_S,
     HubResult,
     Judge,
     build_prompt,
@@ -244,22 +245,66 @@ async def test_gemini_sends_the_model_and_key_and_returns_the_text() -> None:
     assert body["messages"] == [{"role": "user", "content": "question"}]
 
 
-@sync
-async def test_gemini_retries_once_on_a_busy_answer_and_never_logs_the_key(
-    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async def instant(_: float) -> None:
-        return None
+def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Replace the judge's sleep with a recorder, so a test waits for nothing."""
+    waited: list[float] = []
+
+    async def instant(seconds: float) -> None:
+        waited.append(seconds)
 
     monkeypatch.setattr("crawler.evals.recall.judge_draft.asyncio.sleep", instant)
+    return waited
+
+
+@sync
+async def test_gemini_waits_in_growing_steps_on_a_busy_answer_and_never_logs_the_key(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waited = sleeps(monkeypatch)
     seen: list[httpx.Request] = []
-    replies = [httpx.Response(503), ok("fine")]
+    replies = [
+        httpx.Response(503),
+        httpx.Response(429),
+        httpx.Response(503),
+        ok("fine"),
+    ]
     with caplog.at_level(logging.INFO, logger=LOGGER):
         async with httpx.AsyncClient(transport=transport(replies, seen)) as client:
             assert await gemini(client, MODEL, "k-secret")("q") == "fine"
-    assert len(seen) == 2
+    assert len(seen) == 4
+    assert waited == [5.0, 30.0, 120.0]
     text = " ".join(r.getMessage() for r in caplog.records)
-    assert "retrying once" in text and "k-secret" not in text
+    assert "retry 3 of 3 in 120s" in text and "k-secret" not in text
+
+
+@sync
+async def test_gemini_gives_up_when_the_model_stays_busy_after_every_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waited = sleeps(monkeypatch)
+    seen: list[httpx.Request] = []
+    replies = [httpx.Response(503)] * 4
+    async with httpx.AsyncClient(transport=transport(replies, seen)) as client:
+        with pytest.raises(httpx.HTTPStatusError) as raised:
+            await gemini(client, MODEL, "k")("q")
+    assert raised.value.response.status_code == 503
+    assert len(seen) == 4 and len(waited) == 3  # one first try and three retries
+
+
+@sync
+async def test_gemini_prefers_the_servers_retry_after_but_within_bounds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waited = sleeps(monkeypatch)
+    replies = [
+        httpx.Response(429, headers={"retry-after": "7"}),
+        httpx.Response(503, headers={"retry-after": "99999"}),
+        httpx.Response(503, headers={"retry-after": "soon"}),
+        ok("fine"),
+    ]
+    async with httpx.AsyncClient(transport=transport(replies, [])) as client:
+        await gemini(client, MODEL, "k")("q")
+    assert waited == [7.0, RETRY_AFTER_MAX_S, 120.0]  # junk falls back to the step
 
 
 @sync
@@ -273,6 +318,92 @@ async def test_gemini_raises_on_an_unknown_model_instead_of_returning_nothing() 
         with pytest.raises(httpx.HTTPStatusError):
             await gemini(client, "no-such-model", "k")("q")
     assert len(seen) == 1  # a 404 is not retried
+
+
+def overloaded() -> httpx.HTTPStatusError:
+    request = httpx.Request("POST", ENDPOINT)
+    return httpx.HTTPStatusError(
+        "busy", request=request, response=httpx.Response(503, request=request)
+    )
+
+
+def many_hubs(count: int) -> tuple[Recordings, dict[str, list[ExpectedFile]]]:
+    rec, draft = recordings(), {}
+    for i in range(count):
+        hub = f"https://other{i}.example/papers"
+        rec.hubs[hub] = page(hub, [(url(f"o{i}"), "Other test")])
+        draft[hub] = [ExpectedFile(url=url(f"o{i}"), role="paper")]
+    return rec, draft
+
+
+@sync
+async def test_the_run_stops_after_three_overloaded_hubs_and_leaves_the_rest_untried(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    rec, draft = many_hubs(6)
+    asked = 0
+
+    async def judge(prompt: str) -> str:
+        nonlocal asked
+        asked += 1
+        raise overloaded()
+
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        results = await judge_draft(rec, draft, judge, heartbeat_s=60)
+    assert asked == 3 and len(results) == 3 and all(r.error for r in results)
+    assert "3 hubs not tried" in " ".join(r.getMessage() for r in caplog.records)
+
+
+@sync
+async def test_a_good_hub_or_another_kind_of_error_restarts_the_overloaded_count() -> (
+    None
+):
+    rec, draft = many_hubs(6)
+    outcomes = iter(["busy", "busy", "ok", "busy", "busy", "broken"])
+
+    async def judge(prompt: str) -> str:
+        match next(outcomes):
+            case "busy":
+                raise overloaded()
+            case "broken":
+                raise httpx.ConnectError("no route")
+            case _:
+                return json.dumps({"items": []})
+
+    results = await judge_draft(rec, draft, judge, heartbeat_s=60)
+    assert len(results) == 6  # never three busy hubs in a row
+
+
+@sync
+async def test_a_hub_with_nothing_to_ask_does_not_hide_an_overload() -> None:
+    rec, draft = many_hubs(3)
+    empty = "https://empty.example/papers"
+    rec.hubs[empty] = page(empty, [])
+    draft[empty] = []
+    draft = {empty: [], **draft}  # the empty hub goes first, then three busy ones
+
+    async def judge(prompt: str) -> str:
+        raise overloaded()
+
+    results = await judge_draft(rec, draft, judge, heartbeat_s=60)
+    assert [bool(r.error) for r in results] == [False, True, True, True]
+
+
+@sync
+async def test_a_resumed_run_gets_the_hubs_a_stopped_run_never_tried() -> None:
+    rec, draft = many_hubs(5)
+
+    async def busy(prompt: str) -> str:
+        raise overloaded()
+
+    first = await judge_draft(rec, draft, busy, heartbeat_s=60)
+    done = {r.hub for r in first if not r.error}  # what read_report would keep: none
+
+    async def fine(prompt: str) -> str:
+        return json.dumps({"items": []})
+
+    second = await judge_draft(rec, draft, fine, heartbeat_s=60, skip=done)
+    assert len(first) == 3 and len(second) == 5 and not any(r.error for r in second)
 
 
 def test_main_without_a_key_sends_nothing_and_exits_7(

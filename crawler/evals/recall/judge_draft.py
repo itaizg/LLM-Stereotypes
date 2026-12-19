@@ -45,6 +45,15 @@ MODEL = "gemini-4-hydrogen"
 KEY_ENV = "GEMINI_API_KEY"
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 SAMPLE = 30
+# Status codes worth waiting for. A 503 "high demand" lasted over 15 minutes on two
+# models on 2026-12-20, so one 5 s retry cannot ride it out: wait in growing steps.
+# The steps are a guess, not a measurement; Retry-After wins when the server sends it.
+BUSY = frozenset({429, 500, 502, 503, 504})
+BACKOFF_S = (5.0, 30.0, 120.0)
+RETRY_AFTER_MAX_S = 300.0
+# Only these mean "the service is overloaded" rather than "this request is broken".
+OVERLOADED = frozenset({429, 503})
+STOP_AFTER = 3  # hubs in a row that stay overloaded after every retry
 RESULTS = Path(__file__).resolve().parents[3] / "results" / "crawler" / "evals"
 
 Judge = Callable[[str], Awaitable[str]]
@@ -91,6 +100,22 @@ def file_links(rec: Recordings, hub: HubRecording) -> dict[str, tuple[int, str, 
             if is_document_url(url):
                 found.setdefault(normalise_url(url), (1, url, anchor or ""))
     return found
+
+
+def retry_after(headers: httpx.Headers, default: float) -> float:
+    """The server's ``Retry-After`` in seconds, kept within bounds, else ``default``."""
+    try:
+        value = float(headers.get("retry-after", ""))
+    except ValueError:
+        return default
+    return min(max(value, 0.0), RETRY_AFTER_MAX_S)
+
+
+def is_overloaded(error: Exception) -> bool:
+    return (
+        isinstance(error, httpx.HTTPStatusError)
+        and error.response.status_code in OVERLOADED
+    )
 
 
 def spread[T](items: Sequence[T], n: int) -> list[T]:
@@ -194,11 +219,15 @@ async def judge_draft(
     heartbeat_s: float = HEARTBEAT_S,
     skip: Collection[str] = (),
     on_result: Callable[[HubResult], None] | None = None,
+    stop_after: int = STOP_AFTER,
 ) -> list[HubResult]:
     """Judge each recorded hub of the draft: one call per hub, one hub at a time.
 
     ``skip`` holds hubs already judged (a resumed run); ``on_result`` is called after
     each hub so a caller can save it: a paid answer must survive a later failure.
+    After ``stop_after`` hubs in a row that stay overloaded despite every retry, the
+    run stops: more requests into an overload only add refusals. The hubs not tried are
+    left out of the results, so ``--resume`` picks them up.
     """
     by_url = {h.url: h for h in rec.hubs.values()}
     todo = [
@@ -209,6 +238,7 @@ async def judge_draft(
     for url in draft.keys() - by_url.keys():
         log.warning("hub %s is in the draft but not recorded; skipped", redact_url(url))
     progress, results = Progress(), []
+    overloaded_in_a_row = 0
     progress.phase("judge hubs", len(todo))
     async with progress.heartbeat(heartbeat_s):
         for url, files in todo:
@@ -222,9 +252,23 @@ async def judge_draft(
                 # progress.unit already logged the failure; the report keeps it too
                 reason = f"{type(error).__name__}: {error}".rstrip(": ")
                 result = HubResult(url, hub.exam, len(files), 0, error=reason)
+                overloaded_in_a_row = (
+                    overloaded_in_a_row + 1 if is_overloaded(error) else 0
+                )
+            else:
+                if result.sampled:  # a hub with nothing to ask made no request
+                    overloaded_in_a_row = 0
             results.append(result)
             if on_result:
                 on_result(result)
+            if overloaded_in_a_row >= stop_after:
+                left = len(todo) - len(results)
+                log.error(
+                    "the model stayed overloaded for %d hubs in a row; stopping with "
+                    "%d hubs not tried. Rerun later with --resume",
+                    overloaded_in_a_row, left,
+                )  # fmt: skip
+                break
     return results
 
 
@@ -234,10 +278,12 @@ def gemini(
     key: str,
     *,
     reasoning_effort: str | None = None,
+    backoff: Sequence[float] = BACKOFF_S,
 ) -> Judge:
     """A ``Judge`` over Gemini's OpenAI-compatible endpoint.
 
-    One retry on a timeout or a 429/5xx. ``reasoning_effort`` is sent only when set:
+    One retry on a timeout. A 429/5xx is retried after each wait in ``backoff`` (or the
+    server's ``Retry-After``). ``reasoning_effort`` is sent only when set:
     a thinking model can take minutes on a long list, and an unknown field is better
     left out than guessed.
     """
@@ -249,23 +295,29 @@ def gemini(
         }
         if reasoning_effort:
             body["reasoning_effort"] = reasoning_effort
-        for attempt in (1, 2):
+        timed_out, busy = False, 0
+        while True:
             try:
                 reply = await client.post(
                     ENDPOINT, json=body, headers={"Authorization": f"Bearer {key}"}
                 )
             except httpx.TimeoutException as error:
-                if attempt == 2:
+                if timed_out:
                     raise
+                timed_out = True
                 log.warning("model timed out (%s), retrying once", type(error).__name__)
                 continue
-            if reply.status_code in {429, 500, 502, 503, 504} and attempt == 1:
-                log.warning("model answered %s, retrying once", reply.status_code)
-                await asyncio.sleep(5)
+            if reply.status_code in BUSY and busy < len(backoff):
+                wait = retry_after(reply.headers, backoff[busy])
+                busy += 1
+                log.warning(
+                    "model answered %s, retry %d of %d in %.0fs",
+                    reply.status_code, busy, len(backoff), wait,
+                )  # fmt: skip
+                await asyncio.sleep(wait)
                 continue
             reply.raise_for_status()
             return str(reply.json()["choices"][0]["message"]["content"])
-        raise AssertionError("unreachable")
 
     return ask
 
@@ -393,11 +445,14 @@ def main(argv: Sequence[str], env: Mapping[str, str], now: datetime) -> int:
             print(table(results))
             return 130
         print(table(results))
+        not_tried = calls - (len(results) - len(earlier))
+        if not_tried:
+            log.error("%d hubs were not tried; rerun with --resume %s", not_tried, out)
         log.info(
             "summary: %s in %.0fs; report %s",
             summary(results), (datetime.now(UTC) - began).total_seconds(), out,
         )  # fmt: skip
-        return 1 if any(r.error for r in results) else 0
+        return 1 if not_tried or any(r.error for r in results) else 0
 
 
 if __name__ == "__main__":
