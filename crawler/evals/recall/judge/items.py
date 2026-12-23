@@ -42,6 +42,7 @@ NotReadReason = Literal[
     "terms",
     "refused",
     "unreachable",
+    "rate_limited",
     "script_only",
     "pdf_unparsed",
     "flagged_injection",

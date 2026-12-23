@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 
 import httpx
@@ -283,9 +284,13 @@ async def test_a_page_that_is_down_is_unreachable_and_tried_again_next_time(
     web.raises[f"{SITE}/slow"] = httpx.ReadTimeout("slow")
     async with serving(web) as safe:
         reader = make_reader(safe, tmp_path)
-        for name in ("gone", "down", "slow"):
+        for name, reason in (
+            ("gone", "unreachable"),
+            ("down", "rate_limited"),  # a 503 that stays after every try
+            ("slow", "unreachable"),
+        ):
             page = await reader.read(f"{SITE}/{name}")
-            assert page.not_read_reason == "unreachable"
+            assert page.not_read_reason == reason
         before = len(web.log)
         await reader.read(f"{SITE}/gone")
         assert len(web.log) > before  # not cached: a later run asks again
@@ -528,3 +533,138 @@ async def test_a_second_fetch_all_logs_no_page_work_and_requests_nothing(
         seen = list(web.log)
         await reader.fetch_all([PAGE])
     assert web.log == seen
+
+
+# --- a site that refuses quick requests (run-failures-plan.md, step 4) ----------------
+
+
+class LimitingWeb(ReplayWeb):
+    """Serves ``free`` pages at any pace, then refuses one asked for within ``gap``
+    seconds of the last one served. ``gap=inf`` never recovers."""
+
+    def __init__(
+        self,
+        clock: VirtualClock,
+        *,
+        free: int = 14,
+        gap: float = 3.0,
+        status: int = 429,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__()
+        self.clock, self.free, self.gap = clock, free, gap
+        self.status, self.headers = status, headers or {}
+        self.served, self.last = 0, 0.0
+        self.times: dict[str, list[float]] = {}
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        response = super().handler(request)
+        host, path = request.headers["host"], request.url.path
+        if not path.startswith("/p"):
+            return response
+        self.times.setdefault(host, []).append(self.clock.t)
+        if not host.startswith("slow."):
+            return response
+        if self.served >= self.free and self.clock.t - self.last < self.gap:
+            return httpx.Response(self.status, headers=self.headers)
+        self.served, self.last = self.served + 1, self.clock.t
+        return response
+
+
+def limited(web: LimitingWeb, count: int, host: str = "slow.example") -> list[str]:
+    urls = [f"https://{host}/p{n:03d}" for n in range(count)]
+    for n, url in enumerate(urls):
+        web.add(url, html(f"P{n}", prose()))
+    return urls
+
+
+@pytest.mark.parametrize("status", [429, 503, 403])
+@sync
+async def test_a_site_that_starts_limiting_is_still_read_in_full(
+    tmp_path: Path, status: int
+) -> None:
+    clock = VirtualClock()
+    web = LimitingWeb(clock, status=status)
+    urls = limited(web, 30)
+    async with serving(web) as safe:
+        reader = make_reader(safe, tmp_path, clock=clock, terms=fixed("allowed"))
+        results = await reader.fetch_all(urls)
+    assert reason_counts(results.values()) == {"read": 30}
+    assert len(web.times["slow.example"]) == 31  # one refusal taught the pace
+
+
+@sync
+async def test_a_site_that_never_recovers_is_given_up_after_three_pages(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    clock = VirtualClock()
+    web = LimitingWeb(clock, free=0, gap=float("inf"))
+    urls = limited(web, 10)
+    with caplog.at_level(logging.INFO, logger="crawler.evals"):
+        async with serving(web) as safe:
+            reader = make_reader(safe, tmp_path, clock=clock, terms=fixed("allowed"))
+            results = await reader.fetch_all(urls)
+    assert reason_counts(results.values()) == {"rate_limited": 10}
+    assert len(web.times["slow.example"]) == 9  # three pages, three tries each
+    assert clock.sleeps == [3.0, 6.0, *[12.0] * 6]  # doubling, capped
+    assert not list((tmp_path / "pages").glob("*.json"))  # tried again next run
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "answered 429" in text and "for a later run" in text
+
+
+@sync
+async def test_a_page_that_gets_through_restarts_the_count_of_refused_pages(
+    tmp_path: Path,
+) -> None:
+    web = ReplayWeb()
+    urls = [f"https://a.example/p{n}" for n in range(5)]
+    for n, url in enumerate(urls):
+        web.add(url, html("P", prose()), status=200 if n == 2 else 429)
+    async with serving(web) as safe:
+        reader = make_reader(safe, tmp_path, terms=fixed("allowed"))
+        results = await reader.fetch_all(urls)
+    assert reason_counts(results.values()) == {"rate_limited": 4, "read": 1}
+    assert sum(u in urls for u in web.log) == 4 * 3 + 1  # every page was tried
+
+
+@pytest.mark.parametrize(("asked", "waited"), [("100", 100.0), ("9999", 300.0)])
+@sync
+async def test_a_longer_retry_after_is_honoured_within_bounds(
+    tmp_path: Path, asked: str, waited: float
+) -> None:
+    clock = VirtualClock()
+    web = LimitingWeb(clock, free=1, gap=50.0, headers={"retry-after": asked})
+    urls = limited(web, 2)
+    async with serving(web) as safe:
+        reader = make_reader(safe, tmp_path, clock=clock, terms=fixed("allowed"))
+        results = await reader.fetch_all(urls)
+    assert reason_counts(results.values()) == {"read": 2}
+    assert max(clock.sleeps) == waited
+
+
+@sync
+async def test_another_host_keeps_its_own_pace(tmp_path: Path) -> None:
+    clock = VirtualClock()
+    web = LimitingWeb(clock, free=1)
+    urls = limited(web, 3) + limited(web, 3, host="fine.example")
+    async with serving(web) as safe:
+        reader = make_reader(safe, tmp_path, clock=clock, terms=fixed("allowed"))
+        await reader.fetch_all(urls, hosts=1)  # one host after the other
+    fine = web.times["fine.example"]
+    assert [b - a for a, b in pairwise(fine)] == [1.0, 1.0]
+
+
+@sync
+async def test_a_403_from_a_host_that_served_nothing_is_not_retried(
+    tmp_path: Path,
+) -> None:
+    web = ReplayWeb()
+    urls = [f"https://a.example/p{n}" for n in range(4)]
+    for url in urls:
+        web.add(url, status=403)
+    clock = VirtualClock()
+    async with serving(web) as safe:
+        reader = make_reader(safe, tmp_path, clock=clock, terms=fixed("allowed"))
+        results = await reader.fetch_all(urls)
+    assert reason_counts(results.values()) == {"unreachable": 4}
+    assert sum(u in urls for u in web.log) == 4 and clock.sleeps == [1.0] * 3

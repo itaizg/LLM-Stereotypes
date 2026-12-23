@@ -9,7 +9,8 @@ own, and a labelling run must not become a scraper. A page is fetched only when
   terms check cannot run (no terms page could be read) the page is not fetched.
 
 Fetches then follow the host's ``Crawl-delay`` when it is longer than the default of one
-request per second per host, and at most ``hosts`` hosts are worked on at once.
+request per second per host, and at most ``hosts`` hosts are worked on at once. A host
+that answers "too fast" is asked more slowly, and left for a later run if it goes on.
 
 Everything that comes back is data: it is parsed with the crawler's own reader, cleaned
 with ``sanitise_for_model``, and withheld whole when ``injection_signals`` finds
@@ -42,7 +43,11 @@ from crawler.contracts import (
     redact_url,
 )
 from crawler.evals.recall.judge import JUDGE_RESULTS
-from crawler.evals.recall.judge.classify import EXCERPT_CHARS, TITLE_CHARS
+from crawler.evals.recall.judge.classify import (
+    EXCERPT_CHARS,
+    TITLE_CHARS,
+    retry_after,
+)
 from crawler.evals.recall.judge.items import NotReadReason, PageExcerpt
 from crawler.evals.recall.progress import Progress, log
 from crawler.guard import (
@@ -51,7 +56,7 @@ from crawler.guard import (
     injection_signals,
     sanitise_for_model,
 )
-from crawler.netsafe import Refused, SafeClient
+from crawler.netsafe import Refused, SafeClient, SafeResponse
 from crawler.probe import RobotsCache
 from crawler.runstate import RunState, Services
 from crawler.sample import content_hash, read_page
@@ -60,6 +65,13 @@ from crawler.terms import consent_gate
 PAGES_DIR = JUDGE_RESULTS / "pages"
 FETCH_RATE = 1.0  # page requests per second per host
 FETCH_HOSTS = 4  # hosts worked on at once
+# A host that refuses quick requests. 403 counts only once the host has served a page:
+# before that it means "not for you", and asking again changes nothing.
+TOO_FAST = frozenset({429, 503})
+SLOW_S = 3.0  # the gap after a first refusal; it doubles on each further one
+SLOW_MAX_S = 12.0
+REFUSED_TRIES = 3  # the request and two more
+GIVE_UP_AFTER = 3  # pages in a row that stay refused after every try
 
 TermsVerdict = Literal["allowed", "restrictive", "unavailable"]
 TermsCheck = Callable[[str], Awaitable[TermsVerdict]]
@@ -73,8 +85,9 @@ REFUSAL_REASONS: Mapping[ReasonCode, NotReadReason] = {
     ReasonCode.UNSAFE_SOURCE: "refused",
     ReasonCode.TOO_MANY_REDIRECTS: "refused",
 }
-# A page that was down is worth another try next run; every other outcome is stable.
-NOT_CACHED: frozenset[NotReadReason] = frozenset({"unreachable"})
+# A page that was down or held back is worth another try next run; other outcomes are
+# stable.
+NOT_CACHED: frozenset[NotReadReason] = frozenset({"unreachable", "rate_limited"})
 
 
 def make_terms_check(
@@ -115,10 +128,24 @@ class HostPacer:
         self._clock, self._sleep = clock, sleep
         self._next: dict[str, float] = {}
         self._locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._slowed: dict[str, float] = {}
 
-    def interval(self, crawl_delay: float | None) -> float:
-        """The gap to keep: the host's own ``Crawl-delay`` when it asks for more."""
-        return max(self._interval, crawl_delay or 0.0)
+    def interval(self, crawl_delay: float | None, host: str = "") -> float:
+        """The gap to keep: the longest of the run's, the host's own ``Crawl-delay``
+        and the one its refusals taught us."""
+        slowed = self._slowed.get(host, 0.0)
+        return max(self._interval, crawl_delay or 0.0, slowed)
+
+    def slow(self, host: str, asked_s: float = 0.0) -> float:
+        """``host`` refused us: widen its gap and hold its next request back, for
+        ``asked_s`` (its ``Retry-After``) when that is longer. Returns the wait."""
+        before = self._slowed.get(host)
+        gap = SLOW_S if before is None else min(before * 2, SLOW_MAX_S)
+        self._slowed[host] = gap
+        now = self._clock()
+        pause = max(gap, asked_s)
+        self._next[host] = max(self._next.get(host, now), now + pause)
+        return pause
 
     async def wait(self, host: str, crawl_delay: float | None = None) -> None:
         async with self._locks[host]:
@@ -126,7 +153,7 @@ class HostPacer:
             start = max(now, self._next.get(host, now))
             if start > now:
                 await self._sleep(start - now)
-            self._next[host] = start + self.interval(crawl_delay)
+            self._next[host] = start + self.interval(crawl_delay, host)
 
 
 def cache_path(directory: Path, url: str) -> Path:
@@ -207,6 +234,8 @@ class PageReader:
         self.excerpt_chars = excerpt_chars
         self._pacer = pacer or HostPacer()
         self._now = now
+        self._served: set[str] = set()  # hosts that gave us a page in this run
+        self._refused: Counter[str] = Counter()  # pages in a row, per host
 
     def cached(self, url: str) -> PageExcerpt | None:
         return self.cache.get(url)
@@ -241,18 +270,13 @@ class PageReader:
                 # was already checked above and still applies.
                 if verdict == "restrictive":
                     return self._not_read(url, "terms")
-            delay = await self._robots.crawl_delay(self._safe, url)
-            await self._pacer.wait(domain_of(url), delay)
-            response = await self._safe.get(
-                url,
-                max_bytes=SAMPLE_MAX_PDF_BYTES,
-                timeout_s=SAMPLE_TIMEOUT_S,
-                allow=self._robots.checker(self._safe),
-            )
+            response = await self._request(url)
         except Refused as refused:
             return self._not_read(
                 url, REFUSAL_REASONS.get(refused.reason, "unreachable")
             )
+        if response is None:
+            return self._not_read(url, "rate_limited")
         if response.status != 200:
             return self._not_read(url, "unreachable")
         content_type = response.headers.get("content-type") or ""
@@ -284,6 +308,42 @@ class PageReader:
             text=text[: self.excerpt_chars],
             content_hash=content_hash(text, response.body),
         )
+
+    def _too_fast(self, host: str, status: int) -> bool:
+        return status in TOO_FAST or (status == 403 and host in self._served)
+
+    async def _request(self, url: str) -> SafeResponse | None:
+        """The answer for ``url``, or ``None`` when the host keeps refusing the pace."""
+        host = domain_of(url)
+        delay = await self._robots.crawl_delay(self._safe, url)
+        for attempt in range(1, REFUSED_TRIES + 1):
+            if self._refused[host] >= GIVE_UP_AFTER:
+                return None
+            await self._pacer.wait(host, delay)
+            response = await self._safe.get(
+                url,
+                max_bytes=SAMPLE_MAX_PDF_BYTES,
+                timeout_s=SAMPLE_TIMEOUT_S,
+                allow=self._robots.checker(self._safe),
+            )
+            if not self._too_fast(host, response.status):
+                self._refused[host] = 0
+                if response.status == 200:
+                    self._served.add(host)
+                return response
+            wait = self._pacer.slow(host, retry_after(response.headers, 0.0))
+            log.warning(
+                "pages: %s answered %s (try %d of %d); next request in %.0fs",
+                host, response.status, attempt, REFUSED_TRIES, wait,
+            )  # fmt: skip
+        self._refused[host] += 1
+        if self._refused[host] == GIVE_UP_AFTER:
+            log.warning(
+                "pages: %s refused %d pages in a row; leaving its other pages for a "
+                "later run",
+                host, GIVE_UP_AFTER,
+            )  # fmt: skip
+        return None
 
     # --- many pages ----------------------------------------------------------------
 
@@ -321,7 +381,8 @@ class PageReader:
                         )
                     results[url] = page
 
-        await asyncio.gather(*(one_host(group) for group in by_host.values()))
+        async with progress.heartbeat():
+            await asyncio.gather(*(one_host(group) for group in by_host.values()))
         counts = reason_counts(results.values())
         log.info(
             "pages: %d URLs, %d fetched this run, %s",
