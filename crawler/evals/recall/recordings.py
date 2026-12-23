@@ -19,7 +19,7 @@ import logging
 import os
 import re
 import shutil
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -67,6 +67,14 @@ Direction = Literal["higher_is_better", "lower_is_better"]
 Stage = Literal["gate", "probe", "sampled"]
 Verdict = Literal["passed", "failed", "blocked"]
 SiteSource = Literal["operator_brave", "operator_tavily", "sitemap", "commoncrawl"]
+SearchMethod = Literal[
+    "plain_tavily",
+    "plain_brave",
+    "brave_page2",
+    "operator",
+    "sitemap",
+    "commoncrawl",
+]
 
 
 def _utc(value: datetime) -> datetime:
@@ -444,14 +452,7 @@ class E1Count(Contract):
 class E1Method(Contract):
     exam: str
     domain: str
-    method: Literal[
-        "plain_tavily",
-        "plain_brave",
-        "brave_page2",
-        "operator",
-        "sitemap",
-        "commoncrawl",
-    ]
+    method: SearchMethod
     relevant: int = Field(ge=0)
     unique_gain: int = Field(ge=0)
     verified_found: int = Field(ge=0)
@@ -784,7 +785,7 @@ def clear_staging(base: Path) -> None:
 @contextmanager
 def dumps_lock(
     root: Path = DUMPS_DIR, *, notify: Sequence[str] | None = None
-) -> Iterator[None]:
+) -> Generator[None]:
     """An exclusive ``flock`` on ``dumps/.lock``: one writer at a time (rule 6).
 
     Waits when another process holds it, printing a message first.

@@ -103,7 +103,7 @@ from crawler.search import BRAVE_URL, QUOTA_CODES, TAVILY_URL
 
 STAGING_PREFIX = ".dumps-staging-"
 PROVIDER_GAP_S = 1.1  # Brave's free plan allows about one request a second
-BRAVE_PAGES = 2
+BRAVE_PAGES: tuple[Literal[1, 2], ...] = (1, 2)
 # Hop depth is 1 (R7): a hub's own same-site hubs are read, theirs are not. Every one is
 # read, never a shortened list: an expected file on a page that was not recorded could
 # not be listed or measured. Depth 1 is what bounds the run.
@@ -140,7 +140,7 @@ class Plan:
     @property
     def plain_brave(self) -> int:
         """Page 1 for every query; page 2 only when page 1 says there is more."""
-        return len(self.queries) * BRAVE_PAGES if self.search else 0
+        return len(self.queries) * len(BRAVE_PAGES) if self.search else 0
 
     @property
     def domain_count(self) -> int:
@@ -392,7 +392,7 @@ async def record_search(
             )
             found[search_name(dump)] = dump
             hits = len(dump.hits)
-            for page in range(1, BRAVE_PAGES + 1):
+            for page in BRAVE_PAGES:
                 await pause(PROVIDER_GAP_S)
                 raw, more = await call_brave(
                     client, keys["brave"], query.text, query.lang, page, pause
@@ -400,7 +400,7 @@ async def record_search(
                 dump = SearchDump(
                     query_id=query.id,
                     provider="brave",
-                    page=page,  # type: ignore[arg-type]
+                    page=page,
                     recorded_at=now,
                     more_results_available=more,
                     hits=_hits(raw, (page - 1) * SEARCH_MAX_RESULTS + 1),
@@ -432,6 +432,7 @@ def _list(
         if looks_relevant(url, title, lexicon):
             clean, _ = redact_url(url)
             candidates.append((clean, clip(title, TITLE_MAX) if title else None))
+    candidates.sort(key=lambda c: c[0])
     return SiteCandidateList(
         exam=exam,
         domain=domain,
@@ -441,7 +442,7 @@ def _list(
         complete=listing.complete,
         incomplete_reason=listing.reason if not listing.complete else None,
         crawl_id=listing.crawl_id,
-        candidates=tuple(sorted(candidates, key=lambda c: c[0])),
+        candidates=tuple(candidates),
     )
 
 

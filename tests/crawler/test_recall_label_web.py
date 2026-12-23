@@ -8,6 +8,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from recall_fixtures import label, put, queries, search, url, write
@@ -31,7 +32,7 @@ class Site:
         body: object | None = None,
         *,
         headers: dict[str, str] | None = None,
-    ) -> tuple[int, dict[str, object] | str, dict[str, str]]:
+    ) -> tuple[int, Any, dict[str, str]]:
         data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(self.base + path, data=data)
         if data is not None:
@@ -83,7 +84,7 @@ def test_the_page_carries_the_token_and_a_strict_csp(site: Site) -> None:
 def test_only_the_unconfirmed_labels_are_listed(site: Site) -> None:
     status, data, _ = site.call("/api/items")
     assert status == 200 and isinstance(data, dict)
-    assert [(i["url"], i["suggested"]) for i in data["items"]] == [  # type: ignore[union-attr]
+    assert [(i["url"], i["suggested"]) for i in data["items"]] == [
         (A, "exam_file"),
         (B, "hub"),
     ]
@@ -104,7 +105,7 @@ def test_saving_a_page_confirms_every_row_and_keeps_the_manifest_valid(
     assert all(saved[u].confirmed for u in (A, B))
     assert (saved[B].label, saved[B].suggested) == ("irrelevant", "hub")
     verify_manifest(site.root)
-    assert site.call("/api/items")[1]["items"] == []  # type: ignore[index]
+    assert site.call("/api/items")[1]["items"] == []
 
 
 def test_a_write_without_the_token_is_refused_and_changes_nothing(site: Site) -> None:

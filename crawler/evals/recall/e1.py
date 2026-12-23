@@ -25,8 +25,11 @@ from crawler.evals.recall.recordings import (
     E1Method,
     E1Metrics,
     EvalResult,
+    Provider,
     RecordingError,
     Recordings,
+    SearchMethod,
+    SiteSource,
     load_tree,
     recordings_version,
 )
@@ -34,7 +37,7 @@ from crawler.evals.recall.suggest import on_domain, recorded_hits
 
 PROVIDER_MAX = {"tavily": 20, "brave": 40}
 RELEVANT = frozenset({"exam_file", "hub"})
-METHODS = (
+METHODS: tuple[SearchMethod, ...] = (
     "plain_tavily",
     "plain_brave",
     "brave_page2",
@@ -42,7 +45,7 @@ METHODS = (
     "sitemap",
     "commoncrawl",
 )
-SITE_METHOD = {
+SITE_METHOD: dict[SiteSource, SearchMethod] = {
     "operator_brave": "operator",
     "operator_tavily": "operator",
     "sitemap": "sitemap",
@@ -91,7 +94,7 @@ def compute_e1(rec: Recordings, *, allow_unlabelled: bool = False) -> E1Metrics:
         )
 
     # Per (query, provider): every hit on every page, so Brave counts its top 40.
-    grouped: dict[tuple[str, str], list[str]] = defaultdict(list)
+    grouped: dict[tuple[str, Provider], list[str]] = defaultdict(list)
     for dump in rec.searches.values():
         grouped[(dump.query_id, dump.provider)].extend(h.url for h in dump.hits)
     counts: list[E1Count] = []
@@ -106,7 +109,7 @@ def compute_e1(rec: Recordings, *, allow_unlabelled: bool = False) -> E1Metrics:
             tally[label] += 1
             if label in RELEVANT:
                 merged[query_id].add(normalise_url(url))
-        counts.append(E1Count(query_id=query_id, provider=provider, **tally))  # type: ignore[arg-type]
+        counts.append(E1Count(query_id=query_id, provider=provider, **tally))
         ceiling[f"{query_id}/{provider}"] = len(urls) < PROVIDER_MAX[provider]
         relevant = tally["exam_file"] + tally["hub"]
         totals[f"exam:{exam}"] += relevant
@@ -178,7 +181,7 @@ def _by_method(
                     E1Method(
                         exam=exam,
                         domain=domain,
-                        method=method,  # type: ignore[arg-type]
+                        method=method,
                         relevant=len(relevant[method]),
                         unique_gain=len(relevant[method] - others),
                         verified_found=len(urls[key] & official),

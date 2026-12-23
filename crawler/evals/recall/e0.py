@@ -20,7 +20,7 @@ import json
 import sys
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, TypeVar, cast
@@ -180,12 +180,7 @@ def gold_files(
         if file.role == "paper":
             papers.setdefault(file.edition_id, []).append(file.url)
     with_papers = [
-        GoldFile(
-            **{
-                **file.__dict__,
-                "edition_papers": tuple(sorted(papers.get(file.edition_id, ()))),
-            }
-        )
+        replace(file, edition_papers=tuple(sorted(papers.get(file.edition_id, ()))))
         if file.role == "index_page"
         else file
         for file in found
@@ -496,9 +491,10 @@ async def run_e0(
                 miss_reasons=dict(sorted(reasons.items())),
             )
         )
+    misses.sort(key=lambda m: (m.role, m.url))
     metrics = E0Metrics(
         groups=tuple(group_rows),
-        misses=tuple(sorted(misses, key=lambda m: (m.role, m.url))),
+        misses=tuple(misses),
         paper_recall=_rate(counts["paper"][1], counts["paper"][0]),
         key_false_pass_rate=_rate(
             counts["key"][0] - counts["key"][1], counts["key"][0]

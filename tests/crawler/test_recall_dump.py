@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Sequence
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -37,6 +37,7 @@ from crawler.evals.recall.label import (
 from crawler.evals.recall.recordings import (
     ExpectedFile,
     HubRecording,
+    LabelValue,
     RecordingError,
     Recordings,
     RobotsOutcome,
@@ -135,12 +136,15 @@ class World:
         write(self.root, rec)
         return rec
 
-    def plan(self, **kw: object) -> Plan:
-        base = {"exam": None, "only": None}
+    def plan(
+        self,
+        *,
+        exam: str | None = None,
+        only: str | None = None,
+        hubs: Sequence[SelectedHub] = (),
+    ) -> Plan:
         return make_plan(
-            load_tree(self.root).queries,
-            DOMAINS,
-            **{**base, **kw},  # type: ignore[arg-type]
+            load_tree(self.root).queries, DOMAINS, exam=exam, only=only, hubs=hubs
         )
 
     def dump(self, plan: Plan, *, verified: list[VerifiedIndexEntry] | None = None):
@@ -652,18 +656,17 @@ def serve_hubs(world: World) -> None:
     )
 
 
-def seed_hub_labels(world: World, *extra: tuple[str, str]) -> None:
+def seed_hub_labels(world: World, *extra: tuple[str, LabelValue]) -> None:
     rec = Recordings(queries=queries("sat-01"))
     rec.labels = [label("sat", LABELLED_HUB, "hub")] + [
-        label("sat", link, value)
-        for link, value in extra  # type: ignore[arg-type]
+        label("sat", link, value) for link, value in extra
     ]
     put(rec, search("sat-01", "tavily", 1, [LABELLED_HUB]))
     world.seed(rec)
 
 
-def hub_plan(world: World, **kw: object) -> Plan:
-    return world.plan(only="hubs", hubs=select_hubs(load_tree(world.root)), **kw)
+def hub_plan(world: World, *, exam: str | None = None) -> Plan:
+    return world.plan(exam=exam, only="hubs", hubs=select_hubs(load_tree(world.root)))
 
 
 def hubs_by_url(world: World) -> dict[str, HubRecording]:

@@ -28,6 +28,7 @@ import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from crawler.config import SAMPLE_MAX_PDF_PAGES
 from crawler.guard import parse_pdf_isolated, pdf_active_markers
@@ -122,7 +123,7 @@ def evaluate(file: GoldFile) -> Outcome:
     )
 
 
-def summarise(outcomes: list[Outcome]) -> dict[str, object]:
+def summarise(outcomes: list[Outcome]) -> dict[str, Any]:
     groups: dict[tuple[str, str], list[Outcome]] = defaultdict(list)
     for outcome in outcomes:
         groups[(outcome.file.exam, outcome.file.role)].append(outcome)
@@ -184,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     outcomes = [evaluate(g) for g in gold]
     summary = summarise(outcomes)
     print(f"{'exam':<14}{'role':<7}{'files':>6}{'passed':>8}{'correct':>9}  unread")
-    for row in summary["rows"]:  # type: ignore[union-attr]
+    for row in summary["rows"]:
         print(
             f"{row['exam']:<14}{row['role']:<7}{row['files']:>6}{row['passed']:>8}"
             f"{row['correct']:>9}  {row['unread'] or ''}"

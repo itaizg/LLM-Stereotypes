@@ -28,7 +28,6 @@ CDX = "https://index.commoncrawl.org/CC-MAIN-2026-40-index"
 CRAWL = Crawl("CC-MAIN-2026-40", CDX)
 
 
-
 @pytest.fixture
 def web() -> Web:
     return Web()
@@ -171,7 +170,7 @@ async def test_a_403_is_recorded_as_blocked_and_never_retried(
     web.add(f"{ORIGIN}/robots.txt", f"Sitemap: {ORIGIN}/s.xml\n".encode())
     web.add(f"{ORIGIN}/s.xml", b"forbidden", status=403)
     listing = await read_sitemaps(safe, RobotsCache(), DOMAIN)
-    assert listing.complete is False and listing.reason.startswith("blocked")
+    assert listing.complete is False and (listing.reason or "").startswith("blocked")
     assert web.log.count(f"{ORIGIN}/s.xml") == 1
 
 
@@ -185,7 +184,7 @@ async def test_a_sitemap_robots_disallows_is_blocked_and_not_fetched(
     )
     web.add(f"{ORIGIN}/maps/s.xml", urlset(f"{ORIGIN}/a.pdf"))
     listing = await read_sitemaps(safe, RobotsCache(), DOMAIN)
-    assert listing.reason.startswith("blocked")
+    assert (listing.reason or "").startswith("blocked")
     assert f"{ORIGIN}/maps/s.xml" not in web.log
 
 
@@ -212,18 +211,24 @@ def filters(request: httpx.Request) -> list[str]:
     return parse_qs(urlsplit(str(request.url)).query).get("filter", [])
 
 
-async def no_sleep(seconds: float) -> None:
-    no_sleep.slept.append(seconds)  # type: ignore[attr-defined]
+class NoSleep:
+    """Stands in for ``asyncio.sleep`` and keeps the waits it was asked for."""
+
+    def __init__(self) -> None:
+        self.slept: list[float] = []
+
+    async def __call__(self, seconds: float) -> None:
+        self.slept.append(seconds)
 
 
-no_sleep.slept = []  # type: ignore[attr-defined]
+no_sleep = NoSleep()
 
 
 @sync
 async def test_two_requests_per_domain_pdf_filter_then_everything(
     web: Web, safe: SafeClient
 ) -> None:
-    no_sleep.slept.clear()  # type: ignore[attr-defined]
+    no_sleep.slept.clear()
 
     def reply(request: httpx.Request) -> Reply:
         if "=mime:application/pdf" in filters(request):
@@ -253,7 +258,7 @@ async def test_the_run_limit_ends_a_domain_early_and_says_so(
 
 @sync
 async def test_a_429_backs_off_then_succeeds(web: Web, safe: SafeClient) -> None:
-    no_sleep.slept.clear()  # type: ignore[attr-defined]
+    no_sleep.slept.clear()
     calls = {"n": 0}
 
     def reply(request: httpx.Request) -> Reply:
@@ -266,7 +271,7 @@ async def test_a_429_backs_off_then_succeeds(web: Web, safe: SafeClient) -> None
     listing = await read_commoncrawl(
         safe, CRAWL, DOMAIN, RequestBudget(40), sleep=no_sleep
     )
-    assert listing.complete and no_sleep.slept[0] == 7.0  # type: ignore[attr-defined]
+    assert listing.complete and no_sleep.slept[0] == 7.0
 
 
 @sync

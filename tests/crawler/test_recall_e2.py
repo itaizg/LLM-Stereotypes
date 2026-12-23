@@ -11,6 +11,7 @@ from crawler.cli import main
 from crawler.evals.recall.e2 import compute_e2, run_e2, table
 from crawler.evals.recall.label import LANDING_HUB, PAPER_HUB
 from crawler.evals.recall.recordings import (
+    E2Hub,
     ExpectedFile,
     HubRecording,
     RecordingError,
@@ -78,7 +79,7 @@ def build(*, with_children: bool = True) -> Recordings:
     return rec
 
 
-def by_url(rec: Recordings) -> dict[str, object]:
+def by_url(rec: Recordings) -> dict[str, E2Hub]:
     return {h.url: h for h in compute_e2(rec, LEX).hubs}
 
 

@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from crawler.evals.recall.label import answer_labels, pending
 from crawler.evals.recall.recordings import RecordingError, load_tree
@@ -53,7 +53,10 @@ class LabelServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server: LabelServer
+    @property
+    def app(self) -> LabelServer:
+        """The server, typed: only a ``LabelServer`` ever creates this handler."""
+        return cast("LabelServer", self.server)
 
     def log_message(self, format: str, *args: Any) -> None:
         """Stay quiet: the URLs of hits do not belong in a terminal log."""
@@ -83,7 +86,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(status, text, "application/json; charset=utf-8")
 
     def _host_ok(self) -> bool:
-        if self.headers.get("Host", "") in self.server.hosts:
+        if self.headers.get("Host", "") in self.app.hosts:
             return True
         self._json(HTTPStatus.FORBIDDEN, {"error": "unexpected Host header"})
         return False
@@ -97,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
             nonce = secrets.token_urlsafe(16)
             html = (
                 PAGE.read_text(encoding="utf-8")
-                .replace("__TOKEN__", self.server.token)
+                .replace("__TOKEN__", self.app.token)
                 .replace("__NONCE__", nonce)
             )
             csp = (
@@ -118,8 +121,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _items(self) -> None:
         try:
-            rec = load_tree(self.server.root)
-            todo = pending(self.server.root, rec, self.server.exam)
+            rec = load_tree(self.app.root)
+            todo = pending(self.app.root, rec, self.app.exam)
         except RecordingError as error:
             self._json(HTTPStatus.CONFLICT, {"error": str(error)})
             return
@@ -132,7 +135,7 @@ class Handler(BaseHTTPRequestHandler):
             }
             for label, hit in todo
         ]
-        self._json(HTTPStatus.OK, {"items": items, "exam": self.server.exam})
+        self._json(HTTPStatus.OK, {"items": items, "exam": self.app.exam})
 
     def do_POST(self) -> None:
         if not self._host_ok():
@@ -140,9 +143,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/api/answers":
             self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
             return
-        if not secrets.compare_digest(
-            self.headers.get("X-Token", ""), self.server.token
-        ):
+        if not secrets.compare_digest(self.headers.get("X-Token", ""), self.app.token):
             self._json(HTTPStatus.FORBIDDEN, {"error": "bad token: reload the page"})
             return
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
@@ -161,8 +162,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             return
         try:
-            with self.server.write_lock:
-                saved = answer_labels(self.server.root, answers, datetime.now(UTC))
+            with self.app.write_lock:
+                saved = answer_labels(self.app.root, answers, datetime.now(UTC))
         except RecordingError as error:
             self._json(HTTPStatus.CONFLICT, {"error": str(error)})
             return

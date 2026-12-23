@@ -13,7 +13,7 @@ a site's politeness interval.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -66,7 +66,7 @@ def _try_lock(conn: psycopg.Connection) -> bool:
 
 
 @contextmanager
-def isolated_eval(dsn: str) -> Iterator[IsolatedStore]:
+def isolated_eval(dsn: str) -> Generator[IsolatedStore]:
     """Take the eval lock, reset ``crawler_eval``, and yield the isolated store.
 
     Raises ``EvalBusy`` before any write when another eval holds the lock.

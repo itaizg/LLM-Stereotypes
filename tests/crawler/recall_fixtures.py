@@ -7,7 +7,7 @@ import functools
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -15,6 +15,7 @@ from crawler.evals.recall.recordings import (
     DumpHit,
     HitLabel,
     LabelValue,
+    Provider,
     Query,
     QuerySet,
     Recordings,
@@ -45,16 +46,16 @@ def queries(*ids: str, exam: str = "sat") -> QuerySet:
 
 def search(
     query_id: str,
-    provider: str,
-    page: int,
+    provider: Provider,
+    page: Literal[1, 2],
     urls: list[str],
     *,
     start: int = 1,
 ) -> SearchDump:
     return SearchDump(
         query_id=query_id,
-        provider=provider,  # type: ignore[arg-type]
-        page=page,  # type: ignore[arg-type]
+        provider=provider,
+        page=page,
         recorded_at=T0,
         more_results_available=provider == "brave" and page == 1,
         hits=tuple(
@@ -166,5 +167,5 @@ class Web:
         route = self.routes.get(full.partition("?")[0])
         if route is None:
             return httpx.Response(404, content=b"")
-        status, body, headers = route(request) if callable(route) else route
+        status, body, headers = route if isinstance(route, tuple) else route(request)
         return httpx.Response(status, content=body, headers=headers)

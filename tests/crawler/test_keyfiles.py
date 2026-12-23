@@ -51,7 +51,7 @@ def test_a_paper_is_not_a_key_file() -> None:
 
 
 def test_sibling_key_needs_same_site_and_exact_name() -> None:
-    files = {KEY: ("2027", "mock", "korean")}
+    files: dict[str, tuple[str, ...]] = {KEY: ("2027", "mock", "korean")}
     assert sibling_key(PAPER, files) == KEY
     assert sibling_key("https://other.example/pdfs/2027-mock-korean.pdf", files) is None
     assert sibling_key("https://exams.example/pdfs/2026-mock-korean.pdf", files) is None

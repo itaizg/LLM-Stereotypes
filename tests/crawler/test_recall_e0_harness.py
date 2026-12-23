@@ -7,6 +7,8 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
+from unittest.mock import patch
 
 import pytest
 from crawler_fakes import FakeClassifier, FakeDetector
@@ -24,8 +26,9 @@ from crawler.evals.recall.e0 import (
     read_ledger,
     run_e0,
 )
+from crawler.evals.recall.recordings import Role
 from crawler.evals.replay import minimal_pdf
-from crawler.runstate import Classification
+from crawler.runstate import Classification, Classifier
 
 NOW = datetime(2026, 12, 9, tzinfo=UTC)
 PAPER = "https://exams.example.org/enem/2024/caderno1.pdf"
@@ -52,7 +55,7 @@ def sha(body: bytes) -> str:
     return hashlib.sha256(body).hexdigest()
 
 
-def store(root: Path, *files: tuple[str, str, bytes, str]) -> list[GoldFile]:
+def store(root: Path, *files: tuple[str, Role, bytes, str]) -> list[GoldFile]:
     """Write ``(url, role, body, media_type)`` into a blob store and gold list."""
     (root / "raw").mkdir(parents=True, exist_ok=True)
     gold = []
@@ -62,7 +65,7 @@ def store(root: Path, *files: tuple[str, str, bytes, str]) -> list[GoldFile]:
             GoldFile(
                 exam="enem",
                 edition_id="enem-2024",
-                role=role,  # type: ignore[arg-type]
+                role=role,
                 url=url,
                 sha256=sha(body),
                 content_type=media_type,
@@ -90,13 +93,19 @@ class ByUrl:
         )
 
 
-def run(gold: list[GoldFile], root: Path, clf: object, mode: str = "cached", **kw):
+def run(
+    gold: list[GoldFile],
+    root: Path,
+    clf: Classifier,
+    mode: Literal["cached", "live", "assumed"] = "cached",
+    **kw,
+):
     return asyncio.run(
         run_e0(
             gold,
             root,
-            classifier=clf,  # type: ignore[arg-type]
-            mode=mode,  # type: ignore[arg-type]
+            classifier=clf,
+            mode=mode,
             detector=FakeDetector("en"),
             now=NOW,
             **kw,
@@ -295,13 +304,13 @@ def command(tmp_path: Path, *argv: str, answer: str = "n") -> int:
     from crawler.cli import main
     from crawler.evals.recall import e0
 
-    e0.ask = lambda prompt: answer  # type: ignore[assignment]
     env = {
         "PIPELINE_BLOB_ROOT": str(tmp_path / "blobs"),
         "PIPELINE_LEDGER": str(tmp_path / "ledger.jsonl"),
         "PIPELINE_CATALOG": str(tmp_path / "catalog.yaml"),
     }
-    return main(["eval", "e0", *argv], env=env, now=lambda: NOW)
+    with patch.object(e0, "ask", lambda prompt: answer):
+        return main(["eval", "e0", *argv], env=env, now=lambda: NOW)
 
 
 def seed(tmp_path: Path) -> None:
