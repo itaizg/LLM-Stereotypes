@@ -242,6 +242,44 @@ def settings_of(args: argparse.Namespace) -> dict[str, str | int | float | None]
     }
 
 
+# What one run's answers must share, so one report never mixes two set-ups.
+SAME_ON_RESUME = ("temperature_a", "temperature_b", "excerpt_chars")
+
+
+def check_resume(args: argparse.Namespace, store: RunStore) -> None:
+    """Refuse ``--resume`` with another model or setting once the run has answers."""
+    if not any(v.label is not None for v in store.load_verdicts()):
+        return  # nothing to mix
+    try:
+        saved = json.loads(store.plan_path.read_text(encoding="utf-8"))
+        before = {
+            "model_a": saved["models"]["a"],
+            "model_b": saved["models"]["b"],
+            **{name: saved["settings"][name] for name in SAME_ON_RESUME},
+        }
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise Precondition(
+            f"--resume: {store.plan_path} is missing or unreadable, so the run's "
+            "settings cannot be checked. Nothing was sent."
+        ) from error
+    settings = settings_of(args)
+    now = {
+        "model_a": args.model_a,
+        "model_b": args.model_b,
+        **{name: settings[name] for name in SAME_ON_RESUME},
+    }
+    changed = [
+        f"--{name.replace('_', '-')} was {before[name]}, now {value}"
+        for name, value in now.items()
+        if before[name] != value
+    ]
+    if changed:
+        raise Precondition(
+            f"--resume: {'; '.join(changed)}. One run keeps one set-up: use the same "
+            "options, or start a new run. Nothing was sent."
+        )
+
+
 def settings_used(
     args: argparse.Namespace, classifiers: Mapping[ClassifierName, Classifier]
 ) -> dict[str, str | int | float | None]:
@@ -533,6 +571,8 @@ def run_benchmark(
         raise Precondition(f"--resume: {args.resume} is not a run directory")
     run_dir = Path(args.resume) if args.resume else results_root / run_id
     store = RunStore(run_dir)
+    if args.resume:
+        check_resume(args, store)
     urls = [r.item.url for r in scored.rows]
     pending = cache.pending(urls)
     requests = estimate_requests(

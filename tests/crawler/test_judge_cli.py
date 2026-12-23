@@ -575,3 +575,59 @@ def test_a_resume_with_nothing_left_sends_no_test_request(harness: Harness) -> N
     harness.answers = ["y"]
     assert harness.run("--stability-items", "6", "--resume", str(harness.run_dir)) == 0
     assert [f.probes for f in harness.fakes.values()] == [1, 1]
+
+
+# --- a resume keeps the run's set-up (run-failures-plan.md, step 7) -------------------
+
+
+def stopped_half_way(harness: Harness) -> tuple[str, ...]:
+    """A run with answers from ``b`` only; returns the flags it used."""
+    flags = ("--stability-items", "0", "--batch-items", "5")
+    harness.fakes["a"].steps = [overloaded()] * 3
+    assert harness.run(*flags) == EXIT_FAILED
+    harness.answers = ["y"]
+    return (*flags, "--resume", str(harness.run_dir))
+
+
+@pytest.mark.parametrize(
+    ("changed", "named"),
+    [
+        (("--model-a", "other"), "--model-a was model-a, now other"),
+        (("--model-b", "other"), "--model-b was model-b, now other"),
+        (("--temperature-a", "none"), "--temperature-a was 0.0, now not sent"),
+        (("--temperature-b", "1"), "--temperature-b was 0.0, now 1.0"),
+        (("--excerpt-chars", "500"), "--excerpt-chars was 2000, now 500"),
+    ],
+)
+def test_a_resume_with_another_set_up_is_refused_and_sends_nothing(
+    harness: Harness, changed: tuple[str, str], named: str
+) -> None:
+    resume = stopped_half_way(harness)
+    plan = (harness.run_dir / "plan.json").read_bytes()
+    asked, probes = harness.model_requests, harness.fakes["a"].probes
+    prompts, fetched = len(harness.prompts), list(harness.web.log)
+    with pytest.raises(Precondition) as raised:
+        harness.run(*resume, *changed)
+    assert named in str(raised.value) and "Nothing was sent" in str(raised.value)
+    assert (harness.run_dir / "plan.json").read_bytes() == plan
+    assert (harness.model_requests, harness.fakes["a"].probes) == (asked, probes)
+    assert len(harness.prompts) == prompts and harness.web.log == fetched
+
+
+def test_a_run_with_no_answers_can_be_resumed_with_another_model(
+    harness: Harness,
+) -> None:
+    flags = ("--stability-items", "0", "--batch-items", "5")
+    for name in ("a", "b"):
+        harness.fakes[name].steps = [overloaded()] * 3
+    assert harness.run(*flags) == EXIT_FAILED
+    harness.answers = ["y"]
+    resume = (*flags, "--resume", str(harness.run_dir), "--model-a", "model-c")
+    assert harness.run(*resume) == EXIT_OK
+
+
+def test_a_resume_that_cannot_check_the_set_up_is_refused(harness: Harness) -> None:
+    resume = stopped_half_way(harness)
+    (harness.run_dir / "plan.json").unlink()
+    with pytest.raises(Precondition, match="cannot be checked"):
+        harness.run(*resume)
