@@ -3,21 +3,29 @@
 # reads nothing else. Change a rule here and a new benchmark must pass before the judge
 # records labels again.
 #
-# The rules are the ones agreed on 2026-12-14 for the reference labels.
+# The rules are the ones agreed on 2026-12-14 for the reference labels, except one:
+# on 2026-12-23 the owner changed answer keys without their questions from exam_file
+# to irrelevant, which is how the reference labels had treated them. answer_keys.yaml
+# names the paper each of those keys belongs to.
 labels:
   exam_file: >-
-    A past or practice exam paper, or its answer key, solutions or explanations, for
-    THE EXAM THE ITEM WAS SEARCHED FOR. The URL is the file itself (usually a PDF), or
-    a page that is itself the paper.
+    A past or practice exam paper for THE EXAM THE ITEM WAS SEARCHED FOR, holding the
+    questions themselves. The URL is the file itself (usually a PDF), or a page that
+    is itself the paper. A paper that comes with its answers or explanations counts.
   hub: >-
-    A page of the exam's own site, or another site, that lists or links past papers,
-    practice tests or answer keys for THE EXAM THE ITEM WAS SEARCHED FOR, so that the
-    files can be reached from it on the same site.
+    A page of the exam's own site, or another site, that lists or links past papers or
+    practice tests for THE EXAM THE ITEM WAS SEARCHED FOR, so that the files can be
+    reached from it on the same site. It may link their answer keys too.
   irrelevant: >-
-    Anything else: guides and brochures, news, forums, shops, prep-course pages, score
-    sheets and answer sheets, lessons, pages about another exam, and pages whose exam
-    files live only on another site.
+    Anything else: answer keys, worked solutions, answer explanations and scoring
+    guides without the questions, guides and brochures, news, forums, shops,
+    prep-course pages, score sheets and answer sheets, lessons, pages about another
+    exam, and pages whose exam files live only on another site.
 rules:
+  - >-
+    Answer keys, worked solutions, answer explanations and scoring guides without the
+    questions are irrelevant, also when they are official and belong to a paper that
+    counts. A page that lists only those is not a hub.
   - >-
     Judge each item against the exam it was searched for (the exam field), not against
     exams in general.
@@ -63,3 +71,8 @@ examples:
     label: irrelevant
     why: a forum thread whose exam files are only on another site (nite.org.il), so not a hub
 owner_confirmed: true  # confirmed by the owner on 2026-12-22
+# Printed in every report, so a result is not read as a test of rules fixed in advance.
+changed_after_results: >-
+  The rule for answer keys changed on 2026-12-23, after the first benchmark's results
+  were seen (run judge_20261223-141237): keys, solutions and scoring guides without the
+  questions are now irrelevant, matching how the reference labels had treated them.

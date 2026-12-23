@@ -222,6 +222,7 @@ From [run-failures-plan.md](run-failures-plan.md). Each task is one commit, test
 - [X] T070 Refuse `--resume` with other models, temperatures or excerpt size (`judge/cli.py`)
 - [X] T071 `--service-tier-a priority`, off by default (`recall/cli.py`, `judge/cli.py`, `judge/classify.py`)
 - [X] T072 Check each model's set-up on `--resume` against its own answers, so a model with none can be swapped (`judge/cli.py`, `judge/classify.py`). Found on the second live run, where only OpenAI had answered
+- [X] T073 Leave standalone answer keys, solutions and scoring guides out of `exam_file` (`judge/definitions.yaml`), say so in every report, refuse `--resume` across a definitions change, and pair each such key with its paper (`judge/answer_keys.yaml`, `tests/crawler/test_judge_answer_keys.py`). Owner decision 2026-12-23
 
 ---
 

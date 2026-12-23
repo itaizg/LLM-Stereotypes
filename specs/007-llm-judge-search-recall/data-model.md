@@ -139,6 +139,7 @@ Written as each request finishes, so a run that stops early still shows what was
 | `rules` | the rules agreed on 2026-12-14 (FR-030) |
 | `examples` | 6 entries of `{exam, url, label, why}`, 2 per label; their keys are left out of scoring |
 | `owner_confirmed` | bool: set by the owner after reviewing the examples; model requests are refused while it is false or fewer than 6 examples exist |
+| `changed_after_results` | text, optional: what changed in the rules once results had been seen; printed in every report |
 
 ## SettingsNote (`judge-settings-note.md`, prose)
 

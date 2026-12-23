@@ -444,6 +444,11 @@ def _count(usage: object, name: str) -> int | None:
 # --- the prompt -----------------------------------------------------------------------
 
 
+def instructions_fingerprint(definitions: LabelDefinitions) -> str:
+    """Tells two sets of instructions apart, so a run never mixes answers to both."""
+    return hashlib.sha256(build_instructions(definitions).encode()).hexdigest()[:12]
+
+
 def build_instructions(definitions: LabelDefinitions) -> str:
     """The text both classifiers get before the items (``definitions.yaml`` only)."""
     labels = "\n".join(f"- {name}: {definitions.labels[name]}" for name in LABEL_VALUES)

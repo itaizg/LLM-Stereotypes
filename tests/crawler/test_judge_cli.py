@@ -594,6 +594,34 @@ def stopped_half_way(harness: Harness, *, a_answers: int = 1) -> tuple[str, ...]
     return (*flags, "--resume", str(harness.run_dir))
 
 
+def test_a_resume_after_the_definitions_changed_is_refused_and_sends_nothing(
+    harness: Harness, tmp_path: Path
+) -> None:
+    resume = stopped_half_way(harness)
+    changed = tmp_path / "definitions_changed.yaml"
+    text = harness.definitions.read_text(encoding="utf-8")
+    text = text.replace("rules:\n", "rules:\n  - One more rule.\n")
+    changed.write_text(text, "utf-8")
+    harness.definitions = changed
+    asked = harness.model_requests
+    with pytest.raises(Precondition, match="label definitions"):
+        harness.run(*resume)
+    assert harness.model_requests == asked
+
+
+def test_the_report_says_that_a_rule_changed_after_results(
+    harness: Harness, tmp_path: Path
+) -> None:
+    noted = tmp_path / "definitions_noted.yaml"
+    text = harness.definitions.read_text(encoding="utf-8")
+    noted.write_text(f"{text}\nchanged_after_results: A rule moved later.\n", "utf-8")
+    harness.definitions = noted
+    harness.run("--stability-items", "0")
+    report = (harness.run_dir / "report.md").read_text(encoding="utf-8")
+    assert "- A rule moved later." in report
+    assert "instructions" in report
+
+
 @pytest.mark.parametrize(
     ("changed", "named"),
     [

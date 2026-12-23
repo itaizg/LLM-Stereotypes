@@ -56,6 +56,7 @@ from crawler.evals.recall.judge.classify import (
     ClassifierRun,
     HttpClassifier,
     RunStore,
+    instructions_fingerprint,
     make_batches,
     probe_model,
     refusal,
@@ -246,12 +247,12 @@ def settings_of(args: argparse.Namespace) -> dict[str, str | int | float | None]
     }
 
 
-def check_resume(args: argparse.Namespace, store: RunStore) -> None:
+def check_resume(args: argparse.Namespace, store: RunStore, instructions: str) -> None:
     """Refuse ``--resume`` if it would mix two set-ups in one report.
 
     A model and its temperature are fixed once that classifier has answers, so a model
-    that never answered can be swapped. The excerpt size is what both of them read, so
-    any answer fixes it.
+    that never answered can be swapped. The excerpt size and the instructions are what
+    both of them read, so any answer fixes those too.
     """
     answered = sorted({v.classifier for v in store.load_verdicts() if v.label})
     if not answered:
@@ -271,6 +272,11 @@ def check_resume(args: argparse.Namespace, store: RunStore) -> None:
             f"--resume: {store.plan_path} is missing or unreadable, so the run's "
             "settings cannot be checked. Nothing was sent."
         ) from error
+    if saved.get("instructions") != instructions:
+        raise Precondition(
+            "--resume: the label definitions (definitions.yaml) are not the ones this "
+            "run's answers were given under. Start a new run. Nothing was sent."
+        )
     now = settings_of(args) | {"model_a": args.model_a, "model_b": args.model_b}
     changed = [
         f"--{name.replace('_', '-')} was {before[name]}, now {now[name]}"
@@ -529,11 +535,13 @@ async def execute(
         run_id=run_id,
         date=date,
         models={"a": classifiers["a"].model, "b": classifiers["b"].model},
-        settings=settings_used(args, classifiers),
+        settings=settings_used(args, classifiers)
+        | {"instructions": instructions_fingerprint(definitions)},
         high_target=args.high_target,
         recall_floor=args.recall_floor,
         stability_keys=chosen,
         incomplete="; ".join(problems) if problems else None,
+        extra_notes=[n for n in [definitions.changed_after_results] if n],
     )
     return report, problems
 
@@ -582,7 +590,7 @@ def run_benchmark(
     run_dir = Path(args.resume) if args.resume else results_root / run_id
     store = RunStore(run_dir)
     if args.resume:
-        check_resume(args, store)
+        check_resume(args, store, instructions_fingerprint(definitions))
     urls = [r.item.url for r in scored.rows]
     pending = cache.pending(urls)
     requests = estimate_requests(
@@ -599,6 +607,7 @@ def run_benchmark(
             "estimated_requests": {"pass_1": requests[0], "pass_2": requests[1]},
             "pending_page_requests": len(pending),
             "settings": settings_of(args),
+            "instructions": instructions_fingerprint(definitions),
             "key_variables": [PROVIDERS[n].key_env for n in ("a", "b")],  # type: ignore[index]
         }
     )

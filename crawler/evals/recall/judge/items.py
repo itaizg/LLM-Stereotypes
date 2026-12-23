@@ -116,6 +116,8 @@ class LabelDefinitions(Contract):
     rules: tuple[str, ...]
     examples: tuple[WorkedExample, ...] = ()
     owner_confirmed: bool = False
+    #: Says what changed once results had been seen. It goes into every report.
+    changed_after_results: str = ""
 
     @model_validator(mode="after")
     def _every_label_is_defined(self) -> LabelDefinitions:

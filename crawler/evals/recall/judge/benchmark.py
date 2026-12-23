@@ -519,6 +519,7 @@ def score(
     recall_floor: float,
     stability_keys: Collection[ItemKey] = (),
     incomplete: str | None = None,
+    extra_notes: Sequence[str] = (),
 ) -> BenchmarkReport:
     """The whole report for one run. Reports only what the run produced: an item a
     classifier never answered is counted as such, not guessed at."""
@@ -616,7 +617,7 @@ def score(
         request_summary=_summarise(requests),
         passed=not failed,
         failed_checks=failed,
-        notes=list(NOTES),
+        notes=[*NOTES, *extra_notes],
     )
 
 
