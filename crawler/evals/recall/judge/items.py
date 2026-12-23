@@ -41,6 +41,7 @@ NotReadReason = Literal[
     "robots",
     "terms",
     "refused",
+    "gone",
     "unreachable",
     "rate_limited",
     "script_only",
@@ -63,6 +64,8 @@ class PageExcerpt(Contract):
     title: str = ""
     text: str = ""
     content_hash: str | None = None
+    http_status: int | None = None  # what a failed request was answered with
+    error: str | None = None  # or why it got no answer, such as "dns" or "timeout"
 
     @model_validator(mode="after")
     def _reason_matches_status(self) -> PageExcerpt:

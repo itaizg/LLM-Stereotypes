@@ -16,14 +16,16 @@ Everything that comes back is data: it is parsed with the crawler's own reader, 
 with ``sanitise_for_model``, and withheld whole when ``injection_signals`` finds
 instruction-like phrasing in it. Only text is kept, never file bytes (FR-002).
 
-A page that is not read is a result, not an error: it is cached with the reason so the
-benchmark can count it and the models are told it was not read.
+A page that is not read is a result, not an error: it keeps its reason so the benchmark
+can count it and the models are told it was not read. Requests that failed are also
+appended to ``page_failures.jsonl`` beside the cache, to show which sites to look at.
 """
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import time
 from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
@@ -72,6 +74,10 @@ SLOW_S = 3.0  # the gap after a first refusal; it doubles on each further one
 SLOW_MAX_S = 12.0
 REFUSED_TRIES = 3  # the request and two more
 GIVE_UP_AFTER = 3  # pages in a row that stay refused after every try
+GONE = frozenset({404, 410})
+# Requests that failed, as opposed to pages a rule kept us away from.
+FAILURES: frozenset[NotReadReason] = frozenset({"gone", "unreachable", "rate_limited"})
+FAILURES_FILE = "page_failures.jsonl"
 
 TermsVerdict = Literal["allowed", "restrictive", "unavailable"]
 TermsCheck = Callable[[str], Awaitable[TermsVerdict]]
@@ -161,6 +167,23 @@ def cache_path(directory: Path, url: str) -> Path:
     return directory / f"{digest[:24]}.json"
 
 
+def failure_word(refused: Refused) -> str:
+    """Why no answer came, without the URL or host a ``Refused`` may carry."""
+    if refused.reason is ReasonCode.TIMEOUT:
+        return "timeout"
+    if refused.reason is ReasonCode.CONNECTION_ERROR:
+        return refused.detail or "connection"  # "dns" or the error's type name
+    return refused.reason.value
+
+
+def outcome_of(page: PageExcerpt) -> str:
+    """One page's progress line: ``read``, or why not and what the site answered."""
+    if page.status == "read":
+        return "read"
+    detail = page.error or (f"HTTP {page.http_status}" if page.http_status else "")
+    return f"not read: {page.not_read_reason}" + (f" ({detail})" if detail else "")
+
+
 def reason_counts(pages: Iterable[PageExcerpt]) -> Counter[str]:
     """``read`` plus each reason a page was not read, for the plan and the report."""
     return Counter(
@@ -245,10 +268,36 @@ class PageReader:
 
     # --- one page ------------------------------------------------------------------
 
-    def _not_read(self, url: str, reason: NotReadReason) -> PageExcerpt:
+    def _not_read(
+        self,
+        url: str,
+        reason: NotReadReason,
+        *,
+        http_status: int | None = None,
+        error: str | None = None,
+    ) -> PageExcerpt:
         return PageExcerpt(
-            url=url, fetched_at=self._now(), status="not_read", not_read_reason=reason
+            url=url,
+            fetched_at=self._now(),
+            status="not_read",
+            not_read_reason=reason,
+            http_status=http_status,
+            error=error,
         )
+
+    def _record_failure(self, page: PageExcerpt) -> None:
+        row = {
+            "url": redact_url(page.url),
+            "host": domain_of(page.url),
+            "reason": page.not_read_reason,
+            "status": page.http_status,
+            "error": page.error,
+            "time": page.fetched_at.isoformat(),
+        }
+        path = self.cache.directory.parent / FAILURES_FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     async def read(self, url: str) -> PageExcerpt:
         """The page for ``url``: from the cache, else fetched if the policy allows."""
@@ -256,6 +305,8 @@ class PageReader:
         if (hit := self.cached(url)) is not None:
             return hit
         page = await self._fetch(url)
+        if page.not_read_reason in FAILURES:
+            self._record_failure(page)
         self.cache.put(page)
         return page
 
@@ -270,15 +321,16 @@ class PageReader:
                 # was already checked above and still applies.
                 if verdict == "restrictive":
                     return self._not_read(url, "terms")
-            response = await self._request(url)
+            response, refused_with = await self._request(url)
         except Refused as refused:
-            return self._not_read(
-                url, REFUSAL_REASONS.get(refused.reason, "unreachable")
-            )
+            reason = REFUSAL_REASONS.get(refused.reason, "unreachable")
+            word = failure_word(refused) if reason == "unreachable" else None
+            return self._not_read(url, reason, error=word)
         if response is None:
-            return self._not_read(url, "rate_limited")
+            return self._not_read(url, "rate_limited", http_status=refused_with)
         if response.status != 200:
-            return self._not_read(url, "unreachable")
+            reason = "gone" if response.status in GONE else "unreachable"
+            return self._not_read(url, reason, http_status=response.status)
         content_type = response.headers.get("content-type") or ""
         kind = detect_type(response.body, content_type)
         if kind == "disallowed":
@@ -312,13 +364,15 @@ class PageReader:
     def _too_fast(self, host: str, status: int) -> bool:
         return status in TOO_FAST or (status == 403 and host in self._served)
 
-    async def _request(self, url: str) -> SafeResponse | None:
-        """The answer for ``url``, or ``None`` when the host keeps refusing the pace."""
+    async def _request(self, url: str) -> tuple[SafeResponse | None, int | None]:
+        """The answer for ``url``; or ``None`` and the last status when the host keeps
+        refusing the pace (no status when it was already given up on)."""
         host = domain_of(url)
         delay = await self._robots.crawl_delay(self._safe, url)
+        status: int | None = None
         for attempt in range(1, REFUSED_TRIES + 1):
             if self._refused[host] >= GIVE_UP_AFTER:
-                return None
+                return None, status
             await self._pacer.wait(host, delay)
             response = await self._safe.get(
                 url,
@@ -330,7 +384,8 @@ class PageReader:
                 self._refused[host] = 0
                 if response.status == 200:
                     self._served.add(host)
-                return response
+                return response, None
+            status = response.status
             wait = self._pacer.slow(host, retry_after(response.headers, 0.0))
             log.warning(
                 "pages: %s answered %s (try %d of %d); next request in %.0fs",
@@ -343,7 +398,7 @@ class PageReader:
                 "later run",
                 host, GIVE_UP_AFTER,
             )  # fmt: skip
-        return None
+        return None, status
 
     # --- many pages ----------------------------------------------------------------
 
@@ -374,11 +429,7 @@ class PageReader:
                         continue
                     with progress.unit(redact_url(url)) as unit:
                         page = await self.read(url)
-                        unit.outcome = (
-                            "read"
-                            if page.status == "read"
-                            else f"not read: {page.not_read_reason}"
-                        )
+                        unit.outcome = outcome_of(page)
                     results[url] = page
 
         async with progress.heartbeat():

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from datetime import UTC, datetime
 from itertools import pairwise
@@ -21,6 +22,7 @@ from crawler.evals.recall.judge.classify import make_batches, parse_reply, to_ve
 from crawler.evals.recall.judge.items import JudgedItem, load_definitions
 from crawler.evals.recall.judge.pages import (
     HostPacer,
+    PageCache,
     PageReader,
     TermsCheck,
     TermsVerdict,
@@ -275,24 +277,24 @@ async def test_a_page_over_the_size_limit_is_too_large(
 
 
 @sync
-async def test_a_page_that_is_down_is_unreachable_and_tried_again_next_time(
+async def test_a_page_that_is_down_is_not_cached_and_tried_again_next_time(
     tmp_path: Path,
 ) -> None:
     web = web_with()
-    web.add(f"{SITE}/gone", b"", status=404)
+    web.add(f"{SITE}/broken", b"", status=500)
     web.add(f"{SITE}/down", b"", status=503)
     web.raises[f"{SITE}/slow"] = httpx.ReadTimeout("slow")
     async with serving(web) as safe:
         reader = make_reader(safe, tmp_path)
         for name, reason in (
-            ("gone", "unreachable"),
+            ("broken", "unreachable"),
             ("down", "rate_limited"),  # a 503 that stays after every try
             ("slow", "unreachable"),
         ):
             page = await reader.read(f"{SITE}/{name}")
             assert page.not_read_reason == reason
         before = len(web.log)
-        await reader.read(f"{SITE}/gone")
+        await reader.read(f"{SITE}/broken")
         assert len(web.log) > before  # not cached: a later run asks again
 
 
@@ -668,3 +670,102 @@ async def test_a_403_from_a_host_that_served_nothing_is_not_retried(
         results = await reader.fetch_all(urls)
     assert reason_counts(results.values()) == {"unreachable": 4}
     assert sum(u in urls for u in web.log) == 4 and clock.sleeps == [1.0] * 3
+
+
+# --- why a page failed (run-failures-plan.md, step 5) ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        (404, "gone"),
+        (410, "gone"),
+        (401, "unreachable"),
+        (403, "unreachable"),
+        (500, "unreachable"),
+        (429, "rate_limited"),
+    ],
+)
+@sync
+async def test_each_status_maps_to_its_reason_and_is_kept_on_the_page(
+    tmp_path: Path, status: int, reason: str
+) -> None:
+    web = web_with()
+    web.add(f"{SITE}/x", status=status)
+    async with serving(web) as safe:
+        page = await make_reader(safe, tmp_path, terms=fixed("allowed")).read(
+            f"{SITE}/x"
+        )
+    assert (page.not_read_reason, page.http_status) == (reason, status)
+
+
+@pytest.mark.parametrize(
+    ("raised", "word"),
+    [
+        (httpx.ReadTimeout("slow"), "timeout"),
+        (httpx.ConnectError("refused"), "ConnectError"),
+        (httpx.RemoteProtocolError("dropped"), "RemoteProtocolError"),
+    ],
+)
+@sync
+async def test_a_request_with_no_answer_says_what_went_wrong(
+    tmp_path: Path, raised: Exception, word: str
+) -> None:
+    web = web_with()
+    web.raises[f"{SITE}/x"] = raised
+    async with serving(web) as safe:
+        page = await make_reader(safe, tmp_path, terms=fixed("allowed")).read(
+            f"{SITE}/x"
+        )
+    assert (page.not_read_reason, page.error, page.http_status) == (
+        "unreachable",
+        word,
+        None,
+    )
+
+
+@sync
+async def test_a_page_that_is_gone_is_not_asked_for_again(tmp_path: Path) -> None:
+    web = web_with()
+    async with serving(web) as safe:
+        reader = make_reader(safe, tmp_path)
+        assert (await reader.read(f"{SITE}/missing")).not_read_reason == "gone"
+        seen = list(web.log)
+        assert (await reader.read(f"{SITE}/missing")).http_status == 404
+    assert web.log == seen
+
+
+def test_a_page_cached_before_these_fields_still_loads(tmp_path: Path) -> None:
+    path = cache_path(tmp_path, PAGE)
+    path.write_text(
+        f'{{"url": "{PAGE}", "fetched_at": "2026-12-23T06:00:00Z", '
+        '"status": "not_read", "not_read_reason": "robots", "kind": null, '
+        '"title": "", "text": "", "content_hash": null}',
+        encoding="utf-8",
+    )
+    page = PageCache(tmp_path).get(PAGE)
+    assert page is not None and page.http_status is None and page.error is None
+
+
+@sync
+async def test_failures_are_logged_to_a_file_without_secrets_and_named_in_progress(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    web = web_with()
+    web.add(f"{SITE}/x?key=hunter2", status=500)
+    web.raises[f"{SITE}/slow"] = httpx.ReadTimeout("slow")
+    urls = [PAGE, f"{SITE}/x?key=hunter2", f"{SITE}/slow"]
+    with caplog.at_level(logging.INFO, logger="crawler.evals"):
+        async with serving(web) as safe:
+            await make_reader(safe, tmp_path).fetch_all(urls)
+    written = (tmp_path / "page_failures.jsonl").read_text(encoding="utf-8")
+    rows = [json.loads(line) for line in written.splitlines()]
+    assert [(r["reason"], r["status"], r["error"]) for r in rows] == [
+        ("unreachable", 500, None),
+        ("unreachable", None, "timeout"),
+    ]
+    assert all(r["host"] == "exams.example" and r["time"] for r in rows)
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "not read: unreachable (HTTP 500)" in text
+    assert "not read: unreachable (timeout)" in text
+    assert "hunter2" not in written + text
