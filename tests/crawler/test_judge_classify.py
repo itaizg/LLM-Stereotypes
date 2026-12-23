@@ -35,6 +35,7 @@ from crawler.evals.recall.judge.classify import (
     RETRY_AFTER_MAX_S,
     ClassifierName,
     HttpClassifier,
+    ModelError,
     RunStore,
     build_instructions,
     estimate_tokens,
@@ -212,7 +213,7 @@ async def test_any_other_400_is_not_retried_and_nothing_is_dropped() -> None:
     seen: list[httpx.Request] = []
     async with httpx.AsyncClient(transport=transport([other], seen)) as c:
         classifier = client_for(c, "b", temperature=0.0)
-        with pytest.raises(httpx.HTTPStatusError):
+        with pytest.raises(ModelError):
             await classifier.ask("q")
     assert len(seen) == 1 and classifier.dropped == []
 
@@ -263,9 +264,9 @@ async def test_it_gives_up_when_the_model_stays_busy_after_every_step(
     async with httpx.AsyncClient(
         transport=transport([httpx.Response(503)] * 4, seen)
     ) as c:
-        with pytest.raises(httpx.HTTPStatusError) as raised:
+        with pytest.raises(ModelError) as raised:
             await client_for(c).ask("q")
-    assert raised.value.response.status_code == 503
+    assert raised.value.status == 503
     assert len(seen) == 4 and len(waited) == 3  # one first try and three retries
     assert SECRET_A not in str(raised.value)
 
@@ -291,7 +292,7 @@ async def test_an_unknown_model_is_raised_not_retried() -> None:
     seen: list[httpx.Request] = []
     replies = [httpx.Response(404, json={"error": "no such model"})]
     async with httpx.AsyncClient(transport=transport(replies, seen)) as c:
-        with pytest.raises(httpx.HTTPStatusError):
+        with pytest.raises(ModelError):
             await client_for(c).ask("q")
     assert len(seen) == 1
 
@@ -306,9 +307,10 @@ async def test_a_timeout_is_retried_once_and_then_raised_with_its_name() -> None
         raise httpx.ReadTimeout("slow", request=request)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
-        with pytest.raises(httpx.ReadTimeout):
+        with pytest.raises(ModelError) as raised:
             await client_for(c).ask("q")
-    assert calls == 2
+    assert calls == 2 and raised.value.cause == "timeout"
+    assert raised.value.retries == 1 and "ReadTimeout" in str(raised.value)
 
 
 # --- keys -----------------------------------------------------------------------------
@@ -694,3 +696,168 @@ async def test_one_provider_overloaded_while_the_other_is_not_stops_only_the_fir
     assert run_a.stopped and len(run_a.not_tried) == 5 and a.asked == 3
     assert run_b.stopped is None and b.asked == 8
     assert len(store.answered("b", 1)) == 8 and not store.answered("a", 1)
+
+
+# --- what an error answer means (run-failures-plan.md, step 1) ------------------------
+
+
+def refused(http: int, /, **error: object) -> httpx.Response:
+    return httpx.Response(http, json={"error": error} if error else None)
+
+
+@pytest.mark.parametrize(
+    ("answer", "retried", "billing", "code"),
+    [
+        (refused(402), False, True, None),
+        (refused(429, code="credit_balance_exhausted"), False, True,
+         "credit_balance_exhausted"),
+        (refused(429, code=None, type="insufficient_quota"), False, True,
+         "insufficient_quota"),
+        (refused(429, code="project_spend_limit_exceeded"), False, True,
+         "project_spend_limit_exceeded"),
+        (refused(429, code="organization_usage_limit_exceeded"), False, True,
+         "organization_usage_limit_exceeded"),
+        (refused(400, code="invalid_value"), False, False, "invalid_value"),
+        (refused(401, code="invalid_api_key"), False, False, "invalid_api_key"),
+        (refused(403, status="PERMISSION_DENIED"), False, False, "PERMISSION_DENIED"),
+        (refused(404, code=404, status="NOT_FOUND"), False, False, "NOT_FOUND"),
+        (refused(429, code="rate_limit_exceeded"), True, False, "rate_limit_exceeded"),
+        (refused(429, code="slow_down"), True, False, "slow_down"),
+        (refused(429, code=429, status="RESOURCE_EXHAUSTED"), True, False,
+         "RESOURCE_EXHAUSTED"),
+        (refused(500), True, False, None),
+        (refused(502), True, False, None),
+        (refused(503, code=503, status="UNAVAILABLE"), True, False, "UNAVAILABLE"),
+        (refused(504), True, False, None),
+    ],
+)  # fmt: skip
+@sync
+async def test_an_error_answer_is_retried_or_not_as_its_code_and_status_say(
+    answer: httpx.Response,
+    retried: bool,
+    billing: bool,
+    code: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps(monkeypatch)
+    seen: list[httpx.Request] = []
+    async with httpx.AsyncClient(transport=transport([answer, answer], seen)) as c:
+        with pytest.raises(ModelError) as raised:
+            await client_for(c, backoff=(1.0,), temperature=None).ask("q")
+    failure = raised.value
+    assert len(seen) == (2 if retried else 1)
+    assert failure.billing is billing and failure.code == code
+    assert failure.status == answer.status_code
+    assert failure.fatal is (billing or answer.status_code in {400, 401, 403, 404})
+
+
+@pytest.mark.parametrize(
+    ("content", "code"),
+    [
+        (b'[{"error": {"status": "UNAVAILABLE"}}]', "UNAVAILABLE"),
+        (b'[{"error": {"status": "A"}}, {"error": {"status": "B"}}]', None),
+        (b"[]", None),
+        (b"", None),
+        (b"<html>bad gateway</html>", None),
+        (b"\xff\xfe", None),
+        (b'{"error": "no such model"}', None),
+    ],
+)
+@sync
+async def test_an_error_body_of_any_shape_is_read_without_failing(
+    content: bytes, code: str | None
+) -> None:
+    answer = httpx.Response(503, content=content)
+    async with httpx.AsyncClient(transport=transport([answer], [])) as c:
+        with pytest.raises(ModelError) as raised:
+            await client_for(c, backoff=()).ask("q")
+    assert raised.value.code == code and raised.value.status == 503
+
+
+@sync
+async def test_a_providers_message_never_reaches_the_log_or_a_file(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    quoted = refused(
+        401,
+        message=f"Incorrect API key provided: {SECRET_A}",
+        code=SECRET_A,
+        type="AIzaSyD-not_a_word9",
+    )
+    store = RunStore(tmp_path)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        async with httpx.AsyncClient(transport=transport([quoted], [])) as c:
+            outcome = await run_classifier(
+                client_for(c), one_item_batches(2), store, heartbeat_s=60
+            )
+    written = "".join(p.read_text(encoding="utf-8") for p in tmp_path.iterdir())
+    said = " ".join(r.getMessage() for r in caplog.records)
+    for text in (written, said, str(outcome.stopped)):
+        assert SECRET_A not in text and "AIza" not in text
+    assert outcome.stopped and "HTTP 401" in outcome.stopped
+
+
+@sync
+async def test_a_failed_request_is_logged_with_its_time_retries_and_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sleeps(monkeypatch)
+    busy = refused(503, status="UNAVAILABLE")
+    store = RunStore(tmp_path)
+    async with httpx.AsyncClient(transport=transport([busy] * 3, [])) as c:
+        await run_classifier(
+            client_for(c, backoff=(1.0, 2.0)),
+            one_item_batches(1),
+            store,
+            heartbeat_s=60,
+        )
+    [record] = store.load_requests()
+    assert record.status == 503 and record.error_code == "UNAVAILABLE"
+    assert record.retries == 2 and record.seconds > 0
+    assert record.outcome == "overloaded"
+
+
+@sync
+async def test_no_credit_stops_the_classifier_at_once_and_says_what_to_do(
+    tmp_path: Path,
+) -> None:
+    store = RunStore(tmp_path)
+    seen: list[httpx.Request] = []
+    empty = refused(429, code="credit_balance_exhausted")
+    async with httpx.AsyncClient(transport=transport([empty], seen)) as c:
+        outcome = await run_classifier(
+            client_for(c, "b"), one_item_batches(4), store, heartbeat_s=60
+        )
+    assert len(seen) == 1 and len(outcome.not_tried) == 3
+    assert outcome.stopped == (
+        "openai: no API credit (`credit_balance_exhausted`); add credit, "
+        "then `--resume`"
+    )
+    assert [v.reason for v in store.load_verdicts()] == [
+        "request_failed",
+        *["refused_not_tried"] * 3,
+    ]
+
+
+@sync
+async def test_a_spend_limit_names_the_limit_not_the_credit(tmp_path: Path) -> None:
+    capped = refused(429, code="project_spend_limit_exceeded")
+    async with httpx.AsyncClient(transport=transport([capped], [])) as c:
+        outcome = await run_classifier(
+            client_for(c, "b"), one_item_batches(2), RunStore(tmp_path), heartbeat_s=60
+        )
+    assert outcome.stopped and "spend or usage limit" in outcome.stopped
+    assert "project_spend_limit_exceeded" in outcome.stopped
+
+
+@sync
+async def test_a_refused_temperature_is_sent_once_per_run(tmp_path: Path) -> None:
+    refusal = refused(400, message="'temperature' does not support 0")
+    seen: list[httpx.Request] = []
+    replies = [refusal, ok("a"), ok("b")]
+    async with httpx.AsyncClient(transport=transport(replies, seen)) as c:
+        classifier = client_for(c, "b", temperature=0.0)
+        await classifier.ask("q")
+        await classifier.ask("q")
+    sent = ["temperature" in json.loads(r.content) for r in seen]
+    assert sent == [True, False, False] and classifier.dropped == ["temperature"]

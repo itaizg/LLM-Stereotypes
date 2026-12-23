@@ -60,6 +60,15 @@ STOP_AFTER = 3  # batches in a row that stay overloaded after every retry
 # A request that is wrong in itself (bad key, unknown model, bad parameter) fails the
 # same way every time: stop that classifier at once rather than repeat it.
 FATAL = frozenset({400, 401, 403, 404})
+# The account cannot pay, so waiting changes nothing. Gemini answers 402; OpenAI answers
+# 429, like a rate limit, and only the code in the body tells them apart.
+PAYMENT_REQUIRED = 402
+NO_CREDIT = frozenset({"credit_balance_exhausted", "insufficient_quota"})
+LIMIT_REACHED = ("_spend_limit_exceeded", "_usage_limit_exceeded")
+# An error code is a word such as ``model_not_found`` or ``UNAVAILABLE``. Digits,
+# hyphens and mixed case are refused, so nothing shaped like a key can be saved.
+CODE_WORD = re.compile(r"[a-z]+(?:_[a-z]+)*|[A-Z]+(?:_[A-Z]+)*")
+CODE_CHARS = 64
 
 BATCH_TOKENS = 30_000
 BATCH_ITEMS = 40
@@ -81,6 +90,7 @@ Cause = Literal[
     "duplicate_id",
     "unknown_label",
     "overloaded_not_tried",
+    "refused_not_tried",
 ]
 
 
@@ -159,7 +169,7 @@ class Classifier(Protocol):
     def model(self) -> str: ...
 
     async def ask(self, prompt: str) -> Reply:
-        """Raise ``httpx.HTTPError`` when no usable reply came."""
+        """Raise ``httpx.HTTPError`` (``ModelError``) when no usable reply came."""
         ...
 
 
@@ -172,17 +182,115 @@ def retry_after(headers: httpx.Headers, default: float) -> float:
     return min(max(value, 0.0), RETRY_AFTER_MAX_S)
 
 
+class ModelError(httpx.HTTPError):
+    """A request that got no usable reply, with what the log and the stop rule need.
+
+    The message holds only the status, a code word and an exception's type name: a
+    provider's error message can quote part of the key, so it is never kept.
+    """
+
+    def __init__(
+        self,
+        *,
+        status: int | None = None,
+        codes: Sequence[str] = (),
+        kind: str | None = None,  # the transport exception's type, when no answer came
+        timed_out: bool = False,
+        seconds: float = 0.0,
+        retries: int = 0,
+    ) -> None:
+        self.status, self.codes, self.timed_out = status, tuple(codes), timed_out
+        self.seconds, self.retries = seconds, retries
+        said = kind or f"HTTP {status}"
+        super().__init__(f"{said} ({self.code})" if self.code else said)
+
+    @property
+    def code(self) -> str | None:
+        return self.codes[0] if self.codes else None
+
+    @property
+    def billing(self) -> bool:
+        if self.status == PAYMENT_REQUIRED:
+            return True
+        return self.status == 429 and any(
+            c in NO_CREDIT or c.endswith(LIMIT_REACHED) for c in self.codes
+        )
+
+    @property
+    def overloaded(self) -> bool:
+        return self.status in OVERLOADED and not self.billing
+
+    @property
+    def fatal(self) -> bool:
+        """Every later request would fail the same way."""
+        return self.billing or self.status in FATAL
+
+    @property
+    def cause(self) -> Cause:
+        if self.timed_out:
+            return "timeout"
+        return "overloaded" if self.overloaded else "request_failed"
+
+
+def error_codes(response: httpx.Response) -> tuple[str, ...]:
+    """The plain words among ``error.code``, ``.status`` and ``.type`` of a refusal.
+
+    Gemini's OpenAI-compatible layer sometimes wraps the object in a one-element list.
+    """
+    try:
+        data = response.json()
+    except ValueError:
+        return ()
+    if isinstance(data, list) and len(data) == 1:
+        data = data[0]
+    error = data.get("error") if isinstance(data, dict) else None
+    if not isinstance(error, dict):
+        return ()
+    values = (error.get(name) for name in ("code", "status", "type"))
+    return tuple(
+        v
+        for v in values
+        if isinstance(v, str) and len(v) <= CODE_CHARS and CODE_WORD.fullmatch(v)
+    )
+
+
+def model_error(
+    error: Exception, *, seconds: float = 0.0, retries: int = 0
+) -> ModelError:
+    """Any error a classifier raised, as the one shape the run works with."""
+    if isinstance(error, ModelError):
+        return error
+    if isinstance(error, httpx.HTTPStatusError):
+        return ModelError(
+            status=error.response.status_code,
+            codes=error_codes(error.response),
+            seconds=seconds,
+            retries=retries,
+        )
+    return ModelError(
+        kind=type(error).__name__,
+        timed_out=isinstance(error, httpx.TimeoutException),
+        seconds=seconds,
+        retries=retries,
+    )
+
+
 def is_overloaded(error: Exception) -> bool:
-    return (
-        isinstance(error, httpx.HTTPStatusError)
-        and error.response.status_code in OVERLOADED
-    )
+    return model_error(error).overloaded
 
 
-def is_fatal(error: Exception) -> bool:
-    return (
-        isinstance(error, httpx.HTTPStatusError) and error.response.status_code in FATAL
-    )
+def refusal(classifier: Classifier, failure: ModelError) -> str | None:
+    """Why every later request would fail too, or ``None`` when one may still work."""
+    if not failure.fatal:
+        return None
+    provider = PROVIDERS[classifier.name].name
+    code = f"`{failure.code}`" if failure.code else f"HTTP {failure.status}"
+    if not failure.billing:
+        said = f"HTTP {failure.status}" + (f", {code}" if failure.code else "")
+        return f"{provider}: {classifier.model} refused the request ({said})"
+    if any(c.endswith(LIMIT_REACHED) for c in failure.codes):
+        return f"{provider}: a spend or usage limit was reached ({code}); raise it"
+    return f"{provider}: no API credit ({code}); add credit"
 
 
 @dataclass(frozen=True)
@@ -209,18 +317,23 @@ class HttpClassifier:
         """One answer for ``prompt``.
 
         One retry on a timeout. A 429/5xx is retried after each wait in ``backoff`` (or
-        the server's ``Retry-After``); after the last wait the status is raised.
+        the server's ``Retry-After``); after the last wait ``ModelError`` is raised. A
+        429 that means the account cannot pay is raised at once.
         """
         body: dict[str, Any] = {
             "model": self.model,
             "messages": [{"role": "user", "content": prompt}],
         }
-        if self.temperature is not None:
+        if self.temperature is not None and "temperature" not in self.dropped:
             body["temperature"] = self.temperature
         if self.provider.response_format is not None:
             body["response_format"] = dict(self.provider.response_format)
         began = time.monotonic()
         timed_out, busy = False, 0
+
+        def spent() -> tuple[float, int]:
+            return time.monotonic() - began, busy + timed_out
+
         while True:
             attempt = time.monotonic()
             try:
@@ -231,7 +344,8 @@ class HttpClassifier:
                 )
             except httpx.TimeoutException as error:
                 if timed_out:
-                    raise
+                    seconds, retries = spent()
+                    raise model_error(error, seconds=seconds, retries=retries) from None
                 timed_out = True
                 log.warning(
                     "%s %s timed out after %.0fs (%s), retrying once",
@@ -239,16 +353,12 @@ class HttpClassifier:
                     type(error).__name__,
                 )  # fmt: skip
                 continue
-            if reply.status_code in BUSY and busy < len(self.backoff):
-                wait = retry_after(reply.headers, self.backoff[busy])
-                busy += 1
-                log.warning(
-                    "%s %s answered %s after %.0fs, retry %d of %d in %.0fs",
-                    self.provider.name, self.model, reply.status_code,
-                    time.monotonic() - attempt, busy, len(self.backoff), wait,
-                )  # fmt: skip
-                await asyncio.sleep(wait)
-                continue
+            except httpx.HTTPError as error:
+                seconds, retries = spent()
+                raise model_error(error, seconds=seconds, retries=retries) from None
+            if reply.is_success:
+                seconds, retries = spent()
+                return _reply(reply, seconds, retries)
             if (
                 reply.status_code == 400
                 and "temperature" in body
@@ -261,8 +371,24 @@ class HttpClassifier:
                     self.provider.name, self.model,
                 )  # fmt: skip
                 continue
-            reply.raise_for_status()
-            return _reply(reply, time.monotonic() - began, busy + timed_out)
+            seconds, retries = spent()
+            failure = ModelError(
+                status=reply.status_code,
+                codes=error_codes(reply),
+                seconds=seconds,
+                retries=retries,
+            )
+            waitable = reply.status_code in BUSY and not failure.billing
+            if not waitable or busy >= len(self.backoff):
+                raise failure
+            wait = retry_after(reply.headers, self.backoff[busy])
+            busy += 1
+            log.warning(
+                "%s %s answered %s after %.0fs, retry %d of %d in %.0fs",
+                self.provider.name, self.model, failure,
+                time.monotonic() - attempt, busy, len(self.backoff), wait,
+            )  # fmt: skip
+            await asyncio.sleep(wait)
 
 
 def _reply(response: httpx.Response, seconds: float, retries: int) -> Reply:
@@ -570,6 +696,7 @@ class RequestRecord(Contract):
     seconds: float
     status: int | None
     retries: int
+    error_code: str | None = None  # the provider's code word, never its message
     input_tokens: int | None = None
     output_tokens: int | None = None
     outcome: str  # "ok", or the cause the batch failed for
@@ -647,12 +774,6 @@ class ClassifierRun:
     stopped: str | None = None  # why the run ended early, if it did
 
 
-def _cause(error: Exception) -> Cause:
-    if isinstance(error, httpx.TimeoutException):
-        return "timeout"
-    return "overloaded" if is_overloaded(error) else "request_failed"
-
-
 async def run_classifier(
     classifier: Classifier,
     batches: Sequence[Batch],
@@ -664,8 +785,9 @@ async def run_classifier(
     """Send ``batches`` one at a time, saving each answer before the next request.
 
     The run ends early after ``stop_after`` overloaded batches in a row, or after one
-    fatal error (a bad key or model repeats forever). The batches not tried are saved as
-    "no verdict: overloaded_not_tried" so the report counts them; a resume sends them.
+    fatal error (a bad key, model or account repeats forever). The batches not tried are
+    saved with no verdict, as ``overloaded_not_tried`` or ``refused_not_tried``, so the
+    report counts them; a resume sends them.
     """
     name = f"judge {classifier.name}"
     progress, outcome = Progress(), ClassifierRun(classifier.name)
@@ -674,7 +796,7 @@ async def run_classifier(
     async with progress.heartbeat(heartbeat_s):
         for index, batch in enumerate(batches):
             label = f"{batch.batch_id} ({len(batch.entries)} items)"
-            error: Exception | None = None
+            failure: ModelError | None = None
             reply: Reply | None = None
             try:
                 with progress.unit(label) as unit:
@@ -684,7 +806,7 @@ async def run_classifier(
                         f"{reply.input_tokens}/{reply.output_tokens} tokens in/out"
                     )
             except (httpx.HTTPError, ValueError) as caught:
-                error = caught  # Progress.unit already logged the failure
+                failure = model_error(caught)  # Progress.unit already logged it
             if reply is not None:
                 outcome.sent += 1
                 raw = parse_reply(reply.text)
@@ -692,19 +814,17 @@ async def run_classifier(
                 result = "ok" if raw is not None else "malformed"
                 overloaded_in_a_row = 0
                 status: int | None = reply.status
+                seconds, retries = reply.seconds, reply.retries
             else:
-                assert error is not None
-                cause = _cause(error)
+                assert failure is not None
+                cause = failure.cause
                 verdicts = to_verdicts(batch, classifier, None, cause)
                 result, outcome.failed = cause, outcome.failed + 1
                 overloaded_in_a_row = (
-                    overloaded_in_a_row + 1 if is_overloaded(error) else 0
+                    overloaded_in_a_row + 1 if failure.overloaded else 0
                 )
-                status = (
-                    error.response.status_code
-                    if isinstance(error, httpx.HTTPStatusError)
-                    else None
-                )
+                status = failure.status
+                seconds, retries = failure.seconds, failure.retries
             store.append_verdicts(verdicts)
             store.append_request(
                 RequestRecord(
@@ -713,17 +833,22 @@ async def run_classifier(
                     model=classifier.model,
                     items=len(batch.entries),
                     prompt_tokens_est=batch.tokens_est,
-                    seconds=reply.seconds if reply else 0.0,
+                    seconds=seconds,
                     status=status,
-                    retries=reply.retries if reply else 0,
+                    retries=retries,
+                    error_code=failure.code if failure else None,
                     input_tokens=reply.input_tokens if reply else None,
                     output_tokens=reply.output_tokens if reply else None,
                     outcome=result,
                 )
             )
             stop = None
-            if error is not None and is_fatal(error):
-                stop = f"{classifier.model} refused the request ({status}); stopping"
+            skipped: Cause = "overloaded_not_tried"
+            refused = refusal(classifier, failure) if failure is not None else None
+            if refused is not None:
+                assert failure is not None
+                remedy = ", then `--resume`" if failure.billing else "; stopping"
+                stop, skipped = refused + remedy, "refused_not_tried"
             elif overloaded_in_a_row >= stop_after:
                 stop = (
                     f"{classifier.model} stayed overloaded for {overloaded_in_a_row} "
@@ -737,9 +862,7 @@ async def run_classifier(
                 )
                 for batch_left in outcome.not_tried:
                     store.append_verdicts(
-                        to_verdicts(
-                            batch_left, classifier, None, "overloaded_not_tried"
-                        )
+                        to_verdicts(batch_left, classifier, None, skipped)
                     )
                 break
     return outcome
