@@ -19,7 +19,7 @@ Runs both classifiers over the reference labels, computes the report, and record
 | `--timeout S` | 120 | read timeout per request (the settings note, FR-017, may change the default) |
 | `--temperature-a X`, `--temperature-b X` | 0 | per-classifier temperature; `none` leaves it out of the request (some models ignore it or accept only their default). Recorded in `plan.json` and the report |
 | `--service-tier-a priority` | off | Gemini's priority tier (Tier 2 or 3 accounts, higher price). Shown in the plan, saved in `plan.json`, never sent to OpenAI |
-| `--resume RUN_DIR` | – | skip items already answered in that run's `verdicts.jsonl`. Once the run has answers, both models, both temperatures and `--excerpt-chars` must be unchanged |
+| `--resume RUN_DIR` | – | skip items already answered in that run's `verdicts.jsonl`. A model and its temperature are fixed once that classifier has answers, so a model with none can be swapped; `--excerpt-chars` is fixed once either has answers |
 | `--dumps DIR` | `crawler/evals/dumps` | |
 | `--pages-only` | off | fetch and cache page excerpts, send nothing to a model (no spend); it still asks to proceed, see below |
 | `--fetch-rate R` | 1 | page requests per second per host; a robots.txt crawl-delay wins when longer |

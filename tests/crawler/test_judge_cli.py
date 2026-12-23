@@ -579,13 +579,16 @@ def test_a_resume_with_nothing_left_sends_no_test_request(harness: Harness) -> N
     assert [f.probes for f in harness.fakes.values()] == [1, 1]
 
 
-# --- a resume keeps the run's set-up (run-failures-plan.md, step 7) -------------------
+# --- a resume keeps each model's set-up once it has answers ---------------------------
 
 
-def stopped_half_way(harness: Harness) -> tuple[str, ...]:
-    """A run with answers from ``b`` only; returns the flags it used."""
+def stopped_half_way(harness: Harness, *, a_answers: int = 1) -> tuple[str, ...]:
+    """``b`` answers everything and ``a`` only ``a_answers`` batches before it stops.
+
+    Returns the flags that resume it.
+    """
     flags = ("--stability-items", "0", "--batch-items", "5")
-    harness.fakes["a"].steps = [overloaded()] * 3
+    harness.fakes["a"].steps = [*[None] * a_answers, *[overloaded()] * 3]
     assert harness.run(*flags) == EXIT_FAILED
     harness.answers = ["y"]
     return (*flags, "--resume", str(harness.run_dir))
@@ -614,6 +617,26 @@ def test_a_resume_with_another_set_up_is_refused_and_sends_nothing(
     assert (harness.run_dir / "plan.json").read_bytes() == plan
     assert (harness.model_requests, harness.fakes["a"].probes) == (asked, probes)
     assert len(harness.prompts) == prompts and harness.web.log == fetched
+
+
+def test_a_model_with_no_answers_can_be_swapped_and_the_other_keeps_its_answers(
+    harness: Harness,
+) -> None:
+    resume = stopped_half_way(harness, a_answers=0)
+    harness.fakes = {
+        "a": FakeClassifier("a", "model-c", right(harness.cases)),
+        "b": FakeClassifier("b", "model-b", right(harness.cases)),
+    }
+    swapped = ("--model-a", "model-c", "--temperature-a", "none")
+    assert harness.run(*resume, *swapped) == EXIT_OK
+    assert harness.fakes["a"].asked == 6 and harness.fakes["b"].asked == 0
+    report = read_report(harness.run_dir / "report.json")
+    assert report.models == {"a": "model-c", "b": "model-b"}
+    assert report.per_classifier["a"].compared == COUNT
+    # model-c has the answers now, so the run keeps it.
+    harness.answers = ["y"]
+    with pytest.raises(Precondition, match="--model-a was model-c, now model-a"):
+        harness.run(*resume)
 
 
 def test_a_run_with_no_answers_can_be_resumed_with_another_model(

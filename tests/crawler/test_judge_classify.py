@@ -650,6 +650,18 @@ async def test_a_good_batch_or_another_kind_of_error_restarts_the_overloaded_cou
 
 
 @sync
+async def test_a_model_with_answers_needs_a_new_run_to_be_replaced(
+    tmp_path: Path,
+) -> None:
+    fake = FakeClassifier("a", steps=[None, *[overloaded()] * 3])
+    outcome = await run_classifier(
+        fake, one_item_batches(5), RunStore(tmp_path), heartbeat_s=60
+    )
+    assert outcome.stopped and "start a new run" in outcome.stopped
+    assert "no answers yet" not in outcome.stopped
+
+
+@sync
 async def test_a_resume_sends_only_the_items_without_a_label(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
     everything = items(6)
@@ -932,4 +944,4 @@ async def test_an_overloaded_model_is_given_about_half_an_hour_before_stopping(
     assert len(seen) == 18 and len(outcome.not_tried) == 2  # three batches, six each
     assert sum(waited) == 3 * 635.0  # 31.75 minutes
     assert outcome.stopped and "--resume" in outcome.stopped
-    assert "new run with another model" in outcome.stopped
+    assert "this one has no answers yet" in outcome.stopped

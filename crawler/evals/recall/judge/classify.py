@@ -890,10 +890,15 @@ async def run_classifier(
                 remedy = ", then `--resume`" if failure.billing else "; stopping"
                 stop, skipped = refused + remedy, "refused_not_tried"
             elif overloaded_in_a_row >= stop_after:
+                other = (
+                    "start a new run with another model (one run scores one model)"
+                    if any(store.answered(classifier.name, n) for n in (1, 2))
+                    else "resume with another model: this one has no answers yet"
+                )
                 stop = (
                     f"{classifier.model} stayed overloaded for {overloaded_in_a_row} "
-                    "batches in a row; stopping. Run again later with --resume, or "
-                    "start a new run with another model (one run scores one model)"
+                    "batches in a row; stopping. Run again later with --resume, "
+                    f"or {other}"
                 )
             if stop is not None:
                 outcome.stopped = stop

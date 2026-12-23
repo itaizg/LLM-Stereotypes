@@ -246,41 +246,41 @@ def settings_of(args: argparse.Namespace) -> dict[str, str | int | float | None]
     }
 
 
-# What one run's answers must share, so one report never mixes two set-ups.
-SAME_ON_RESUME = ("temperature_a", "temperature_b", "excerpt_chars")
-
-
 def check_resume(args: argparse.Namespace, store: RunStore) -> None:
-    """Refuse ``--resume`` with another model or setting once the run has answers."""
-    if not any(v.label is not None for v in store.load_verdicts()):
+    """Refuse ``--resume`` if it would mix two set-ups in one report.
+
+    A model and its temperature are fixed once that classifier has answers, so a model
+    that never answered can be swapped. The excerpt size is what both of them read, so
+    any answer fixes it.
+    """
+    answered = sorted({v.classifier for v in store.load_verdicts() if v.label})
+    if not answered:
         return  # nothing to mix
+    fixed = [
+        *(f"model_{n}" for n in answered),
+        *(f"temperature_{n}" for n in answered),
+        "excerpt_chars",
+    ]
     try:
         saved = json.loads(store.plan_path.read_text(encoding="utf-8"))
-        before = {
-            "model_a": saved["models"]["a"],
-            "model_b": saved["models"]["b"],
-            **{name: saved["settings"][name] for name in SAME_ON_RESUME},
-        }
-    except (OSError, ValueError, KeyError, TypeError) as error:
+        kept = dict(saved["settings"])
+        kept |= {f"model_{n}": model for n, model in saved["models"].items()}
+        before = {name: kept[name] for name in fixed}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise Precondition(
             f"--resume: {store.plan_path} is missing or unreadable, so the run's "
             "settings cannot be checked. Nothing was sent."
         ) from error
-    settings = settings_of(args)
-    now = {
-        "model_a": args.model_a,
-        "model_b": args.model_b,
-        **{name: settings[name] for name in SAME_ON_RESUME},
-    }
+    now = settings_of(args) | {"model_a": args.model_a, "model_b": args.model_b}
     changed = [
-        f"--{name.replace('_', '-')} was {before[name]}, now {value}"
-        for name, value in now.items()
-        if before[name] != value
+        f"--{name.replace('_', '-')} was {before[name]}, now {now[name]}"
+        for name in fixed
+        if before[name] != now[name]
     ]
     if changed:
         raise Precondition(
-            f"--resume: {'; '.join(changed)}. One run keeps one set-up: use the same "
-            "options, or start a new run. Nothing was sent."
+            f"--resume: {'; '.join(changed)}. A run keeps these once it has answers: "
+            "use the same options, or start a new run. Nothing was sent."
         )
 
 

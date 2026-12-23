@@ -171,6 +171,7 @@ The cost barely changes. Each failure loses less, and each answer should come ba
 - The billing message has two forms: "add credit" for an empty balance, "raise it" for a spend or usage limit.
 - `--resume` is also refused when the run has answers but its `plan.json` cannot be read.
 - The test requests are counted in the report's request summary.
+- Changed after the second live run (T072): step 7 first refused any new model once the run had answers. Each model is now checked against its own answers. `requests.jsonl` still lists the requests the replaced model got, under its name.
 
 ## The owner's next run
 

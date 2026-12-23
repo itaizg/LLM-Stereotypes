@@ -221,6 +221,7 @@ From [run-failures-plan.md](run-failures-plan.md). Each task is one commit, test
 - [X] T069 Estimate tokens by script (`judge/classify.py`)
 - [X] T070 Refuse `--resume` with other models, temperatures or excerpt size (`judge/cli.py`)
 - [X] T071 `--service-tier-a priority`, off by default (`recall/cli.py`, `judge/cli.py`, `judge/classify.py`)
+- [X] T072 Check each model's set-up on `--resume` against its own answers, so a model with none can be swapped (`judge/cli.py`, `judge/classify.py`). Found on the second live run, where only OpenAI had answered
 
 ---
 
