@@ -28,8 +28,21 @@ RESULTS = REPO / "results" / "crawler" / "evals"
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_NOT_APPROVED, EXIT_BUSY = 0, 1, 2, 3, 4
 EXIT_PRECONDITION, EXIT_REGRESSION = 7, 8
+# The judge ran but recorded nothing because its gate, carry-over or stop rule said no.
+EXIT_ADVICE_ONLY = 9
 
-COMMANDS = ("dump", "label", "hubs", "e0", "e1", "e2", "e3", "report")
+COMMANDS = ("dump", "label", "hubs", "e0", "e1", "e2", "e3", "report", "judge")
+
+
+def temperature(text: str) -> float | None:
+    """``0`` is a number; ``none`` leaves the field out of a request (some models ignore
+    a temperature or refuse one)."""
+    if text.strip().lower() in {"none", "omit"}:
+        return None
+    try:
+        return float(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("a number, or none") from error
 
 
 class Precondition(Exception):
@@ -102,6 +115,34 @@ def register_eval(
     report.add_argument("--baseline", action="store_true")
     report.add_argument("--write-baseline", action="store_true")
 
+    judge = sub.add_parser(
+        "judge", help="LLM-as-a-judge for the search-recall labels (spec 007)"
+    )
+    judge_sub = judge.add_subparsers(dest="judge_command", required=True)
+    bench = judge_sub.add_parser(
+        "benchmark",
+        parents=[common],
+        help="score both classifiers against the reference labels (paid)",
+    )
+    # Defaults repeat the constants of ``judge/classify.py`` and ``judge/pages.py``:
+    # they are not imported so building the parser stays light. A test keeps them equal.
+    bench.add_argument("--model-a", help="Gemini model (key GEMINI_API_KEY)")
+    bench.add_argument("--model-b", help="second-provider model (key OPENAI_API_KEY)")
+    bench.add_argument("--batch-tokens", type=int, default=30_000)
+    bench.add_argument("--batch-items", type=int, default=40)
+    bench.add_argument("--excerpt-chars", type=int, default=2_000)
+    bench.add_argument("--high-target", type=float, default=0.95)
+    bench.add_argument("--recall-floor", type=float, default=0.90)
+    bench.add_argument("--stability-items", type=int, default=120)
+    bench.add_argument("--timeout", type=float, default=120.0, help="read timeout, s")
+    bench.add_argument("--temperature-a", type=temperature, default=0.0)
+    bench.add_argument("--temperature-b", type=temperature, default=0.0)
+    bench.add_argument("--resume", metavar="RUN_DIR")
+    bench.add_argument("--dumps", metavar="DIR")
+    bench.add_argument("--pages-only", action="store_true")
+    bench.add_argument("--fetch-rate", type=float, default=1.0)
+    bench.add_argument("--fetch-hosts", type=int, default=4)
+
 
 DUMPS_ENV = "CRAWLER_EVAL_DUMPS"
 
@@ -141,6 +182,7 @@ def _load_handlers() -> None:
     from crawler.evals.recall.e0 import handle_e0
     from crawler.evals.recall.e1 import handle_e1
     from crawler.evals.recall.e2 import handle_e2
+    from crawler.evals.recall.judge.cli import handle_judge
     from crawler.evals.recall.label import handle_hubs, handle_label
 
     HANDLERS.setdefault("dump", handle_dump)
@@ -149,6 +191,7 @@ def _load_handlers() -> None:
     HANDLERS.setdefault("e2", handle_e2)
     HANDLERS.setdefault("label", handle_label)
     HANDLERS.setdefault("hubs", handle_hubs)
+    HANDLERS.setdefault("judge", handle_judge)
 
 
 def _not_built(name: str) -> Handler:

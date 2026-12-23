@@ -1,0 +1,332 @@
+"""Page text for the judge: fetched politely, cleaned, cut, and cached once per URL.
+
+Why a page is read at all: a title and a URL often cannot tell a hub from an exam file,
+and the page can. Why it is read so carefully: these are third-party sites we do not
+own, and a labelling run must not become a scraper. A page is fetched only when
+
+* robots.txt allows it, and
+* the crawler's terms check allows the site, or the consent file covers it. When the
+  terms check cannot run (no terms page could be read) the page is not fetched.
+
+Fetches then follow the host's ``Crawl-delay`` when it is longer than the default of one
+request per second per host, and at most ``hosts`` hosts are worked on at once.
+
+Everything that comes back is data: it is parsed with the crawler's own reader, cleaned
+with ``sanitise_for_model``, and withheld whole when ``injection_signals`` finds
+instruction-like phrasing in it. Only text is kept, never file bytes (FR-002).
+
+A page that is not read is a result, not an error: it is cached with the reason so the
+benchmark can count it and the models are told it was not read.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import time
+from collections import Counter, defaultdict
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Literal, cast
+
+from crawler.config import SAMPLE_MAX_BYTES, SAMPLE_MAX_PDF_BYTES, SAMPLE_TIMEOUT_S
+from crawler.consent import Consent
+from crawler.contracts import (
+    Kind,
+    ReasonCode,
+    clip,
+    domain_of,
+    normalise_url,
+    redact_url,
+)
+from crawler.evals.recall.judge import JUDGE_RESULTS
+from crawler.evals.recall.judge.classify import EXCERPT_CHARS, TITLE_CHARS
+from crawler.evals.recall.judge.items import NotReadReason, PageExcerpt
+from crawler.evals.recall.progress import Progress, log
+from crawler.guard import (
+    SeenUrls,
+    detect_type,
+    injection_signals,
+    sanitise_for_model,
+)
+from crawler.netsafe import Refused, SafeClient
+from crawler.probe import RobotsCache
+from crawler.runstate import RunState, Services
+from crawler.sample import content_hash, read_page
+from crawler.terms import consent_gate
+
+PAGES_DIR = JUDGE_RESULTS / "pages"
+FETCH_RATE = 1.0  # page requests per second per host
+FETCH_HOSTS = 4  # hosts worked on at once
+
+TermsVerdict = Literal["allowed", "restrictive", "unavailable"]
+TermsCheck = Callable[[str], Awaitable[TermsVerdict]]
+
+# How a refused or failed request reads to the models and the report. Anything not
+# listed is a failure of the page, not a rule that kept us away from it.
+REFUSAL_REASONS: Mapping[ReasonCode, NotReadReason] = {
+    ReasonCode.BLOCKED: "robots",
+    ReasonCode.NON_PUBLIC_ADDRESS: "refused",
+    ReasonCode.BAD_SCHEME: "refused",
+    ReasonCode.UNSAFE_SOURCE: "refused",
+    ReasonCode.TOO_MANY_REDIRECTS: "refused",
+}
+# A page that was down is worth another try next run; every other outcome is stable.
+NOT_CACHED: frozenset[NotReadReason] = frozenset({"unreachable"})
+
+
+def make_terms_check(
+    safe: SafeClient, robots: RobotsCache, consent: Consent
+) -> TermsCheck:
+    """The crawler's terms check, run in memory.
+
+    ``consent_gate`` needs a run state and services, but of those it touches only the
+    per-run terms cache, the seen-URL set and the safe client (research R4). A stand-in
+    with just those lets it run with no database and no model; a test calls the real
+    function through it, so a change to what it needs fails there, not in a paid run.
+    """
+    state = cast("RunState", SimpleNamespace(terms={}, seen=SeenUrls(strict=False)))
+    services = cast("Services", SimpleNamespace(safe=safe, consent=consent))
+
+    async def check(url: str) -> TermsVerdict:
+        restrictive = await consent_gate(url, state, services, robots)
+        if restrictive is not None:
+            return "restrictive"
+        found = state.terms.get(domain_of(url))
+        return "allowed" if found is not None and found.terms_url else "unavailable"
+
+    return check
+
+
+class HostPacer:
+    """At most one request per ``interval`` per host, on an injectable clock."""
+
+    def __init__(
+        self,
+        rate_per_s: float = FETCH_RATE,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        if rate_per_s <= 0:
+            raise ValueError("the fetch rate must be above zero")
+        self._interval = 1.0 / rate_per_s
+        self._clock, self._sleep = clock, sleep
+        self._next: dict[str, float] = {}
+        self._locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+    def interval(self, crawl_delay: float | None) -> float:
+        """The gap to keep: the host's own ``Crawl-delay`` when it asks for more."""
+        return max(self._interval, crawl_delay or 0.0)
+
+    async def wait(self, host: str, crawl_delay: float | None = None) -> None:
+        async with self._locks[host]:
+            now = self._clock()
+            start = max(now, self._next.get(host, now))
+            if start > now:
+                await self._sleep(start - now)
+            self._next[host] = start + self.interval(crawl_delay)
+
+
+def cache_path(directory: Path, url: str) -> Path:
+    digest = hashlib.sha256(normalise_url(url).encode("utf-8")).hexdigest()
+    return directory / f"{digest[:24]}.json"
+
+
+def reason_counts(pages: Iterable[PageExcerpt]) -> Counter[str]:
+    """``read`` plus each reason a page was not read, for the plan and the report."""
+    return Counter(
+        "read" if p.status == "read" else cast("str", p.not_read_reason) for p in pages
+    )
+
+
+class PageCache:
+    """One file per normalised URL under ``directory``.
+
+    ``excerpt_chars`` is applied when a page is read back as well as when it is fetched,
+    so a cache made with a longer cut serves a shorter one. A cache made with a shorter
+    cut cannot serve a longer one; that is a rerun's cost to bear.
+    """
+
+    def __init__(
+        self, directory: Path = PAGES_DIR, excerpt_chars: int = EXCERPT_CHARS
+    ) -> None:
+        self.directory = directory
+        self.excerpt_chars = excerpt_chars
+
+    def get(self, url: str) -> PageExcerpt | None:
+        path = cache_path(self.directory, url)
+        if not path.is_file():
+            return None
+        page = PageExcerpt.model_validate_json(path.read_text(encoding="utf-8"))
+        if page.status == "read" and len(page.text) > self.excerpt_chars:
+            return page.model_copy(update={"text": page.text[: self.excerpt_chars]})
+        return page
+
+    def put(self, page: PageExcerpt) -> None:
+        if page.not_read_reason in NOT_CACHED:
+            return
+        path = cache_path(self.directory, page.url)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(page.model_dump_json(), encoding="utf-8")
+        temporary.replace(path)
+
+    def pending(self, urls: Iterable[str]) -> list[str]:
+        """The URLs with nothing cached: the page requests a run would make."""
+        seen: dict[str, None] = {}
+        for url in urls:
+            if self.get(url) is None:
+                seen[normalise_url(url)] = None
+        return list(seen)
+
+
+class PageReader:
+    """Reads pages for the judge: the policy above, through a ``PageCache``."""
+
+    def __init__(
+        self,
+        safe: SafeClient,
+        robots: RobotsCache,
+        terms: TermsCheck,
+        consent: Consent,
+        *,
+        directory: Path = PAGES_DIR,
+        excerpt_chars: int = EXCERPT_CHARS,
+        pacer: HostPacer | None = None,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._safe, self._robots, self._terms, self._consent = (
+            safe,
+            robots,
+            terms,
+            consent,
+        )
+        self.cache = PageCache(directory, excerpt_chars)
+        self.excerpt_chars = excerpt_chars
+        self._pacer = pacer or HostPacer()
+        self._now = now
+
+    def cached(self, url: str) -> PageExcerpt | None:
+        return self.cache.get(url)
+
+    def pending(self, urls: Iterable[str]) -> list[str]:
+        return self.cache.pending(urls)
+
+    # --- one page ------------------------------------------------------------------
+
+    def _not_read(self, url: str, reason: NotReadReason) -> PageExcerpt:
+        return PageExcerpt(
+            url=url, fetched_at=self._now(), status="not_read", not_read_reason=reason
+        )
+
+    async def read(self, url: str) -> PageExcerpt:
+        """The page for ``url``: from the cache, else fetched if the policy allows."""
+        url = normalise_url(url)
+        if (hit := self.cached(url)) is not None:
+            return hit
+        page = await self._fetch(url)
+        self.cache.put(page)
+        return page
+
+    async def _fetch(self, url: str) -> PageExcerpt:
+        try:
+            if not await self._robots.allowed(self._safe, url):
+                return self._not_read(url, "robots")
+            if not self._consent.covers(domain_of(url)):
+                verdict = await self._terms(url)
+                # A site with no readable terms page has set no terms against us; the
+                # owner's decision (2026-12-22) is to treat that as free use. robots.txt
+                # was already checked above and still applies.
+                if verdict == "restrictive":
+                    return self._not_read(url, "terms")
+            delay = await self._robots.crawl_delay(self._safe, url)
+            await self._pacer.wait(domain_of(url), delay)
+            response = await self._safe.get(
+                url,
+                max_bytes=SAMPLE_MAX_PDF_BYTES,
+                timeout_s=SAMPLE_TIMEOUT_S,
+                allow=self._robots.checker(self._safe),
+            )
+        except Refused as refused:
+            return self._not_read(
+                url, REFUSAL_REASONS.get(refused.reason, "unreachable")
+            )
+        if response.status != 200:
+            return self._not_read(url, "unreachable")
+        content_type = response.headers.get("content-type") or ""
+        kind = detect_type(response.body, content_type)
+        if kind == "disallowed":
+            return self._not_read(url, "unsupported_type")
+        if response.truncated or (
+            kind == "html" and len(response.body) > SAMPLE_MAX_BYTES
+        ):
+            return self._not_read(url, "too_large")
+        parsed = await asyncio.to_thread(read_page, response)
+        if parsed.kind is Kind.PDF and not parsed.parsed:
+            return self._not_read(url, "pdf_unparsed")
+        if parsed.script_only:
+            return self._not_read(url, "script_only")
+        title = sanitise_for_model(parsed.title)
+        text = " ".join(sanitise_for_model(parsed.text).split())
+        # The reader's text starts with the <title>; it is sent once, as the title.
+        if title and text.startswith(" ".join(title.split())):
+            text = text[len(" ".join(title.split())) :].lstrip()
+        if injection_signals(f"{title}\n{text}"):
+            return self._not_read(url, "flagged_injection")
+        return PageExcerpt(
+            url=url,
+            fetched_at=self._now(),
+            status="read",
+            kind=parsed.kind.value,  # type: ignore[arg-type]
+            title=clip(title, TITLE_CHARS),
+            text=text[: self.excerpt_chars],
+            content_hash=content_hash(text, response.body),
+        )
+
+    # --- many pages ----------------------------------------------------------------
+
+    async def fetch_all(
+        self, urls: Sequence[str], *, hosts: int = FETCH_HOSTS
+    ) -> dict[str, PageExcerpt]:
+        """Read every URL, one host at a time within a host and ``hosts`` hosts at once.
+
+        Logs one line per page (its outcome and time) and ends with the counts by
+        reason, so a run that reads little says why. Pages already cached cost nothing.
+        """
+        unique = list(dict.fromkeys(normalise_url(u) for u in urls))
+        by_host: dict[str, list[str]] = defaultdict(list)
+        for url in unique:
+            by_host[domain_of(url)].append(url)
+        todo = len(self.pending(unique))
+        progress = Progress()
+        progress.phase("pages", todo)
+        results: dict[str, PageExcerpt] = {}
+        gate = asyncio.Semaphore(max(hosts, 1))
+
+        async def one_host(host_urls: list[str]) -> None:
+            async with gate:
+                for url in host_urls:
+                    fresh = self.cached(url) is None
+                    if not fresh:
+                        results[url] = await self.read(url)
+                        continue
+                    with progress.unit(redact_url(url)) as unit:
+                        page = await self.read(url)
+                        unit.outcome = (
+                            "read"
+                            if page.status == "read"
+                            else f"not read: {page.not_read_reason}"
+                        )
+                    results[url] = page
+
+        await asyncio.gather(*(one_host(group) for group in by_host.values()))
+        counts = reason_counts(results.values())
+        log.info(
+            "pages: %d URLs, %d fetched this run, %s",
+            len(results),
+            todo,
+            ", ".join(f"{name} {n}" for name, n in sorted(counts.items())) or "none",
+        )
+        return results
