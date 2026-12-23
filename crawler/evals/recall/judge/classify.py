@@ -27,7 +27,7 @@ import re
 import time
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -78,6 +78,9 @@ TITLE_CHARS = 200
 REASON_CHARS = 80
 READ_TIMEOUT_S = 120.0
 CONNECT_TIMEOUT_S = 15.0
+# The test request before a run: tiny, and it says JSON, which JSON mode requires.
+PROBE_ID = "preflight"
+PROBE_PROMPT = 'Reply with JSON only, no other text: {"items": []}'
 
 # Why an item has no verdict (data-model.md). ``overloaded`` and ``request_failed`` are
 # a batch that was tried and failed; ``overloaded_not_tried`` is one never sent.
@@ -170,6 +173,10 @@ class Classifier(Protocol):
 
     async def ask(self, prompt: str) -> Reply:
         """Raise ``httpx.HTTPError`` (``ModelError``) when no usable reply came."""
+        ...
+
+    async def probe(self) -> Reply:
+        """One tiny request with the same settings, to find a refusal early."""
         ...
 
 
@@ -312,6 +319,13 @@ class HttpClassifier:
     temperature: float | None = 0.0
     backoff: Sequence[float] = BACKOFF_S
     dropped: list[str] = field(default_factory=list, compare=False)
+
+    async def probe(self) -> Reply:
+        """Without the overload waits: the run goes on whether or not it is busy.
+
+        The copy shares ``dropped``, so a refused temperature stays dropped.
+        """
+        return await replace(self, backoff=()).ask(PROBE_PROMPT)
 
     async def ask(self, prompt: str) -> Reply:
         """One answer for ``prompt``.
@@ -866,6 +880,37 @@ async def run_classifier(
                     )
                 break
     return outcome
+
+
+async def probe_model(classifier: Classifier, store: RunStore) -> ModelError | None:
+    """Send the test request and log it like any other; return what failed."""
+    progress = Progress()
+    progress.phase(f"test request {classifier.name}", 1)
+    reply: Reply | None = None
+    failure: ModelError | None = None
+    try:
+        with progress.unit(classifier.model) as unit:
+            reply = await classifier.probe()
+            unit.outcome = f"HTTP {reply.status}"
+    except (httpx.HTTPError, ValueError) as caught:
+        failure = model_error(caught)
+    store.append_request(
+        RequestRecord(
+            batch_id=PROBE_ID,
+            classifier=classifier.name,
+            model=classifier.model,
+            items=0,
+            prompt_tokens_est=estimate_tokens(PROBE_PROMPT),
+            seconds=reply.seconds if reply else getattr(failure, "seconds", 0.0),
+            status=reply.status if reply else getattr(failure, "status", None),
+            retries=reply.retries if reply else getattr(failure, "retries", 0),
+            error_code=failure.code if failure else None,
+            input_tokens=reply.input_tokens if reply else None,
+            output_tokens=reply.output_tokens if reply else None,
+            outcome=failure.cause if failure else "ok",
+        )
+    )
+    return failure
 
 
 def not_tried_count(runs: Collection[ClassifierRun]) -> int:

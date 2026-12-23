@@ -23,6 +23,7 @@ from judge_fixtures import (
     overloaded,
     prose,
     serving,
+    status_error,
     world_tree,
 )
 
@@ -513,3 +514,64 @@ def test_pages_fetched_once_serve_the_model_run_too(harness: Harness) -> None:
     harness.answers = ["y"]
     assert harness.run("--stability-items", "0") == EXIT_OK
     assert harness.web.log == seen  # the benchmark read the cache, not the sites
+
+
+# --- the test request before any page (run-failures-plan.md, step 2) ------------------
+
+
+def request_log(harness: Harness) -> list[dict]:
+    text = (harness.run_dir / "requests.jsonl").read_text(encoding="utf-8")
+    return [json.loads(line) for line in text.splitlines()]
+
+
+def test_a_billing_error_ends_the_run_before_any_page_or_item(harness: Harness) -> None:
+    harness.fakes["b"].probe_steps = [status_error(402)]
+    with pytest.raises(Precondition) as raised:
+        harness.run()
+    said = str(raised.value)
+    assert "openai: no API credit (HTTP 402); add credit, then run again" in said
+    assert "No page was read and no item was sent" in said
+    nothing_sent(harness)
+    assert harness.fakes["a"].probes == 1  # both are tested, to show every problem
+    assert [r["batch_id"] for r in request_log(harness)] == ["preflight"] * 2
+
+
+def test_a_wrong_model_name_on_both_is_reported_for_both(harness: Harness) -> None:
+    for name in ("a", "b"):
+        harness.fakes[name].probe_steps = [status_error(404)]
+    with pytest.raises(Precondition) as raised:
+        harness.run()
+    said = str(raised.value)
+    assert "gemini: model-a refused the request (HTTP 404)" in said
+    assert "openai: model-b refused the request (HTTP 404)" in said
+    nothing_sent(harness)
+
+
+@pytest.mark.parametrize("failure", [overloaded(), classify_timeout()])
+def test_an_overload_or_timeout_on_the_test_request_does_not_end_the_run(
+    harness: Harness, failure: Exception, caplog: pytest.LogCaptureFixture
+) -> None:
+    harness.fakes["a"].probe_steps = [failure]
+    with caplog.at_level(logging.WARNING, logger="crawler.evals"):
+        assert harness.run("--stability-items", "0") == EXIT_OK
+    assert any("test request failed" in r.getMessage() for r in caplog.records)
+    first = request_log(harness)[0]
+    assert first["batch_id"] == "preflight" and first["items"] == 0
+    assert harness.fakes["a"].asked == 1
+
+
+def test_the_plan_names_the_test_request_and_none_is_sent_without_approval(
+    harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness.answers = ["n"]
+    with pytest.raises(NotApproved):
+        harness.run()
+    assert "plus 1 test request each" in capsys.readouterr().out
+    assert [f.probes for f in harness.fakes.values()] == [0, 0]
+
+
+def test_a_resume_with_nothing_left_sends_no_test_request(harness: Harness) -> None:
+    assert harness.run("--stability-items", "6") == EXIT_OK
+    harness.answers = ["y"]
+    assert harness.run("--stability-items", "6", "--resume", str(harness.run_dir)) == 0
+    assert [f.probes for f in harness.fakes.values()] == [1, 1]

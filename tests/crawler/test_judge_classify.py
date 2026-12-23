@@ -861,3 +861,22 @@ async def test_a_refused_temperature_is_sent_once_per_run(tmp_path: Path) -> Non
         await classifier.ask("q")
     sent = ["temperature" in json.loads(r.content) for r in seen]
     assert sent == [True, False, False] and classifier.dropped == ["temperature"]
+
+
+@sync
+async def test_the_test_request_never_waits_and_remembers_a_refused_temperature() -> (
+    None
+):
+    seen: list[httpx.Request] = []
+    refusal = refused(400, message="'temperature' does not support 0")
+    replies = [refusal, ok("{}"), ok("a"), refused(503)]
+    async with httpx.AsyncClient(transport=transport(replies, seen)) as c:
+        classifier = client_for(c, "b", temperature=0.0)
+        await classifier.probe()
+        await classifier.ask("q")
+        with pytest.raises(ModelError):
+            await classifier.probe()
+    assert len(seen) == 4  # the 503 was not retried
+    assert "temperature" not in json.loads(seen[2].content)
+    assert "JSON" in json.loads(seen[0].content)["messages"][0]["content"]
+    assert classifier.dropped == ["temperature"]

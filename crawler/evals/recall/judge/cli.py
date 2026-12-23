@@ -57,6 +57,8 @@ from crawler.evals.recall.judge.classify import (
     HttpClassifier,
     RunStore,
     make_batches,
+    probe_model,
+    refusal,
     require_keys,
     run_classifier,
 )
@@ -193,7 +195,8 @@ def plan_text(
         )
     lines.append(
         f"  requests per classifier: about {requests[0]} for the benchmark and "
-        f"{requests[1]} for the stability re-run of {args.stability_items} items"
+        f"{requests[1]} for the stability re-run of {args.stability_items} items, "
+        "plus 1 test request each"
     )
     lines.append(
         f"  limits: at most {args.batch_items} items and about {args.batch_tokens} "
@@ -345,6 +348,69 @@ async def run_both(
         *(run_classifier(classifiers[n], batches[n], store) for n in names)
     )
     return dict(zip(names, results, strict=True))
+
+
+def unfinished(
+    args: argparse.Namespace, scored: ScoredSet, store: RunStore
+) -> tuple[ClassifierName, ...]:
+    """The classifiers with something left to send: all of them unless resuming."""
+    keys = {r.item.key for r in scored.rows}
+    again: set[ItemKey] = set()
+    if args.stability_items:
+        per_label = stability_per_label(args.stability_items)
+        again = set(select_stability(scored.rows, per_label))
+    names: tuple[ClassifierName, ...] = ("a", "b")
+    return tuple(
+        n for n in names if keys - store.answered(n, 1) or again - store.answered(n, 2)
+    )
+
+
+async def preflight(
+    classifiers: Mapping[ClassifierName, Classifier],
+    store: RunStore,
+    names: tuple[ClassifierName, ...],
+) -> None:
+    """One test request each, before minutes are spent reading pages.
+
+    A refusal that every later request would repeat (account, key, model or setting)
+    ends the run here. A busy or slow model does not: it may be back by the time the
+    pages are read.
+    """
+    failures = await asyncio.gather(
+        *(probe_model(classifiers[n], store) for n in names)
+    )
+    refused: list[str] = []
+    for name, failure in zip(names, failures, strict=True):
+        if failure is None:
+            continue
+        said = refusal(classifiers[name], failure)
+        if said is not None:
+            refused.append(said + (", then run again" if failure.billing else ""))
+        else:
+            log.warning(
+                "judge %s: the test request failed (%s); going on, the model may be "
+                "back once the pages are read",
+                name, failure,
+            )  # fmt: skip
+    if refused:
+        raise Precondition(
+            "; ".join(refused) + ". No page was read and no item was sent."
+        )
+
+
+@asynccontextmanager
+async def model_clients(
+    args: argparse.Namespace,
+    keys: Mapping[ClassifierName, str],
+    classifiers: Mapping[ClassifierName, Classifier] | None,
+) -> AsyncGenerator[Mapping[ClassifierName, Classifier]]:
+    """The given classifiers, or the two HTTP ones over one client."""
+    if classifiers is not None:
+        yield classifiers
+        return
+    timeout = httpx.Timeout(args.timeout, connect=CONNECT_TIMEOUT_S)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        yield build_classifiers(keys, args, client)
 
 
 async def execute(
@@ -537,15 +603,10 @@ async def run_all(
 ) -> tuple[BenchmarkReport, list[str]]:
     log.info("judge benchmark %s: %d items", run_id, len(scored.rows))
     urls = [r.item.url for r in scored.rows]
-    pages = await read_pages(urls, open_safe, consent, args, pages_dir)
-    date = now.date().isoformat()
-    if classifiers is not None:
-        return await execute(
-            args, scored, definitions, classifiers, store, pages, run_id, date
-        )
-    timeout = httpx.Timeout(args.timeout, connect=CONNECT_TIMEOUT_S)
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        built = build_classifiers(keys, args, client)
+    async with model_clients(args, keys, classifiers) as built:
+        await preflight(built, store, unfinished(args, scored, store))
+        pages = await read_pages(urls, open_safe, consent, args, pages_dir)
+        date = now.date().isoformat()
         return await execute(
             args, scored, definitions, built, store, pages, run_id, date
         )

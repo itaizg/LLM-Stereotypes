@@ -148,6 +148,14 @@ class FakeClassifier:
     default: tuple[str, str] = ("irrelevant", "high")
     steps: list[Step] = field(default_factory=list)
     prompts: list[str] = field(default_factory=list)
+    probe_steps: list[BaseException] = field(default_factory=list)
+    probes: int = 0  # test requests; kept apart from ``prompts`` (item batches)
+
+    async def probe(self) -> Reply:
+        self.probes += 1
+        if self.probe_steps:
+            raise self.probe_steps.pop(0)
+        return Reply(text='{"items": []}')
 
     async def ask(self, prompt: str) -> Reply:
         self.prompts.append(prompt)
