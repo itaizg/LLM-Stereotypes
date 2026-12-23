@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
 import pytest
 from crawler_fakes import ReplayWeb
 from judge_fixtures import (
@@ -26,6 +27,7 @@ from judge_fixtures import (
     status_error,
     world_tree,
 )
+from recall_fixtures import sync
 
 from crawler.cli import main
 from crawler.consent import Consent
@@ -41,7 +43,7 @@ from crawler.evals.recall.cli import (
 from crawler.evals.recall.judge import classify, pages
 from crawler.evals.recall.judge.benchmark import read_report
 from crawler.evals.recall.judge.classify import ClassifierName
-from crawler.evals.recall.judge.cli import run_benchmark
+from crawler.evals.recall.judge.cli import build_classifiers, run_benchmark
 from crawler.evals.recall.judge.items import DEFINITIONS_PATH
 
 pytestmark = pytest.mark.usefixtures("no_outside_network")
@@ -631,3 +633,52 @@ def test_a_resume_that_cannot_check_the_set_up_is_refused(harness: Harness) -> N
     (harness.run_dir / "plan.json").unlink()
     with pytest.raises(Precondition, match="cannot be checked"):
         harness.run(*resume)
+
+
+# --- the priority tier (run-failures-plan.md, step 8) ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("flags", "tier"), [((), None), (("--service-tier-a", "priority"), "priority")]
+)
+@sync
+async def test_the_tier_is_sent_only_when_asked_and_only_to_gemini(
+    flags: tuple[str, ...], tier: str | None
+) -> None:
+    seen: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        built = build_classifiers(
+            {"a": SECRET_A, "b": SECRET_B}, arguments(*flags), client
+        )
+        await built["a"].probe()
+        await built["a"].ask("q")
+        await built["b"].ask("q")
+    gemini, gemini_again, openai = (json.loads(r.content) for r in seen)
+    assert gemini.get("service_tier") == gemini_again.get("service_tier") == tier
+    assert "service_tier" not in openai
+
+
+def test_the_plan_and_the_settings_name_the_tier(
+    harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    flags = ("--stability-items", "0", "--service-tier-a", "priority")
+    assert harness.run(*flags) == EXIT_OK
+    assert "priority tier (costs more" in capsys.readouterr().out
+    plan = json.loads((harness.run_dir / "plan.json").read_text(encoding="utf-8"))
+    assert plan["settings"]["service_tier_a"] == "priority"
+
+
+def test_the_tier_is_standard_by_default_and_takes_no_other_value(
+    harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert harness.run("--stability-items", "0") == EXIT_OK
+    assert "priority" not in capsys.readouterr().out
+    plan = json.loads((harness.run_dir / "plan.json").read_text(encoding="utf-8"))
+    assert plan["settings"]["service_tier_a"] == "standard"
+    with pytest.raises(SystemExit):
+        arguments("--service-tier-a", "flex")

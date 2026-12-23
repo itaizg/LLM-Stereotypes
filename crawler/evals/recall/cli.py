@@ -137,6 +137,11 @@ def register_eval(
     bench.add_argument("--timeout", type=float, default=120.0, help="read timeout, s")
     bench.add_argument("--temperature-a", type=temperature, default=0.0)
     bench.add_argument("--temperature-b", type=temperature, default=0.0)
+    bench.add_argument(
+        "--service-tier-a",
+        choices=["priority"],
+        help="Gemini's priority tier: fewer 503s, a higher price, Tier 2 or 3 accounts",
+    )
     bench.add_argument("--resume", metavar="RUN_DIR")
     bench.add_argument("--dumps", metavar="DIR")
     bench.add_argument("--pages-only", action="store_true")

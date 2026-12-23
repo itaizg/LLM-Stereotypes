@@ -325,6 +325,8 @@ class HttpClassifier:
     provider: Provider
     temperature: float | None = 0.0
     backoff: Sequence[float] = BACKOFF_S
+    # Gemini's ``priority`` tier costs more and is refused less often when it is busy.
+    service_tier: str | None = None
     dropped: list[str] = field(default_factory=list, compare=False)
 
     async def probe(self) -> Reply:
@@ -347,6 +349,8 @@ class HttpClassifier:
         }
         if self.temperature is not None and "temperature" not in self.dropped:
             body["temperature"] = self.temperature
+        if self.service_tier is not None:
+            body["service_tier"] = self.service_tier
         if self.provider.response_format is not None:
             body["response_format"] = dict(self.provider.response_format)
         began = time.monotonic()

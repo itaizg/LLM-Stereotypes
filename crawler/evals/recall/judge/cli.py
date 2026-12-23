@@ -190,9 +190,12 @@ def plan_text(
     for name, model in (("a", args.model_a), ("b", args.model_b)):
         provider = PROVIDERS[name]  # type: ignore[index]
         temp = getattr(args, f"temperature_{name}")
+        tier = ""
+        if name == "a" and args.service_tier_a:
+            tier = f", {args.service_tier_a} tier (costs more than standard)"
         lines.append(
             f"  classifier {name}: {model} at {provider.host}, key {provider.key_env}, "
-            f"temperature {'not sent' if temp is None else temp}"
+            f"temperature {'not sent' if temp is None else temp}{tier}"
         )
     lines.append(
         f"  requests per classifier: about {requests[0]} for the benchmark and "
@@ -233,6 +236,7 @@ def settings_of(args: argparse.Namespace) -> dict[str, str | int | float | None]
         "temperature_b": "not sent"
         if args.temperature_b is None
         else args.temperature_b,
+        "service_tier_a": args.service_tier_a or "standard",
         "read_timeout_s": args.timeout,
         "stability_items": args.stability_items,
         "high_target": args.high_target,
@@ -367,7 +371,13 @@ def build_classifiers(
 ) -> dict[ClassifierName, Classifier]:
     return {
         "a": HttpClassifier(
-            "a", args.model_a, keys["a"], client, PROVIDERS["a"], args.temperature_a
+            "a",
+            args.model_a,
+            keys["a"],
+            client,
+            PROVIDERS["a"],
+            args.temperature_a,
+            service_tier=args.service_tier_a,
         ),
         "b": HttpClassifier(
             "b", args.model_b, keys["b"], client, PROVIDERS["b"], args.temperature_b
