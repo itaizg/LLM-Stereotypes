@@ -197,6 +197,8 @@ Not in this version (spec clarification 2026-12-21: built only after the US1 ben
 
 - [ ] TODO A page that was down (`unreachable`) is not cached and is fetched again on the next run, and nothing remembers it was ever down. Add a knowledge layer that logs each unreachable page: URL, host, status or error, time, and how many runs it has failed in a row. The next run can then skip a page that keeps failing, report which hosts are flaky, and show whether a site came back. Not designed yet: decide where it lives (a file under `results/crawler/evals/judge/` or the crawler's own run store) and who reads it. Until then `pages.py` only retries.
 
+  Partly done 2026-12-23 (T068): each failed page is logged to `page_failures.jsonl` with URL, host, status or error and time. Still to do: count failures across runs, skip pages that keep failing, report flaky hosts.
+
 ## Phase 7: Polish & Cross-Cutting Concerns
 
 - [ ] T057 [P] Update spec 005 (FR-014): in the main checkout's `specs/005-crawler-search-recall/spec.md` change the assumption that no LLM labels hits (around lines 517 and 555) and its FR-003a note to describe the workflow: an AI labels, a person decides low-confidence items, and the judge records labels only after passing its benchmark; note that the existing labels were already AI-made. If the worktree holds a tracked copy of `specs/005-crawler-search-recall/`, apply the same edit there so the two stay identical
@@ -206,6 +208,19 @@ Not in this version (spec clarification 2026-12-21: built only after the US1 ben
 - [ ] T061 Coverage and gates: `uv run pytest tests/crawler -q --cov=crawler` stays at or above 85% for `crawler`; `uv run ruff check` and `uv run ruff format --check` on all changed files only (never `.`); `uv run ty check`
 - [ ] T062 Run the free parts of [quickstart.md](quickstart.md): section 1 (offline tests), section 2 (settings note check), section 3 (page cache, if T030 ran) and section 5 (review page). Sections 4 and 6 are the owner's paid runs
 - [ ] T063 Report to the owner what ran and what did not: which checks are verified, which live runs are still theirs (T032, T049), and that no number appears in any report until a real run produced it
+
+## Phase 8: Fixes after the first live run (2026-12-23)
+
+From [run-failures-plan.md](run-failures-plan.md). Each task is one commit, tests written first.
+
+- [X] T064 Keep the provider's error code, stop at once on billing errors, log time and retries of failed requests, send a refused temperature once (`judge/classify.py`)
+- [X] T065 Test both models before any page is read (`judge/cli.py`, `judge/classify.py`)
+- [X] T066 Wait 5/30/120/240/240 s for an overloaded model (`judge/classify.py`)
+- [X] T067 Slow down for a host that refuses quick page requests, then leave it as `rate_limited` (`judge/pages.py`)
+- [X] T068 Record why a page failed: `gone`, `unreachable`, `rate_limited`, status or error, `page_failures.jsonl` (`judge/pages.py`, `judge/items.py`)
+- [X] T069 Estimate tokens by script (`judge/classify.py`)
+- [X] T070 Refuse `--resume` with other models, temperatures or excerpt size (`judge/cli.py`)
+- [X] T071 `--service-tier-a priority`, off by default (`recall/cli.py`, `judge/cli.py`, `judge/classify.py`)
 
 ---
 

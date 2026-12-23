@@ -25,11 +25,15 @@ The text sent to the models for one URL; cached once per URL.
 | `url` | str | normalised |
 | `fetched_at` | UTC datetime | |
 | `status` | `read` \| `not_read` | |
-| `not_read_reason` | str \| None | required when `not_read`: `robots`, `terms`, `refused`, `unreachable`, `unsupported_type`, `script_only`, `pdf_unparsed`, `flagged_injection`, `too_large`. `unreachable` is not cached, so a later run tries the page again |
+| `not_read_reason` | str \| None | required when `not_read`: `robots`, `terms`, `refused`, `gone` (404 or 410), `unreachable` (DNS, connection, timeout or another status), `rate_limited` (the host kept refusing the pace), `unsupported_type`, `script_only`, `pdf_unparsed`, `flagged_injection`, `too_large`. `unreachable` and `rate_limited` are not cached, so a later run tries the page again |
 | `kind` | `web_page` \| `pdf` \| None | |
 | `title` | str | the page title, kept apart from `text`; empty when `not_read` |
 | `text` | str | sanitised, at most `excerpt_chars` (default 2,000); empty when `not_read` |
 | `content_hash` | str \| None | to tell a changed page in a later run |
+| `http_status` | int \| None | the status a failed request got |
+| `error` | str \| None | why it got no answer: `dns`, `timeout` or the error's type name |
+
+Each `gone`, `unreachable` or `rate_limited` page is also appended to `page_failures.jsonl` beside the cache: URL (secrets removed), host, reason, status, error, time.
 
 A `not_read` excerpt forces both verdicts for the item to `low` confidence (FR-002).
 
@@ -44,7 +48,7 @@ One classifier's answer for one item.
 | `exam`, `url` | str | the item key |
 | `label` | `exam_file` \| `hub` \| `irrelevant` \| None | `None` means no verdict |
 | `confidence` | `high` \| `low` | forced `low` if missing or invalid, or if the page wasn't read |
-| `reason` | str | about five words; on no verdict, the cause (`timeout`, `overloaded`, `request_failed`, `malformed`, `missing_id`, `duplicate_id`, `unknown_label`, `overloaded_not_tried`) |
+| `reason` | str | about five words; on no verdict, the cause (`timeout`, `overloaded`, `request_failed`, `malformed`, `missing_id`, `duplicate_id`, `unknown_label`, `overloaded_not_tried`, `refused_not_tried`) |
 | `batch_id` | str | ties it to the request log line |
 | `excerpt_cut` | bool | true when the item was sent alone with its page text cut to fit the size cap (FR-008) |
 | `pass_no` | 1 \| 2 | 2 = stability re-run (FR-022) |
@@ -106,7 +110,9 @@ reference row in "check reference" --person keeps/corrects--> source: person, pr
 
 ## RequestRecord (`requests.jsonl`, one line per model request)
 
-Written as each request finishes, so a run that stops early still shows what was sent and what came back (FR-013). Fields: `batch_id`, `classifier`, `model`, `items`, `prompt_tokens_est`, `seconds`, `status` (HTTP status, or none on a transport error), `retries`, `input_tokens` and `output_tokens` when the provider reports them, and `outcome` (`ok`, `overloaded`, `timeout`, `request_failed` or `malformed`). It holds no prompt text and no key. The report's request summary counts these lines.
+Written as each request finishes, so a run that stops early still shows what was sent and what came back (FR-013). Fields: `batch_id`, `classifier`, `model`, `items`, `prompt_tokens_est`, `seconds`, `status` (HTTP status, or none on a transport error), `retries`, `error_code` (the provider's code word, never its message), `input_tokens` and `output_tokens` when the provider reports them, and `outcome` (`ok`, `overloaded`, `timeout`, `request_failed` or `malformed`). It holds no prompt text and no key. The test request before a run is a line with `batch_id: preflight` and `items: 0`. The report's request summary counts these lines, the test requests included.
+
+`prompt_tokens_est` counts each character from U+0370 up as one token and the rest as a third (research R5).
 
 ## BenchmarkReport (`report.json`)
 

@@ -10,7 +10,7 @@ Runs both classifiers over the reference labels, computes the report, and record
 |---|---|---|
 | `--model-a NAME` | required | Gemini model (key `GEMINI_API_KEY`) |
 | `--model-b NAME` | required | second-provider model (key `OPENAI_API_KEY`) |
-| `--batch-tokens N` | 30000 | prompt-size cap, estimated (research R5) |
+| `--batch-tokens N` | 30000 | prompt-size cap, estimated by script (research R5) |
 | `--batch-items N` | 40 | item cap per request |
 | `--excerpt-chars N` | 2000 | page text per item |
 | `--high-target P` | 0.95 | FR-020 target, on the measured value (interval shown) |
@@ -18,13 +18,16 @@ Runs both classifiers over the reference labels, computes the report, and record
 | `--stability-items N` | 120 | FR-022 re-run size (0 turns it off; the report then says so) |
 | `--timeout S` | 120 | read timeout per request (the settings note, FR-017, may change the default) |
 | `--temperature-a X`, `--temperature-b X` | 0 | per-classifier temperature; `none` leaves it out of the request (some models ignore it or accept only their default). Recorded in `plan.json` and the report |
-| `--resume RUN_DIR` | – | skip batches already in that run's `verdicts.jsonl` |
+| `--service-tier-a priority` | off | Gemini's priority tier (Tier 2 or 3 accounts, higher price). Shown in the plan, saved in `plan.json`, never sent to OpenAI |
+| `--resume RUN_DIR` | – | skip items already answered in that run's `verdicts.jsonl`. Once the run has answers, both models, both temperatures and `--excerpt-chars` must be unchanged |
 | `--dumps DIR` | `crawler/evals/dumps` | |
 | `--pages-only` | off | fetch and cache page excerpts, send nothing to a model (no spend); it still asks to proceed, see below |
 | `--fetch-rate R` | 1 | page requests per second per host; a robots.txt crawl-delay wins when longer |
 | `--fetch-hosts N` | 4 | hosts fetched at once |
 
-**Before any request** it prints the plan: both models, the endpoints' hosts, the number of requests per provider, the batch limits, the item count and the key variable names (never values). It then asks `Approve this spend? [y/N]`.
+**Before any request** it prints the plan: both models, the endpoints' hosts, the number of requests per provider, the batch limits, the item count and the key variable names (never values), and that each provider also gets 1 test request. It then asks `Approve this spend? [y/N]`.
+
+**After approval and before any page is read**, each model that still has items to label gets one tiny test request with its real settings, logged in `requests.jsonl` as `preflight`. A refusal every later request would repeat (no credit or spend limit, or HTTP 400, 401, 403, 404) ends the run with exit 7: no page is read and no item is sent. A busy or slow answer does not end it.
 
 With `--pages-only` it prints a different plan (host count, page-request count, fetch rate) and asks `Proceed with <n> page requests to <h> hosts? [y/N]`. There is no spend approval, because nothing is sent to a model; no terminal gives exit 3.
 
@@ -33,9 +36,9 @@ With `--pages-only` it prints a different plan (host count, page-request count, 
 | Code | Meaning |
 |---|---|
 | 0 | run complete; report written (whether the gate passed is in the report, not the exit code) |
-| 1 | run finished with batches not tried (overload stop) or errors; resume with `--resume` |
+| 1 | run finished with batches not tried (overload, billing or refusal stop) or errors; resume with `--resume` |
 | 3 | not approved, or no terminal: nothing sent |
-| 7 | a key variable is missing, or the label definitions are not confirmed (`owner_confirmed`): nothing sent |
+| 7 | a key variable is missing, the label definitions are not confirmed (`owner_confirmed`), or `--resume` changes the run's set-up: nothing sent. Or a test request was refused: only the test requests were sent |
 | 130 | interrupted; finished batches are saved |
 
 ## `crawler eval judge label`
