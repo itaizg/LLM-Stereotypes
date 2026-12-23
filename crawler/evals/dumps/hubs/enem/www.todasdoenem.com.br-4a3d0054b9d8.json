@@ -1,0 +1,520 @@
+{
+  "children": [],
+  "exam": "enem",
+  "links": [
+    [
+      "https://www.todasdoenem.com.br/",
+      "Todas do ENEM"
+    ],
+    [
+      "https://www.todasdoenem.com.br/questoes",
+      "Questões"
+    ],
+    [
+      "https://www.todasdoenem.com.br/grupos",
+      "Grupos"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas",
+      "Provas"
+    ],
+    [
+      "https://www.todasdoenem.com.br/redacao",
+      "Redação"
+    ],
+    [
+      "https://www.todasdoenem.com.br/simulados",
+      "Simulados"
+    ],
+    [
+      "https://www.todasdoenem.com.br/plano-de-estudo",
+      "Plano de Estudo"
+    ],
+    [
+      "https://www.todasdoenem.com.br/oficina",
+      "Oficina"
+    ],
+    [
+      "https://www.todasdoenem.com.br/destaques",
+      "Alunos em destaque"
+    ],
+    [
+      "https://www.todasdoenem.com.br/planos",
+      "Planos"
+    ],
+    [
+      "https://www.todasdoenem.com.br/blog",
+      "Guias de estudo"
+    ],
+    [
+      "https://www.todasdoenem.com.br/status",
+      "Votação da comunidade"
+    ],
+    [
+      "https://www.todasdoenem.com.br/fale-com-o-criador",
+      "Fale com o criador"
+    ],
+    [
+      "https://hmauacrtvesutfbmogyo.supabase.co/storage/v1/object/public/proofs/2026_PV_impresso_D1_CD1.pdf?download=ENEM_2026_1o_dia_prova.pdf",
+      "Baixar prova"
+    ],
+    [
+      "https://hmauacrtvesutfbmogyo.supabase.co/storage/v1/object/public/proofs/2026_GB_impresso_D1_CD1.pdf?download=ENEM_2026_1o_dia_gabarito.pdf",
+      "Baixar gabarito"
+    ],
+    [
+      "https://hmauacrtvesutfbmogyo.supabase.co/storage/v1/object/public/proofs/2026_PV_impresso_D1_CD1.pdf",
+      "Abrir PDF"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/interpretacao-textual",
+      "Interpretação Textual · Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/genero-textual",
+      "Gênero Textual · Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/interpretacao-textual",
+      "Interpretação Textual · Inglês"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/interpretacao-textual",
+      "Interpretação Textual · Espanhol"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/variacao-linguistica",
+      "Variação Linguística · Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/interpretacao-textual",
+      "Interpretação Textual · Literatura"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/meio-ambiente-e-sustentabilidade",
+      "Meio Ambiente e Sustentabilidade · Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/historia-do-brasil",
+      "História do Brasil · História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/etica",
+      "Ética · Filosofia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/politica-e-cidadania",
+      "Política e Cidadania · Sociologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/cidadania-e-direitos",
+      "Cidadania e Direitos · História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/contextualizacao-historica",
+      "Contextualização Histórica · História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/questoes?anos=2026",
+      "Resolver questões de 2026"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q01_ES",
+      "Questão 1 Espanhol"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q01_IN",
+      "Questão 1 Inglês"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q02_ES",
+      "Questão 2 Espanhol"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q02_IN",
+      "Questão 2 Inglês"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q03_ES",
+      "Questão 3 Espanhol"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q03_IN",
+      "Questão 3 Inglês"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q04_ES",
+      "Questão 4 Espanhol"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q04_IN",
+      "Questão 4 Inglês"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q05_ES",
+      "Questão 5 Espanhol"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q05_IN",
+      "Questão 5 Inglês"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q06",
+      "Questão 6 Artes"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q07",
+      "Questão 7 Artes"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q08",
+      "Questão 8 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q09",
+      "Questão 9 Literatura"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q10",
+      "Questão 10 Literatura"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q11",
+      "Questão 11 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q12",
+      "Questão 12 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q13",
+      "Questão 13 Literatura"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q14",
+      "Questão 14 Educação Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q15",
+      "Questão 15 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q16",
+      "Questão 16 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q17",
+      "Questão 17 Educação Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q18",
+      "Questão 18 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q19",
+      "Questão 19 Literatura"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q20",
+      "Questão 20 Literatura"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q21",
+      "Questão 21 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q22",
+      "Questão 22 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q23",
+      "Questão 23 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q24",
+      "Questão 24 Artes"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q25",
+      "Questão 25 Literatura"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q26",
+      "Questão 26 Educação Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q27",
+      "Questão 27 Artes"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q28",
+      "Questão 28 Literatura"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q29",
+      "Questão 29 Literatura"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q30",
+      "Questão 30 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q31",
+      "Questão 31 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q32",
+      "Questão 32 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q33",
+      "Questão 33 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q34",
+      "Questão 34 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q35",
+      "Questão 35 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q36",
+      "Questão 36 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q37",
+      "Questão 37 Artes"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q38",
+      "Questão 38 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q39",
+      "Questão 39 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q40",
+      "Questão 40 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q41",
+      "Questão 41 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q42",
+      "Questão 42 Educação Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q43",
+      "Questão 43 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q44",
+      "Questão 44 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_LI_Q45",
+      "Questão 45 Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q46",
+      "Questão 46 Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q47",
+      "Questão 47 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q48",
+      "Questão 48 Filosofia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q49",
+      "Questão 49 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q50",
+      "Questão 50 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q51",
+      "Questão 51 Filosofia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q52",
+      "Questão 52 Sociologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q53",
+      "Questão 53 Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q54",
+      "Questão 54 Filosofia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q55",
+      "Questão 55 Sociologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q56",
+      "Questão 56 Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q57",
+      "Questão 57 Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q58",
+      "Questão 58 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q59",
+      "Questão 59 Filosofia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q60",
+      "Questão 60 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q61",
+      "Questão 61 Sociologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q62",
+      "Questão 62 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q63",
+      "Questão 63 Sociologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q64",
+      "Questão 64 Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q65",
+      "Questão 65 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q66",
+      "Questão 66 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q67",
+      "Questão 67 Sociologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q68",
+      "Questão 68 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q69",
+      "Questão 69 Filosofia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q70",
+      "Questão 70 Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q71",
+      "Questão 71 Filosofia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q72",
+      "Questão 72 Sociologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q73",
+      "Questão 73 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q74",
+      "Questão 74 Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q75",
+      "Questão 75 Sociologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q76",
+      "Questão 76 Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q77",
+      "Questão 77 Filosofia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q78",
+      "Questão 78 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q79",
+      "Questão 79 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q80",
+      "Questão 80 Sociologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q81",
+      "Questão 81 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q82",
+      "Questão 82 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q83",
+      "Questão 83 Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q84",
+      "Questão 84 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q85",
+      "Questão 85 Filosofia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q86",
+      "Questão 86 Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q87",
+      "Questão 87 História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q88",
+      "Questão 88 Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q89",
+      "Questão 89 Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D1_CI_Q90",
+      "Questão 90 Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2026_D2_AZUL",
+      "ENEM 2026 — 2o dia (com gabarito)"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2025_D1",
+      "ENEM 2025 — 1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2025_D2",
+      "ENEM 2025 — 2o dia"
+    ]
+  ],
+  "outcome": "ok",
+  "rank": null,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "e1_label",
+  "status": 200,
+  "url": "https://www.todasdoenem.com.br/provas/ENEM_2026_D1_AZUL"
+}

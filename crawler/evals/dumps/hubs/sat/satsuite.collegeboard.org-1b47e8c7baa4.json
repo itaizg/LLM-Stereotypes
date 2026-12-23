@@ -1,0 +1,328 @@
+{
+  "children": [],
+  "exam": "sat",
+  "links": [
+    [
+      "https://satsuite.collegeboard.org/",
+      "SAT Suite of Assessments"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/registration",
+      "Register for the SAT"
+    ],
+    [
+      "https://mysat.collegeboard.org/",
+      "My SAT"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/registration/fee-waivers",
+      "Fee Waivers"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/dates-deadlines",
+      "Test Dates and Deadlines"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/test-center-search",
+      "Test Center Search"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/test-center-closings",
+      "Check for Test Center Closings"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/device-lending",
+      "Device Lending"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/student-readiness-check",
+      "Student Readiness Check"
+    ],
+    [
+      "https://satsuite.collegeboard.org/help-center/students",
+      "Help Center: Students"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/device-readiness",
+      "Make Sure Your Device is Bluebook Ready"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/what-to-bring-do",
+      "What to Bring for SAT Weekend"
+    ],
+    [
+      "https://satsuite.collegeboard.org/in-school-assessments/what-to-bring",
+      "What to Bring for In-School Testing"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat-suite-benefits-students-parents/el-examen-sat",
+      "El Examen SAT"
+    ],
+    [
+      "https://satsuite.collegeboard.org/testing-rules",
+      "Testing Rules"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/test-security-fairness",
+      "Test Security and Fairness"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice",
+      "Getting Started with Practice"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/practice-tests",
+      "Full-Length Practice Tests"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/student-question-bank",
+      "Student Question Bank"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/khan-academy",
+      "How to Use Khan Academy"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/build-your-study-plan",
+      "Build Your Study Plan"
+    ],
+    [
+      "https://qotd.collegeboard.org/",
+      "Question of the Day"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores",
+      "Accessing Scores"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores/score-release-dates",
+      "Score Release Dates"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores/what-scores-mean",
+      "Understand Your Score Report"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores/sending-sat-scores",
+      "Send SAT Scores"
+    ],
+    [
+      "https://satsuite.collegeboard.org/in-school-assessments/scholarships-recognition",
+      "Scholarships & Recognition"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat-suite-benefits-students-parents/bigfuture-school-mobile-app",
+      "BigFuture School Mobile App"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat",
+      "SAT Weekend"
+    ],
+    [
+      "https://satsuite.collegeboard.org/in-school-assessments",
+      "In-School Assessments"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat-suite-benefits-students-parents",
+      "Benefits of the SAT and PSAT"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/whats-on-the-test",
+      "What's on the SAT"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice",
+      "Official Practice Overview"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/build-your-study-plan",
+      "Study Plan Builder"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/khan-academy",
+      "Khan Academy Practice"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/dates-deadlines",
+      "Score Release Dates"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores/what-scores-mean",
+      "How to Read Score Reports"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores/sending-sat-scores",
+      "Sending Scores"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat-suite-benefits-students-parents/faq",
+      "Help Center: Parents"
+    ],
+    [
+      "https://k12.collegeboard.org/programs/sat-suite",
+      "SAT Suite Benefits"
+    ],
+    [
+      "https://k12.collegeboard.org/programs/sat-suite/sat-edge/compare-sat-act",
+      "Compare the SAT and ACT"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/district-school-pricing",
+      "Pricing"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/test-centers",
+      "Become an SAT Weekend Test Center"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/about/alignment",
+      "Content Alignment and Specifications"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/content-domains",
+      "What Are Content Domains?"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/about/understand-scores-benchmarks",
+      "SAT and PSAT Benchmarks"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/testing-staff",
+      "SAT Weekend: Get Started"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/educator-experience",
+      "In-School Testing: Get Started"
+    ],
+    [
+      "https://professionaltraining.collegeboard.org",
+      "Testing Staff Training"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/fee-waivers",
+      "Fee Waivers"
+    ],
+    [
+      "https://satsuite.collegeboard.org/help-center/ssor",
+      "Help Center: SAT Suite Ordering and Registration"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/tools-resources/test-day-tool-kit",
+      "Test Day Toolkit Setup"
+    ],
+    [
+      "https://accommodations.collegeboard.org/ssd-online",
+      "Accommodations"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/tools-resources/school-codes",
+      "School Codes"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores/online-score-reports-educators",
+      "Accessing Scores"
+    ],
+    [
+      "https://satsuite.collegeboard.org/help-center/k12-reporting-portal",
+      "K–12 Reporting Portal Help"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores/online-score-reports-educators/tips",
+      "Understanding and Using Scores"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/using-skills-insight",
+      "Using Skills InsightTM"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/bigfuture-school",
+      "BigFuture School and Connections"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/khan-academy-districts",
+      "Khan Academy Districts"
+    ],
+    [
+      "http://k12reports.collegeboard.org",
+      "Access Your Students' Scores"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/educator-experience/in-school/after-test-day/scores",
+      "Tips and Resources for Score Release"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/district-success-network",
+      "District Success Network"
+    ],
+    [
+      "https://testday.collegeboard.org/",
+      "Test Day Toolkit"
+    ],
+    [
+      "https://ordering.collegeboard.org",
+      "In-School Ordering & Registration"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/tools-resources/question-bank",
+      "Educator Question Bank"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/tools-resources/educator-resources",
+      "Educator Resource Library"
+    ],
+    [
+      "https://satsuite.collegeboard.org/higher-ed-professionals",
+      "Higher Ed Home"
+    ],
+    [
+      "https://satsuite.collegeboard.org/higher-ed-professionals/sat-college-success",
+      "SAT and College Success"
+    ],
+    [
+      "https://satsuite.collegeboard.org/higher-ed-professionals/sat-validity",
+      "SAT Validity"
+    ],
+    [
+      "https://satsuite.collegeboard.org/higher-ed-professionals/score-reports",
+      "Score Reports"
+    ],
+    [
+      "https://satsuite.collegeboard.org/help-center/higher-ed-reporting-portal",
+      "Higher Education Reporting Portal Help"
+    ],
+    [
+      "https://satsuite.collegeboard.org/contact-us",
+      "Contact Us"
+    ],
+    [
+      "https://satsuite.collegeboard.org/state-partnerships/contact",
+      "State Partnerships: Contact Us"
+    ],
+    [
+      "https://satsuite.collegeboard.org/",
+      "Home"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat",
+      "SAT"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/accommodations/registering-with-accommodations",
+      "Registering with Accommodations"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/accommodations/using-accommodations",
+      "Using Accommodations"
+    ],
+    [
+      "https://bluebook.collegeboard.org/students/accommodations-assistive-technology",
+      "Bluebook: Accommodations and Assistive Technology"
+    ]
+  ],
+  "outcome": "ok",
+  "rank": null,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "anchor",
+  "status": 200,
+  "url": "https://satsuite.collegeboard.org/sat/accommodations"
+}

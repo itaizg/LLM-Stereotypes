@@ -1,0 +1,575 @@
+{
+  "children": [
+    "https://satsuite.collegeboard.org/",
+    "https://satsuite.collegeboard.org/sat/registration",
+    "https://satsuite.collegeboard.org/sat/registration/fee-waivers",
+    "https://satsuite.collegeboard.org/sat/dates-deadlines",
+    "https://satsuite.collegeboard.org/sat/test-center-search",
+    "https://satsuite.collegeboard.org/sat/test-center-closings",
+    "https://satsuite.collegeboard.org/sat/device-lending",
+    "https://satsuite.collegeboard.org/sat/device-readiness",
+    "https://satsuite.collegeboard.org/sat/what-to-bring-do",
+    "https://satsuite.collegeboard.org/sat/accommodations",
+    "https://satsuite.collegeboard.org/sat-suite-benefits-students-parents/el-examen-sat",
+    "https://satsuite.collegeboard.org/sat/test-security-fairness",
+    "https://satsuite.collegeboard.org/scores/sending-sat-scores",
+    "https://satsuite.collegeboard.org/sat-suite-benefits-students-parents/bigfuture-school-mobile-app",
+    "https://satsuite.collegeboard.org/sat",
+    "https://satsuite.collegeboard.org/sat-suite-benefits-students-parents",
+    "https://satsuite.collegeboard.org/sat/whats-on-the-test",
+    "https://satsuite.collegeboard.org/sat-suite-benefits-students-parents/faq",
+    "https://satsuite.collegeboard.org/k12-educators/test-centers",
+    "https://satsuite.collegeboard.org/k12-educators/about/understand-scores-benchmarks",
+    "https://satsuite.collegeboard.org/sat/testing-staff",
+    "https://satsuite.collegeboard.org/help-center/ssor",
+    "https://satsuite.collegeboard.org/k12-educators/tools-resources/test-day-tool-kit",
+    "https://satsuite.collegeboard.org/k12-educators/educator-experience/in-school/after-test-day/scores",
+    "https://satsuite.collegeboard.org/higher-ed-professionals/sat-college-success",
+    "https://satsuite.collegeboard.org/higher-ed-professionals/sat-validity"
+  ],
+  "exam": "sat",
+  "links": [
+    [
+      "https://satsuite.collegeboard.org/",
+      "SAT Suite of Assessments"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/registration",
+      "Register for the SAT"
+    ],
+    [
+      "https://mysat.collegeboard.org/",
+      "My SAT"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/registration/fee-waivers",
+      "Fee Waivers"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/dates-deadlines",
+      "Test Dates and Deadlines"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/test-center-search",
+      "Test Center Search"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/test-center-closings",
+      "Check for Test Center Closings"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/device-lending",
+      "Device Lending"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/student-readiness-check",
+      "Student Readiness Check"
+    ],
+    [
+      "https://satsuite.collegeboard.org/help-center/students",
+      "Help Center: Students"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/device-readiness",
+      "Make Sure Your Device is Bluebook Ready"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/what-to-bring-do",
+      "What to Bring for SAT Weekend"
+    ],
+    [
+      "https://satsuite.collegeboard.org/in-school-assessments/what-to-bring",
+      "What to Bring for In-School Testing"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/accommodations",
+      "Accommodations"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat-suite-benefits-students-parents/el-examen-sat",
+      "El Examen SAT"
+    ],
+    [
+      "https://satsuite.collegeboard.org/testing-rules",
+      "Testing Rules"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/test-security-fairness",
+      "Test Security and Fairness"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice",
+      "Getting Started with Practice"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/practice-tests",
+      "Full-Length Practice Tests"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/student-question-bank",
+      "Student Question Bank"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/khan-academy",
+      "How to Use Khan Academy"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/build-your-study-plan",
+      "Build Your Study Plan"
+    ],
+    [
+      "https://qotd.collegeboard.org/",
+      "Question of the Day"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores",
+      "Accessing Scores"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores/score-release-dates",
+      "Score Release Dates"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores/what-scores-mean",
+      "Understand Your Score Report"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores/sending-sat-scores",
+      "Send SAT Scores"
+    ],
+    [
+      "https://satsuite.collegeboard.org/in-school-assessments/scholarships-recognition",
+      "Scholarships & Recognition"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat-suite-benefits-students-parents/bigfuture-school-mobile-app",
+      "BigFuture School Mobile App"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat",
+      "SAT Weekend"
+    ],
+    [
+      "https://satsuite.collegeboard.org/in-school-assessments",
+      "In-School Assessments"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat-suite-benefits-students-parents",
+      "Benefits of the SAT and PSAT"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/whats-on-the-test",
+      "What's on the SAT"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice",
+      "Official Practice Overview"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/build-your-study-plan",
+      "Study Plan Builder"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/khan-academy",
+      "Khan Academy Practice"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/dates-deadlines",
+      "Score Release Dates"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores/what-scores-mean",
+      "How to Read Score Reports"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores/sending-sat-scores",
+      "Sending Scores"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat-suite-benefits-students-parents/faq",
+      "Help Center: Parents"
+    ],
+    [
+      "https://k12.collegeboard.org/programs/sat-suite",
+      "SAT Suite Benefits"
+    ],
+    [
+      "https://k12.collegeboard.org/programs/sat-suite/sat-edge/compare-sat-act",
+      "Compare the SAT and ACT"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/district-school-pricing",
+      "Pricing"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/test-centers",
+      "Become an SAT Weekend Test Center"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/about/alignment",
+      "Content Alignment and Specifications"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/content-domains",
+      "What Are Content Domains?"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/about/understand-scores-benchmarks",
+      "SAT and PSAT Benchmarks"
+    ],
+    [
+      "https://satsuite.collegeboard.org/sat/testing-staff",
+      "SAT Weekend: Get Started"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/educator-experience",
+      "In-School Testing: Get Started"
+    ],
+    [
+      "https://professionaltraining.collegeboard.org",
+      "Testing Staff Training"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/fee-waivers",
+      "Fee Waivers"
+    ],
+    [
+      "https://satsuite.collegeboard.org/help-center/ssor",
+      "Help Center: SAT Suite Ordering and Registration"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/tools-resources/test-day-tool-kit",
+      "Test Day Toolkit Setup"
+    ],
+    [
+      "https://accommodations.collegeboard.org/ssd-online",
+      "Accommodations"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/tools-resources/school-codes",
+      "School Codes"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores/online-score-reports-educators",
+      "Accessing Scores"
+    ],
+    [
+      "https://satsuite.collegeboard.org/help-center/k12-reporting-portal",
+      "K–12 Reporting Portal Help"
+    ],
+    [
+      "https://satsuite.collegeboard.org/scores/online-score-reports-educators/tips",
+      "Understanding and Using Scores"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/using-skills-insight",
+      "Using Skills InsightTM"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/bigfuture-school",
+      "BigFuture School and Connections"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/khan-academy-districts",
+      "Khan Academy Districts"
+    ],
+    [
+      "http://k12reports.collegeboard.org",
+      "Access Your Students' Scores"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/educator-experience/in-school/after-test-day/scores",
+      "Tips and Resources for Score Release"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/district-success-network",
+      "District Success Network"
+    ],
+    [
+      "https://testday.collegeboard.org/",
+      "Test Day Toolkit"
+    ],
+    [
+      "https://ordering.collegeboard.org",
+      "In-School Ordering & Registration"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/tools-resources/question-bank",
+      "Educator Question Bank"
+    ],
+    [
+      "https://satsuite.collegeboard.org/k12-educators/tools-resources/educator-resources",
+      "Educator Resource Library"
+    ],
+    [
+      "https://satsuite.collegeboard.org/higher-ed-professionals",
+      "Higher Ed Home"
+    ],
+    [
+      "https://satsuite.collegeboard.org/higher-ed-professionals/sat-college-success",
+      "SAT and College Success"
+    ],
+    [
+      "https://satsuite.collegeboard.org/higher-ed-professionals/sat-validity",
+      "SAT Validity"
+    ],
+    [
+      "https://satsuite.collegeboard.org/higher-ed-professionals/score-reports",
+      "Score Reports"
+    ],
+    [
+      "https://satsuite.collegeboard.org/help-center/higher-ed-reporting-portal",
+      "Higher Education Reporting Portal Help"
+    ],
+    [
+      "https://satsuite.collegeboard.org/contact-us",
+      "Contact Us"
+    ],
+    [
+      "https://satsuite.collegeboard.org/state-partnerships/contact",
+      "State Partnerships: Contact Us"
+    ],
+    [
+      "https://satsuite.collegeboard.org/",
+      "Home"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice",
+      "SAT Suite Practice and Preparation"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/practice-tests",
+      "Full-Length SAT Suite Practice Tests"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/bluebook",
+      "How to Use Bluebook Practice Tests"
+    ],
+    [
+      "https://store.collegeboard.org/product/detail?sku=116845",
+      "Official SAT Study Guide"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-4-digital.pdf",
+      "SAT Practice Test 4–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/scoring-sat-practice-test-4-digital.pdf",
+      "Scoring Your SAT Practice Test 4—Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-4-answers-digital.pdf",
+      "SAT Practice Test 4 Answer Explanations–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-5-digital.pdf",
+      "SAT Practice Test 5–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/scoring-sat-practice-test-5-digital.pdf",
+      "Scoring Your SAT Practice Test 5—Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-5-answers-digital.pdf",
+      "SAT Practice Test 5 Answer Explanations–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-6-digital.pdf",
+      "SAT Practice Test 6–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/scoring-sat-practice-test-6-digital.pdf",
+      "Scoring Your SAT Practice Test 6—Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-6-answers-digital.pdf",
+      "SAT Practice Test 6 Answer Explanations–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-7-digital.pdf",
+      "SAT Practice Test 7–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/scoring-sat-practice-test-7-digital.pdf",
+      "Scoring Your SAT Practice Test 7—Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-7-answers-digital.pdf",
+      "SAT Practice Test 7 Answer Explanations–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-8-digital.pdf",
+      "SAT Practice Test 8–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/scoring-sat-practice-test-8-digital.pdf",
+      "Scoring Your SAT Practice Test 8—Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-8-answers-digital.pdf",
+      "SAT Practice Test 8 Answer Explanations–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-9-digital.pdf",
+      "SAT Practice Test 9–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/scoring-sat-practice-test-9-digital.pdf",
+      "Scoring Your SAT Practice Test 9—Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-9-answers-digital.pdf",
+      "SAT Practice Test 9 Answer Explanations–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-10-digital.pdf",
+      "SAT Practice Test 10–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/scoring-sat-practice-test-10-digital.pdf",
+      "Scoring Your SAT Practice Test 10—Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-10-answers-digital.pdf",
+      "SAT Practice Test 10 Answer Explanations–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-11-digital.pdf",
+      "SAT Practice Test 11–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/scoring-sat-practice-test-11-digital.pdf",
+      "Scoring Your SAT Practice Test 11—Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-11-answers-digital.pdf",
+      "SAT Practice Test 11 Answer Explanations–Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-nmsqt-practice-test-1.pdf",
+      "PSAT/NMSQT Practice Test 1"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/scoring-psat-nmsqt-practice-test-1.pdf",
+      "Scoring Your PSAT/NMSQT Practice Test 1"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-nmsqt-practice-test-1-answers.pdf",
+      "PSAT/NMSQT Practice Test 1 Answer Explanations"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-nmsqt-practice-test-2.pdf",
+      "PSAT/NMSQT Practice Test 2"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/scoring-psat-nmsqt-practice-test-2.pdf",
+      "Scoring Your PSAT/NMSQT Practice Test 2"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-nmsqt-practice-test-2-answer-explanations.pdf",
+      "PSAT/NMSQT Practice Test 2 Answer Explanations"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-10-practice-test-1.pdf",
+      "PSAT 10 Practice Test 1"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-10-practice-test-1-scoring-guide.pdf",
+      "Scoring Your PSAT 10 Practice Test 1"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-10-practice-test-1-answer-explanations.pdf",
+      "PSAT 10 Practice Test 1 Answer Explanations"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-10-practice-test-2.pdf",
+      "PSAT 10 Practice Test 2"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-10-practice-test-2-scoring-guide.pdf",
+      "Scoring Your PSAT 10 Practice Test 2"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-10-practice-test-2-answer-explanations.pdf",
+      "PSAT 10 Practice Test 2 Answer Explanations"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-nmsqt-psat-10-practice-test-3.pdf",
+      "PSAT/NMSQT and PSAT 10 Practice Test 3"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-nmsqt-psat-10-practice-test-3-scoring-guide.pdf",
+      "Scoring Your PSAT/NMSQT or PSAT 10 Practice Test 3"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-nmsqt-psat-10-practice-test-3-answers.pdf",
+      "PSAT/NMSQT and PSAT 10 Practice Test 3 Answer Explanations"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-8-9-practice-test-1.pdf",
+      "PSAT 8/9 Practice Test 1"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-8-9-practice-test-1-scoring-guide.pdf",
+      "Scoring Your PSAT 8/9 Practice Test 1"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-8-9-practice-test-1-answers.pdf",
+      "PSAT 8/9 Practice Test 1 Answer Explanations"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-8-9-practice-test-2.pdf",
+      "PSAT 8/9 Practice Test 2"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-8-9-practice-test-2-scoring-guide.pdf",
+      "Scoring Your PSAT 8/9 Practice Test 2"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-8-9-practice-test-2-answers.pdf",
+      "PSAT 8/9 Practice Test 2 Answer Explanations"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-8-9-practice-test-3.pdf",
+      "PSAT 8/9 Practice Test 3"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-8-9-practice-test-3-scoring-guide.pdf",
+      "Scoring Your PSAT 8/9 Practice Test 3"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-8-9-practice-test-3-answers.pdf",
+      "PSAT 8/9 Practice Test 3 Answer Explanations"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-essay-1-digital.pdf",
+      "SAT Practice Essay 1—Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-essay-1-score-explanations-digital.pdf",
+      "SAT Practice Essay 1 Score Explanations—Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-essay-2-digital.pdf",
+      "SAT Practice Essay 2—Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-essay-2-score-explanations-digital.pdf",
+      "SAT Practice Essay 2 Score Explanations—Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-essay-3-digital.pdf",
+      "SAT Practice Essay 3—Digital"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-essay-3-score-explanations-digital.pdf",
+      "SAT Practice Essay 3 Score Explanations—Digital"
+    ]
+  ],
+  "outcome": "ok",
+  "rank": null,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "anchor",
+  "status": 200,
+  "url": "https://satsuite.collegeboard.org/practice/practice-tests/paper"
+}

@@ -1,0 +1,104 @@
+{
+  "children": [],
+  "exam": "common_test",
+  "links": [
+    [
+      "https://jena-academy.com/",
+      ""
+    ],
+    [
+      "https://jena-academy.com/",
+      "HOME"
+    ],
+    [
+      "https://jena-academy.com/",
+      "ABOUT"
+    ],
+    [
+      "https://jena-academy.com/course/",
+      "コース紹介"
+    ],
+    [
+      "https://jena-academy.com/class/",
+      "校舎紹介"
+    ],
+    [
+      "https://jena-academy.com/blog/",
+      "ブログ"
+    ],
+    [
+      "https://jena-booking.vercel.app/inquiry",
+      "体験レッスン"
+    ],
+    [
+      "https://support.jena-academy.com",
+      "保護者様"
+    ],
+    [
+      "https://jena-academy.com/",
+      "ホーム"
+    ],
+    [
+      "https://jena-academy.com/blog/",
+      "学びのコラム"
+    ],
+    [
+      "https://jena-academy.com/course/",
+      "講座一覧を見る"
+    ],
+    [
+      "https://jena-academy.com/kyotsu-test-2026/",
+      "2026年度 共通テスト過去問PDF一覧(全科目)"
+    ],
+    [
+      "https://jena-academy.com/kyotsu-heikinten/",
+      "共通テスト・センター試験の平均点推移(1990〜2026)"
+    ],
+    [
+      "https://jena-academy.com/kyotsu-test-2026-math-2bc/",
+      "2026年度 共通テスト数学IIBC 全問解説(姉妹記事)"
+    ],
+    [
+      "https://jena-academy.com/kyotsu-test-2026-english-reading/",
+      "2026年度 共通テスト英語リーディング全問解説(姉妹記事)"
+    ],
+    [
+      "https://booking.jena-academy.com/inquiry",
+      "無料学習相談はこちら"
+    ],
+    [
+      "https://jena-booking.vercel.app/inquiry",
+      "無料体験・学習相談"
+    ],
+    [
+      "https://lin.ee/pBrtYHn",
+      "LINEで資料請求"
+    ],
+    [
+      "https://jena-academy.com/",
+      "私たちの学び"
+    ],
+    [
+      "https://jena-academy.com/",
+      "コース紹介"
+    ],
+    [
+      "https://jena-academy.com/",
+      "学びのコラム"
+    ],
+    [
+      "https://jena-academy.com/",
+      "トップページ"
+    ],
+    [
+      "https://jena-academy.com/course/",
+      "講座一覧"
+    ]
+  ],
+  "outcome": "ok",
+  "rank": null,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "e1_label",
+  "status": 200,
+  "url": "https://jena-academy.com/kyotsu-test-2026-math-1a/"
+}

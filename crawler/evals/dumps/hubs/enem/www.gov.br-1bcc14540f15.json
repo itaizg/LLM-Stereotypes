@@ -1,0 +1,1788 @@
+{
+  "children": [],
+  "exam": "enem",
+  "links": [
+    [
+      "https://www.gov.br/",
+      "Ir para a Página Inicial 2"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br",
+      "Instituto Nacional de Estudos e Pesquisas Educacionais Anísio Teixeira | Inep"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/search?origem=termos&SearchableText=Desenrola Brasil",
+      "Desenrola Brasil"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/search?origem=termos&SearchableText=mei",
+      "mei"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/search?origem=termos&SearchableText=assinatura",
+      "assinatura"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/search?origem=termos&SearchableText=enem",
+      "enem"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/search?origem=termos&SearchableText=imposto de renda",
+      "imposto de renda"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao",
+      "Acesso à Informação"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/institucional",
+      "Institucional"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/institucional/sobre",
+      "Sobre"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/institucional/base-legal",
+      "Base Legal"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/institucional/missao-visao-e-valores",
+      "Missão, visão e valores"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/institucional/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/institucional/historia",
+      "História"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/institucional/estrutura",
+      "Estrutura"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/quem-e-quem",
+      "Quem é quem"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/institucional/ex-presidentes",
+      "Ex-presidentes"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/canais-de-atendimento/fale-conosco",
+      "Fale Conosco"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/institucional/pesquisa-publica",
+      "Pesquisa Pública"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/institucional/corregedoria",
+      "Corregedoria"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/acoes-e-programas",
+      "Ações e Programas"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/participacao-social",
+      "Participação Social"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/participacao-social/audiencias-e-consultas-publicas",
+      "Audiências e consultas públicas"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados",
+      "Conselhos e Órgãos Colegiados"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/participacao-social/conferencias",
+      "Conferências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/participacao-social/chamamentos-publicos",
+      "Chamamentos públicos"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/participacao-social/ouvidoria",
+      "Ouvidoria"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/participacao-social/servico_de_informacao_ao_cidadao_SIC",
+      "Serviço de Informação ao Cidadão - SIC"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/auditorias",
+      "Auditorias"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/auditorias/plano-anual-de-auditoria-interna-paint",
+      "Plano Anual de Auditoria Interna (Paint)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/auditorias/relatorio-de-atividades-de-auditoria-interna-raint",
+      "Relatório de Atividades de Auditoria Interna (Raint)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/auditorias/relatorio-de-avaliacao-e-de-consultoria",
+      "Relatório de Avaliação e de Consultoria"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/auditorias/programa-de-gestao-e-melhoria-da-qualidade-pgmq",
+      "Programa de Gestão e Melhoria da Qualidade (PGMQ)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/auditorias/relatorio-de-gestao-e-parecer-de-contas-anual",
+      "Relatório de Gestão e Parecer de Contas Anual"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/auditorias/relatorio-de-monitoramento-das-recomendacoes",
+      "Monitoramento das Recomendações"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/convenios-e-transferencias",
+      "Convênios e Transferências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/convenios-e-transferencias/convenios",
+      "Convênios"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/convenios-e-transferencias/transferencias",
+      "Transferências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/convenios-e-transferencias/acordos-de-cooperacao-tecnica",
+      "Acordos de Cooperação Técnica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/convenios-e-transferencias/protocolo-de-intencoes",
+      "Protocolo de Intenções"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/receitas-e-despesas",
+      "Receitas e Despesas"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/receitas-e-despesas/receitas",
+      "Receitas"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/receitas-e-despesas/despesas",
+      "Despesas"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/licitacoes-e-contratos",
+      "Licitações e Contratos"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/licitacoes-e-contratos/licitacoes",
+      "Licitações"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/licitacoes-e-contratos/contratos",
+      "Contratos"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/licitacoes-e-contratos/Planos-de-Contratacoes-Anual-PCA",
+      "Planos de Contratações Anual (PCA)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/servidores",
+      "Servidores (ou Empregados Públicos)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/servidores/concursados",
+      "Concursados"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/servidores/consultores",
+      "Consultores"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/servidores/programa-de-gestao-e-desempenho",
+      "Programa de Gestão e Desempenho"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/servidores/selecoes",
+      "Seleções"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/servidores/terceirizados",
+      "Terceirizados"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/servidores/perfil-profissional",
+      "Perfil Profissional"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/servidores/mesa-setorial-de-negociacao-permanente",
+      "Mesa Setorial de Negociação Permanente"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/informacoes-classificadas",
+      "Informações Classificadas"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/participacao-social/servico_de_informacao_ao_cidadao_SIC/servico-de-acesso-a-informacao",
+      "Serviço de Informação ao Cidadão - SIC"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes",
+      "Perguntas Frequentes"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/avaliacao-in-loco",
+      "Avaliação in loco"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/censo-da-educacao-superior",
+      "Censo da Educação Superior"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/censo-escolar",
+      "Censo Escolar"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/celpe-bras",
+      "Certificado de Proficiência em Língua Portuguesa para Estrangeiros (Celpe-Bras)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/cine-brasil",
+      "Cine Brasil"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/estudo-internacional-de-progresso-em-leitura-pirls",
+      "Estudo Internacional de Progresso em Leitura (PIRLS)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/estudo-regional-comparativo-e-explicativo-erce",
+      "Estudo Regional Comparativo e Explicativo (Erce)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/exame-nacional-de-avaliacao-da-formacao-medica-enamed",
+      "Exame Nacional de Avaliação da Formação Médica (Enamed)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/exame-nacional-de-desempenho-dos-estudantes-enade",
+      "Exame Nacional de Desempenho dos Estudantes (Enade)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/exame-nacional-de-revalidacao-de-diplomas-medicos-expedidos-por-instituicoes-de-educacao-superior-estrangeira-revalida",
+      "Exame Nacional de Revalidação de Diplomas Médicos Expedidos por Instituições de Educação Superior Estrangeira (Revalida)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/exame-nacional-para-certificacao-de-competencias-de-jovens-e-adultos-encceja",
+      "Exame Nacional para Certificação de Competências de Jovens e Adultos (Encceja)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/monitoramento-do-pne",
+      "Monitoramento do PNE"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/prova-nacional-docente",
+      "Prova Nacional Docente"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/rede-nacional-de-postos-aplicadores-rnpa",
+      "Rede Nacional de Postos Aplicadores (RNPA)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/sistema-de-avaliacao-da-educacao-basica-saeb",
+      "Sistema de Avaliação da Educação Básica (Saeb)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/sistema-educacional-brasileiro-seb",
+      "Sistema Educacional Brasileiro (SEB)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/tratamento-de-dados-pessoais",
+      "Tratamento de Dados Pessoais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/estudo-internacional-de-educacao-civica-e-cidadania-iccs",
+      "Estudo Internacional de Educação Cívica e Cidadania (ICCS)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/programa-internacional-de-avaliacao-de-estudantes-pisa",
+      "Programa Internacional de Avaliação de Estudantes (Pisa)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/estudo-internacional-de-tendencias-em-matematica-e-ciencias-trends-in-international-mathematics-and-science-study-timss",
+      "Estudo Internacional de Tendências em Matemática e Ciências (Trends in International Mathematics and Science Study – TI…"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/linha-editorial",
+      "Linha Editorial"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/indicadores-de-qualidade-da-educacao-superior",
+      "Indicadores de Qualidade da Educação Superior"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/avaliacao-da-alfabetizacao",
+      "Avaliação da Alfabetização"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/banco-nacional-de-itens-bni",
+      "Banco Nacional de Itens (BNI)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/alfabetiza-brasil",
+      "Alfabetiza Brasil"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/dados-abertos",
+      "Dados Abertos"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/dados-abertos/indicadores-educacionais",
+      "Indicadores Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/dados-abertos/inep-data",
+      "Inep Data"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/dados-abertos/microdados",
+      "Microdados"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/dados-abertos/plano-de-dados-abertos",
+      "Plano de Dados Abertos"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/gestao-do-conhecimento-e-estudos-educacionais/cgdi/servico-de-acesso-a-dados-protegidos-sedap",
+      "Serviço de Acesso a Dados Protegidos (Sedap)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/dados-abertos/sinopses-estatisticas",
+      "Sinopses Estatísticas"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/dados-abertos/listagem-de-pagamentos-por-ordem-cronologica",
+      "Listagem de pagamentos por ordem cronológica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/sancoes-administrativas",
+      "Sanções Administrativas"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/ferramentas-e-aspectos-tecnologicos",
+      "Ferramentas e aspectos tecnológicos"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/agenda-de-autoridades",
+      "Agenda de Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/transparencia-e-prestacao-de-contas",
+      "Transparência e Prestação de Contas"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/tratamento-de-dados-pessoais",
+      "Tratamento de Dados Pessoais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/tratamento-de-dados-pessoais/sobre",
+      "Sobre"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/tratamento-de-dados-pessoais/aviso-de-privacidade",
+      "Aviso de privacidade"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/tratamento-de-dados-pessoais/dados-do-encarregado",
+      "Dados do encarregado"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/tratamento-de-dados-pessoais/previsao-legal",
+      "Previsão legal"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/tratamento-de-dados-pessoais/finalidade",
+      "Finalidade"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/tratamento-de-dados-pessoais/implementacao",
+      "Implementação da LGPD"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao",
+      "Áreas de Atuação"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais",
+      "Avaliações e Exames Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/alfabetiza-brasil",
+      "Alfabetiza Brasil"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/arcu-sul",
+      "Arcu-Sul"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/avaliacao-da-alfabetizacao",
+      "Avaliação da Alfabetização"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/avaliacao-da-educacao-profissional-e-tecnologica",
+      "Avaliação da Educação Profissional e Tecnológica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/avaliacao-in-loco",
+      "Avaliação in loco"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/bni",
+      "BNI"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/celpe-bras",
+      "Celpe-Bras"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/encceja",
+      "Encceja"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/enade",
+      "Enade"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/enade-bacharelado-e-superiores-de-tecnologia",
+      "Enade Bacharelado e Superiores de Tecnologia"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/enade-das-licenciaturas",
+      "Enade das licenciaturas"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/enamed",
+      "Enamed"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/enem",
+      "Enem"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/erce",
+      "Erce"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/pirls",
+      "PIRLS"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/pisa",
+      "Pisa"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/prova-nacional-docente",
+      "Prova Nacional Docente"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/revalida",
+      "Revalida"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/riaces",
+      "Riaces"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/saeb",
+      "Saeb"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/iccs",
+      "ICCS"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/timms",
+      "TIMSS"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/gestao-do-conhecimento-e-estudos-educacionais",
+      "Gestão do Conhecimento e Estudos Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/gestao-do-conhecimento-e-estudos-educacionais/cgdi",
+      "Disseminação de Informações"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/gestao-do-conhecimento-e-estudos-educacionais/estudos-educacionais",
+      "Estudos Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/gestao-do-conhecimento-e-estudos-educacionais/linha-editorial",
+      "Linha Editorial"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/pesquisas-estatisticas-e-indicadores",
+      "Pesquisas Estatísticas e Indicadores Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/pesquisas-estatisticas-e-indicadores/anuario-estatistico-da-educacao-profissional-e-tecnologica",
+      "Anuário Estatístico da Educação Profissional e Tecnologica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/pesquisas-estatisticas-e-indicadores/censo-da-educacao-superior",
+      "Censo da Educação Superior"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/pesquisas-estatisticas-e-indicadores/censo-escolar",
+      "Censo Escolar"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/pesquisas-estatisticas-e-indicadores/cine-brasil",
+      "Cine Brasil"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/pesquisas-estatisticas-e-indicadores/estatisticas-educacionais-internacionais",
+      "Estatísticas Educacionais Internacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/pesquisas-estatisticas-e-indicadores/fundeb",
+      "Fundeb"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/pesquisas-estatisticas-e-indicadores/ideb",
+      "Ideb"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/pesquisas-estatisticas-e-indicadores/indicadores-de-qualidade-da-educacao-superior",
+      "Indicadores de Qualidade da Educação Superior"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/pesquisas-estatisticas-e-indicadores/talis",
+      "Talis"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos",
+      "Assuntos"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/acoes-internacionais",
+      "Ações Internacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/acoes-internacionais/sobre",
+      "Sobre"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/acoes-internacionais/plano-de-cooperacao-tecnica-internacional",
+      "Plano de Cooperação Técnica Internacional"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/acoes-internacionais/organismos-internacionais",
+      "Organismos Internacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/acoes-internacionais/cooperacao-tecnica-bilateral",
+      "Cooperação Técnica Bilateral"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/eventos",
+      "Eventos"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/eventos/ii-seminario-nacional-de-avaliacao-da-educacao-profissional-e-tecnologica",
+      "II Seminário Nacional de Avaliação da Educação Profissional e Tecnológica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/eventos/seminario-egressos-educacao-superior",
+      "Seminário sobre Indicadores de Egressos da Educação Superior e da Educação Profissional e Tecnológica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/eventos/seminario-internacional-de-avaliacao-da-educacao-basica",
+      "Seminário Internacional de Avaliação da Educação Básica 2023"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/eventos/webinar-de-entrega-de-resultados-da-analise-curricular-do-erce-2019-1",
+      "Webinar de Entrega de Resultados da Análise Curricular do Erce 2019"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/premios",
+      "Prêmios"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/premios/premio-calouro-destaque",
+      "Prêmio Calouro Destaque"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/sistemas-e-plataformas",
+      "Sistemas e Plataformas"
+    ],
+    [
+      "https://censosuperior.inep.gov.br/censosuperior/",
+      "Censup"
+    ],
+    [
+      "http://www.sisdec.inep.gov.br/sisdec/",
+      "Extrato IRPF"
+    ],
+    [
+      "https://educacenso.inep.gov.br/",
+      "Educacenso"
+    ],
+    [
+      "https://certificacaodigital.inep.gov.br/cd",
+      "Enem - Certificação digital"
+    ],
+    [
+      "http://emec.mec.gov.br/",
+      "e-MEC"
+    ],
+    [
+      "https://enem.inep.gov.br/participante",
+      "Página do Participante Enem"
+    ],
+    [
+      "https://pergamum.inep.gov.br/pesquisa_geral",
+      "Pergamum"
+    ],
+    [
+      "http://arquivohistorico.inep.gov.br/",
+      "Plataforma AtoM"
+    ],
+    [
+      "http://emaberto.inep.gov.br/ojs3/index.php/emaberto/index",
+      "Plataforma Em Aberto"
+    ],
+    [
+      "http://enemvideolibras.inep.gov.br/",
+      "Plataforma Enem em Libras"
+    ],
+    [
+      "http://capacitaservidores.inep.gov.br/login/index.php",
+      "Plataforma Moodle"
+    ],
+    [
+      "http://rbep.inep.gov.br/ojs3/index.php/rbep",
+      "Plataforma Rbep"
+    ],
+    [
+      "https://plataformasedap.inep.gov.br/",
+      "Plataforma SEDAP+"
+    ],
+    [
+      "http://solicito.inep.gov.br/",
+      "Solicito"
+    ],
+    [
+      "http://bni.inep.gov.br/inscricao/",
+      "Sistema BNI"
+    ],
+    [
+      "http://celpebras.inep.gov.br/celpebras/",
+      "Sistema Celpe-Bras"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/sistemas-e-plataformas/sistema-eletronico-de-informacoes-sei",
+      "Sistema Eletrônico de Informações (SEI)"
+    ],
+    [
+      "http://enade.inep.gov.br/enade",
+      "Sistema Enade"
+    ],
+    [
+      "http://enccejanacional.inep.gov.br/encceja-exterior/",
+      "Sistema Encceja Exterior"
+    ],
+    [
+      "http://enccejanacional.inep.gov.br/encceja/",
+      "Sistema Encceja Nacional"
+    ],
+    [
+      "http://ideb.inep.gov.br/",
+      "Sistema Ideb"
+    ],
+    [
+      "http://revalida.inep.gov.br/revalida/",
+      "Sistema Revalida"
+    ],
+    [
+      "http://saeb.inep.gov.br/saeb/",
+      "Sistema Saeb"
+    ],
+    [
+      "https://webmail.inep.gov.br/",
+      "Webmail"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/iniciativas-descontinuadas",
+      "Iniciativas Descontinuadas"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/iniciativas-descontinuadas/anasem",
+      "Avaliação Nacional Seriada dos Estudantes de Medicina (Anasem)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/iniciativas-descontinuadas/provao",
+      "Exame Nacional de Cursos (Provão)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/assuntos/iniciativas-descontinuadas/seb",
+      "SEB"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/canais-de-atendimento",
+      "Canais de Atendimento"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/canais-de-atendimento/imprensa",
+      "Imprensa"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/canais-de-atendimento/comissao-de-acolhimento-prevencao-e-combate-ao-assedio-e-a-discriminacao-cape",
+      "Comissão de Acolhimento, Prevenção e Combate ao Assédio e à Discriminação (CAPE)"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo",
+      "Centrais de Conteúdo"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/acervo-linha-editorial",
+      "Acervo Linha Editorial"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/acervo-linha-editorial/publicacoes-institucionais",
+      "Publicações Institucionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/acervo-linha-editorial/publicacoes-diversas",
+      "Publicações Diversas"
+    ],
+    [
+      "http://cadernosdeestudos.inep.gov.br/ojs3/",
+      "Cadernos de Estudos"
+    ],
+    [
+      "http://emaberto.inep.gov.br/ojs3/index.php/emaberto/index",
+      "Em Aberto"
+    ],
+    [
+      "http://estadoconhecimento.inep.gov.br/ojs3/index.php/estadoconhecimento",
+      "Estado do Conhecimento"
+    ],
+    [
+      "http://seriepne.inep.gov.br/ojs3/",
+      "PNE em Movimento"
+    ],
+    [
+      "http://rbep.inep.gov.br/ojs3/index.php/rbep",
+      "RBEP"
+    ],
+    [
+      "http://relatos.inep.gov.br/ojs3/index.php/relatos/index",
+      "Relatos de Pesquisa"
+    ],
+    [
+      "http://td.inep.gov.br/ojs3/",
+      "Textos para Discussão"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/apresentacoes",
+      "Apresentações"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/apresentacoes/avaliacoes-e-exames-educacionais",
+      "Avaliações e Exames Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/apresentacoes/pesquisas-estatisticas-e-indicadores-educacionais",
+      "Pesquisas Estatísticas e Indicadores Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/identidade-visual",
+      "Identidade Visual"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/identidade-visual/sobre",
+      "Sobre"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/identidade-visual/institucional",
+      "Institucional"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/identidade-visual/avaliacoes-e-exames-educacionais",
+      "Avaliações e Exames Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/identidade-visual/pesquisas-estatisticas-e-indicadores-educacionais",
+      "Pesquisas Estatísticas e Indicadores Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/identidade-visual/gestao-do-conhecimento-e-estudos-educacionais",
+      "Gestão do Conhecimento e Estudos Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/infograficos",
+      "Infográficos"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/informativos",
+      "Informativos"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/informativos/boletim-censo-da-educacao-superior",
+      "Boletim Censo da Educação Superior"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao",
+      "Legislação"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/anuario-da-educacao-profissional-e-tecnologica",
+      "Anuário da Educação Profissional e Tecnológica."
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/arcu-sul",
+      "Arcu-Sul"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/avaliacao-in-loco",
+      "Avaliação in loco"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/bni",
+      "BNI"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/celpe-bras",
+      "Celpe-Bras"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/censo-da-educacao-superior",
+      "Censo da Educação Superior"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/censo-escolar",
+      "Censo Escolar"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/cibec",
+      "Cibec"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/conselhos-e-orgaos-colegiados",
+      "Conselhos e órgãos colegiados"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/enade",
+      "Enade"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/enamed",
+      "Enamed"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/encceja",
+      "Encceja"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/enem",
+      "Enem"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/estudos-educacionais",
+      "Estudos Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/gestao-e-governanca",
+      "Gestão e Governança"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/ideb",
+      "Ideb"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/indicadores-educacionais-internacionais",
+      "Indicadores Educacionais Internacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/indicadores-de-qualidade-da-educacao-superior",
+      "Indicadores de Qualidade da Educação Superior"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/prova-nacional-docente",
+      "Prova Nacional Docente"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/revalida",
+      "Revalida"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/revisao-de-atos-normativos",
+      "Revisão de Atos Normativos"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/saeb",
+      "Saeb"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/legislacao/seb",
+      "SEB"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias",
+      "Notícias"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/acoes-internacionais",
+      "Ações Internacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/alfabetiza-brasil",
+      "Alfabetiza Brasil"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/avaliacao-da-alfabetizacao",
+      "Avaliação da Alfabetização"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/avaliacao-in-loco",
+      "Avaliação in loco"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/bni",
+      "BNI"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/celpe-bras",
+      "Celpe-Bras"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/censo-da-educacao-superior",
+      "Censo da Educação Superior"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/censo-escolar",
+      "Censo Escolar"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/cgdi",
+      "Disseminação de Informações"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/cine-brasil",
+      "Cine Brasil"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/enade",
+      "Enade"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/enamed",
+      "Enamed"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/encceja",
+      "Encceja"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/enem",
+      "Enem"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/estudos-educacionais",
+      "Estudos Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/ept",
+      "Educação Profissional e Tecnológica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/ideb",
+      "Ideb"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/indicadores-de-qualidade-da-educacao-superior",
+      "Indicadores de Qualidade da Educação Superior"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/institucional",
+      "Institucional"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/linha-editorial",
+      "Linha Editorial"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/outros",
+      "Outros"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/prova-nacional-docente",
+      "Prova Nacional Docente"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/revalida",
+      "Revalida"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/saeb",
+      "Saeb"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/noticias/seb",
+      "Seb"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/press-kits",
+      "Press Kits"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/relatorios",
+      "Relatórios"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/relatorios/relatorios-de-atividades-e-gestao",
+      "Relatórios de Atividades e Gestão"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/relatorios/pareceres-de-contas",
+      "Pareceres de Contas"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/centrais-de-conteudo/relatorios/relatorios-de-ouvidoria",
+      "Relatórios de Ouvidoria"
+    ],
+    [
+      "https://www.youtube.com/c/inep_oficial",
+      "Vídeos"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao",
+      "Composição"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/presidencia",
+      "Presidência"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/presidencia/autoridades",
+      "Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/presidencia/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/gabinete",
+      "Gabinete"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/gabinete/autoridades",
+      "Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/gabinete/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/assessoria-de-governanca-e-gestao-estrategica",
+      "Assessoria de Governança e Gestão Estratégica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/assessoria-de-governanca-e-gestao-estrategica/autoridades",
+      "Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/assessoria-de-governanca-e-gestao-estrategica/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/assessoria-de-comunicacao-social",
+      "Assessoria de Comunicação Social"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/assessoria-de-comunicacao-social/autoridades",
+      "Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/assessoria-de-comunicacao-social/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/ouvidoria",
+      "Ouvidoria"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/ouvidoria/autoridades",
+      "Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/ouvidoria/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/conselho-consultivo",
+      "Conselho Consultivo"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/conselho-consultivo/sobre",
+      "Sobre"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/conselho-consultivo/estrutura",
+      "Estrutura"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/conselho-consultivo/composicao",
+      "Composição"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/conselho-consultivo/legislacao",
+      "Legislação"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/conselho-consultivo/cronograma",
+      "Cronograma"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/conselho-consultivo/pautas-de-reunioes",
+      "Pautas de reuniões"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/conselho-consultivo/atas-de-reunioes",
+      "Atas de reuniões"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/auditoria",
+      "Auditoria Interna"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/auditoria/autoridades",
+      "Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/auditoria/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/procuradoria-federal",
+      "Procuradoria Federal"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/procuradoria-federal/autoridades",
+      "Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/procuradoria-federal/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/corregedoria",
+      "Corregedoria"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/institucional/corregedoria/titular-da-unidade",
+      "Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/institucional/corregedoria/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/acesso-a-informacao/institucional/corregedoria/normas-de-atividade-correncional",
+      "Informações"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/centro-de-tecnologia-inovacao-e-ciencia-de-dados",
+      "Centro de Tecnologia, Inovação e Ciência de Dados"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/centro-de-tecnologia-inovacao-e-ciencia-de-dados/autoridades",
+      "Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/centro-de-tecnologia-inovacao-e-ciencia-de-dados/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/centro-de-tecnologia-inovacao-e-ciencia-de-dados/coordenacao-geral-de-governanca-cggov",
+      "Coordenação-Geral de Governança"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/centro-de-tecnologia-inovacao-e-ciencia-de-dados/coordenacao-geral-de-sistemas-da-educacao-basica-cgsieb",
+      "Coordenação-Geral de Sistemas da Educação Básica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/centro-de-tecnologia-inovacao-e-ciencia-de-dados/coordenacao-geral-de-sistemas-da-educacao-superior-cgsies",
+      "Coordenação-Geral de Sistemas da Educação Superior"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/centro-de-tecnologia-inovacao-e-ciencia-de-dados/coordenacao-geral-de-sistemas-e-dados-educacionais",
+      "Coordenação-Geral de Sistemas para Dados Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/centro-de-tecnologia-inovacao-e-ciencia-de-dados/coordenacao-geral-de-infraestrutura-e-servicos",
+      "Coordenação-Geral de Infraestrutura Tecnológica e Segurança Cibernética"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-gestao-e-planejamento",
+      "Diretoria de Gestão e Planejamento"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-gestao-e-planejamento/autoridades",
+      "Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-gestao-e-planejamento/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-gestao-e-planejamento/diretoria-adjunta-de-gestao-e-planejamento",
+      "Diretoria Adjunta de Gestão e Planejamento"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-gestao-e-planejamento/coordenacao-geral-de-gestao-de-pessoas",
+      "Coordenação-Geral de Gestão de Pessoas"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-gestao-e-planejamento/coordenacao-geral-de-orcamento-financas-e-contabilidade",
+      "Coordenação-Geral de Orçamento, Finanças e Contabilidade"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-gestao-e-planejamento/coordenacao-geral-de-recursos-logisticos",
+      "Coordenação-Geral de Recursos Logísticos"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-gestao-e-planejamento/coordenacao-geral-licitacoes-e-contratos",
+      "Coordenação-Geral de Licitações e Contratos"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-gestao-e-planejamento/coordenacao-geral-de-contratos-de-aplicacao-para-a-educacao-basica",
+      "Coordenação-Geral de Contratos de Aplicação para a Educação Básica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-gestao-e-planejamento/coordenacao-geral-de-gestao-administrativa",
+      "Coordenação-Geral de Contratos de Aplicação para a Educação Superior"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-gestao-e-planejamento/coordenacao-geral-de-desenvolvimento-da-aplicacao",
+      "Coordenação-Geral de Logística da Aplicação da Educação Básica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-gestao-e-planejamento/coordenacao-geral-de-logistica-da-aplicacao",
+      "Coordenação-Geral de Logistica da Aplicação para Educação Superior"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-basica",
+      "Diretoria de Avaliação da Educação Básica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-basica/autoridades",
+      "Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-basica/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-basica/coordenacao-geral-do-sistema-nacional-de-avaliacao-da-educacao-basica",
+      "Coordenação-Geral do Sistema de Avaliação da Educação Básica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-basica/coordenacao-geral-das-avaliacoes-internacionais-de-articulacao-e-de-disseminacao",
+      "Coordenação-Geral das Avaliações Internacionais, de Articulação e de Disseminação"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-basica/coordenacao-geral-de-instrumentos-e-medidas",
+      "Coordenação-Geral de Medidas da Educação Básica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-basica/coordenacao-geral-de-exames-para-certificacao-1",
+      "Coordenação-Geral do Exame Nacional do Ensino Médio"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-basica/coordenacao-geral-de-certificacao-da-educacao-basica",
+      "Coordenação-Geral de Certificação da Educação Básica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-superior",
+      "Diretoria de Avaliação da Educação Superior"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-superior/autoridades",
+      "Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-superior/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-superior/coordenacao-geral-de-avaliacao-dos-cursos-de-graduacao-e-instituicoes-de-ensino-superior",
+      "Coordenação-Geral de Avaliação in loco"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-superior/coordenacao-geral-do-enade",
+      "Coordenação-Geral do Enade"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-superior/coordenacao-geral-de-avaliacao-da-formacao-medica",
+      "Coordenação-Geral de Avaliação da Formação Médica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-superior/coordenacao-geral-de-controle-de-qualidade-da-educacao-superior",
+      "Coordenação-Geral de Estatísticas e Indicadores da Educação Superior"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-superior/coordenacao-geral-de-avaliacao-das-licenciaturas",
+      "Coordenação-Geral de Avaliação das Licenciaturas"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-estatisticas-educacionais",
+      "Diretoria de Estatísticas Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-estatisticas-educacionais/autoridades",
+      "Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-estatisticas-educacionais/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-estatisticas-educacionais/coordenacao-geral-do-censo-da-educacao-basica",
+      "Coordenação-Geral do Censo Escolar da Educação Básica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-estatisticas-educacionais/coordenacao-geral-do-censo-da-educacao-superior",
+      "Coordenação-Geral do Censo da Educação Superior"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-estatisticas-educacionais/coordenacao-geral-de-controle-de-qualidade-e-de-tratamento-da-informacao",
+      "Coordenação-Geral de Controle de Qualidade e de Tratamento da Informação"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-estudos-educacionais",
+      "Diretoria de Estudos Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-estudos-educacionais/autoridades",
+      "Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-estudos-educacionais/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-estudos-educacionais/coordenacao-de-editoracao-e-publicacoes",
+      "Coordenação-Geral de Editoração e Publicações"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-estudos-educacionais/centro-de-informacao-e-biblioteca-em-educacao",
+      "Coordenação-Geral de Disseminação de Informações"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-estudos-educacionais/coordenacao-geral-de-instrumentos-e-medidas-educacionais",
+      "Coordenação-Geral de Estudos Educacionais"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-estudos-educacionais/coordenacao-geral-de-estudos-sobre-financiamento-educacional",
+      "Coordenação-Geral de Estudos Sobre Financiamento Educacional"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-profissional-e-tecnologica",
+      "Diretoria de Avaliação da Educação Profissional e Tecnológica"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-profissional-e-tecnologica/autoridades",
+      "Autoridades"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-profissional-e-tecnologica/competencias",
+      "Competências"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-profissional-e-tecnologica/coordenacao-geral-de-avaliacao-institucional-da-ept",
+      "Coordenação-Geral de Avaliação Institucional da EPT"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-profissional-e-tecnologica/coordenacao-geral-de-exames-e-certificacoes-da-ept",
+      "Coordenação-Geral de Exames e Certificações da EPT"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/composicao/diretoria-de-avaliacao-da-educacao-profissional-e-tecnologica/coordenacao-geral-de-disseminacao-de-indicadores-da-ept",
+      "Coordenação-Geral de Disseminação de Indicadores da EPT"
+    ],
+    [
+      "https://www.gov.br/pt-br/servicos",
+      "Serviços"
+    ],
+    [
+      "https://www.gov.br/pt-br/servicos/buscar-servicos-por",
+      "Buscar serviços por"
+    ],
+    [
+      "https://www.gov.br/pt-br/categorias",
+      "Categorias"
+    ],
+    [
+      "https://www.gov.br/pt-br/servicos/listar_orgaos",
+      "Órgãos"
+    ],
+    [
+      "https://www.gov.br/pt-br/servicos-estaduais",
+      "Estados"
+    ],
+    [
+      "https://www.gov.br/pt-br/servicos/servicos-por-publico-alvo",
+      "Serviços por público alvo"
+    ],
+    [
+      "https://www.gov.br/pt-br/servicos/listar_servicos_segmento?segmento=publico_alvo_cidadaos",
+      "Cidadãos"
+    ],
+    [
+      "https://www.gov.br/pt-br/servicos/listar_servicos_segmento?segmento=publico_alvo_empresas",
+      "Empresas"
+    ],
+    [
+      "https://www.gov.br/pt-br/servicos/listar_servicos_segmento?segmento=publico_alvo_orgaos",
+      "Órgãos e Entidades Públicas"
+    ],
+    [
+      "https://www.gov.br/pt-br/servicos/listar_servicos_segmento?segmento=publico_alvo_outros",
+      "Demais segmentos (ONGs, organizações sociais, etc)"
+    ],
+    [
+      "https://www.gov.br/pt-br/servicos/listar_servicos_segmento?segmento=publico_alvo_servidor",
+      "Servidor Público"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas-em-destaque",
+      "Temas em Destaque"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/transparencia-fiscal-orcamento-nacional",
+      "Orçamento Nacional"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/redes-civis-de-unidades-de-atendimento-do-governo-federal",
+      "Redes de Atendimento da Administração Pública Federal"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/protecao-de-dados-pessoais",
+      "Proteção de Dados Pessoais"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/servicos-para-imigrantes",
+      "Serviços para Imigrantes"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/politica-e-orcamento-educacional",
+      "Política e Orçamento Educacionais"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/educacao-profissional-e-tecnologica-1",
+      "Educação Profissional e Tecnológica"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/habilidades-online-para-jovens-e-adultos",
+      "Educação Profissional para Jovens e Adultos"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/trabalho-emprego",
+      "Trabalho e Emprego"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/acesso-a-educacao-para-pessoas-com-deficiencia",
+      "Serviços para Pessoas com Deficiência"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/politica-e-legislacao-contra-a-discriminacao-racial",
+      "Combate à Discriminação Racial"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/politica-e-orcamento-de-protecao-social",
+      "Política de Proteção Social"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/politica-para-mulheres",
+      "Política para Mulheres"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/saude-reprodutiva-da-mulher",
+      "Saúde Reprodutiva da Mulher"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/desenvolvimento-cuidados-e-educacao-pre-escolar",
+      "Cuidados na Primeira Infância"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/habitacao-popular",
+      "Habitação Popular"
+    ],
+    [
+      "https://www.gov.br/pt-br/temas/controle-da-poluicao-e-outras-medidas-de-precaucao",
+      "Controle de Poluição e Resíduos Sólidos"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias",
+      "Notícias"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/saude-e-vigilancia-sanitaria",
+      "Saúde"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/agricultura-e-pecuaria",
+      "Agricultura e Pecuária"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/assistencia-social",
+      "Cidadania e Assistência Social"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/ciencia-e-tecnologia",
+      "Ciência e Tecnologia"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/comunicacao",
+      "Comunicação"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/cultura-artes-historia-e-esportes",
+      "Cultura e Esporte"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/financas-impostos-e-gestao-publica",
+      "Economia e Gestão Pública"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/educacao-e-pesquisa",
+      "Educação e Pesquisa"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/energia-minerais-e-combustiveis",
+      "Energia"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/forcas-armadas",
+      "Forças Armadas e Defesa Civil"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/transito-e-transportes",
+      "Infraestrutura"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/justica-e-seguranca",
+      "Justiça e Segurança"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/meio-ambiente-e-clima",
+      "Meio Ambiente"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/trabalho-e-previdencia",
+      "Trabalho e Previdência"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/trabalho-e-previdencia/fgts",
+      "FGTS"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/trabalho-e-previdencia/direitos-do-trabalhador",
+      "Direitos do Trabalhador"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/viagens-e-turismo",
+      "Turismo"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/viagens-e-turismo/direitos-do-viajante",
+      "Direitos do Viajante"
+    ],
+    [
+      "https://www.gov.br/pt-br/noticias/viagens-e-turismo/viaje-o-brasil",
+      "Viaje o Brasil"
+    ],
+    [
+      "https://www.gov.br/pt-br/apps/@@galeria-de-aplicativos",
+      "Galeria de Aplicativos"
+    ],
+    [
+      "https://www.gov.br/planalto",
+      "Acompanhe o Planalto"
+    ],
+    [
+      "https://www.gov.br/pt-br/navegacao",
+      "Navegação"
+    ],
+    [
+      "https://www.gov.br/governodigital/pt-br/acessibilidade-digital",
+      "Acessibilidade"
+    ],
+    [
+      "https://www.gov.br/pt-br/sitemap",
+      "Mapa do Site"
+    ],
+    [
+      "https://www.gov.br/pt-br/termos-de-uso",
+      "Termo de Uso e Aviso de Privacidade"
+    ],
+    [
+      "https://www.gov.br/governodigital/pt-br/acessibilidade-e-usuario/atendimento-gov.br/duvidas-na-plataforma-de-automacao/cidadao/consultar-as-minhas-solicitacoes",
+      "Consultar minhas solicitações"
+    ],
+    [
+      "https://www.gov.br/pt-br/orgaos-do-governo",
+      "Órgãos do Governo"
+    ],
+    [
+      "https://www.gov.br/pt-br/por-dentro-do-govbr",
+      "Por dentro do Gov.br"
+    ],
+    [
+      "https://www.gov.br/pt-br/por-dentro-do-govbr/perguntas-frequentes",
+      "Dúvidas Frequentes em relação ao Portal gov.br"
+    ],
+    [
+      "http://faq-login-unico.servicos.gov.br/en/latest/",
+      "Dúvidas Frequentes da conta gov.br"
+    ],
+    [
+      "https://www.gov.br/pt-br/por-dentro-do-govbr/ajuda-para-navegar-o-portal",
+      "Ajuda para Navegar o Portal"
+    ],
+    [
+      "https://www.gov.br/pt-br/por-dentro-do-govbr/conheca-os-elementos-do-portal",
+      "Conheça os elementos do Portal"
+    ],
+    [
+      "https://www.gov.br/participamaisbrasil/sobre",
+      "Política de e-participação"
+    ],
+    [
+      "https://www.gov.br/pt-br/termos-de-uso",
+      "Termos de Uso"
+    ],
+    [
+      "https://www.gov.br/governodigital/pt-br",
+      "Governo Digital"
+    ],
+    [
+      "https://www.gov.br/pt-br/guia-de-edicao-de-servicos-do-gov.br/bem-vindo-editor",
+      "Guia de Edição de Serviços do Portal Gov.br"
+    ],
+    [
+      "https://www.gov.br/pt-br/canais-do-executivo-federal",
+      "Canais do Executivo Federal"
+    ],
+    [
+      "https://www.gov.br/pt-br/dados-da-administracao-publica-federal",
+      "Dados da Administração Pública Federal"
+    ],
+    [
+      "https://www.gov.br/governodigital/pt-br/dados-abertos",
+      "Dados Abertos"
+    ],
+    [
+      "https://www.gov.br/gestao/pt-br/acesso-a-informacao/servidores/servidores-publicos/painel-estatistico-de-pessoal",
+      "Painel Estatístico de Pessoal"
+    ],
+    [
+      "http://paineldecompras.economia.gov.br",
+      "Painel de Compras da Administração Pública Federal"
+    ],
+    [
+      "https://www.gov.br/acessoainformacao/pt-br",
+      "Acesso à Informação"
+    ],
+    [
+      "https://www.gov.br/empresas-e-negocios/pt-br",
+      "Empresas e Negócios"
+    ],
+    [
+      "https://www.gov.br/pt-br/participacao-social",
+      "Participe"
+    ],
+    [
+      "https://www.instagram.com/inep_oficial",
+      "Instagram"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br",
+      "Página Inicial"
+    ],
+    [
+      "http://www.facebook.com/sharer.php?u=https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/exame-nacional-do-ensino-medio-enem",
+      "Compartilhe por Facebook"
+    ],
+    [
+      "https://twitter.com/share?text=Exame%20Nacional%20do%20Ensino%20M%C3%A9dio%20%28Enem%29&url=https://www.gov.br/inep/resolveuid/a383336ae93c481f8039ee95f1ec40e1",
+      "Compartilhe por Twitter"
+    ],
+    [
+      "https://www.linkedin.com/shareArticle?mini=true&url=https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/exame-nacional-do-ensino-medio-enem&title=Exame%20Nacional%20do%20Ensino%20M%C3%A9dio%20%28Enem%29",
+      "Compartilhe por LinkedIn"
+    ],
+    [
+      "https://api.whatsapp.com/send?text=https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/exame-nacional-do-ensino-medio-enem",
+      "Compartilhe por WhatsApp"
+    ],
+    [
+      "https://enem.inep.gov.br/participante",
+      "enem.inep.gov.br/participante"
+    ],
+    [
+      "http://faq-login-unico.servicos.gov.br/en/latest/",
+      "http://faq-login-unico.servicos.gov.br/en/latest/"
+    ],
+    [
+      "https://portaldeservicos.economia.gov.br/atendimento",
+      "https://portaldeservicos.economia.gov.br/atendimento"
+    ],
+    [
+      "https://enem.inep.gov.br/participante/",
+      "https://enem.inep.gov.br/participante/"
+    ],
+    [
+      "https://inepgovbr-my.sharepoint.com/personal/guilherme_carvalho_inep_gov_br/Documents/Documentos/Enem%20-%20Perguntas%20Frequentes%20atualizado%20(1).docx",
+      ""
+    ],
+    [
+      "https://sso.acesso.gov.br/",
+      "sso.acesso.gov.br"
+    ],
+    [
+      "https://enem.inep.gov.br/participante/",
+      "Página do Participante"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/enem",
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/enem"
+    ],
+    [
+      "https://www.gov.br/",
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/enem"
+    ],
+    [
+      "https://www.youtube.com/watch?v=kWZAvuuqizw",
+      "Enem | Live explica o funcionamento da TRI no cálculo das notas"
+    ],
+    [
+      "https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/enem",
+      "página do Enem"
+    ],
+    [
+      "https://creativecommons.org/licenses/by-nd/3.0/deed.pt_BR",
+      "Creative Commons Atribuição-SemDerivações 3.0 Não Adaptada"
+    ]
+  ],
+  "outcome": "ok",
+  "rank": null,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "e1_label",
+  "status": 200,
+  "url": "https://www.gov.br/inep/pt-br/acesso-a-informacao/perguntas-frequentes/exame-nacional-do-ensino-medio-enem"
+}

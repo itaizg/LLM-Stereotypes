@@ -1,0 +1,140 @@
+{
+  "children": [],
+  "exam": "enem",
+  "links": [
+    [
+      "https://www.todasdoenem.com.br/",
+      "Todas do ENEM"
+    ],
+    [
+      "https://www.todasdoenem.com.br/questoes",
+      "Questões"
+    ],
+    [
+      "https://www.todasdoenem.com.br/grupos",
+      "Grupos"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas",
+      "Provas"
+    ],
+    [
+      "https://www.todasdoenem.com.br/redacao",
+      "Redação"
+    ],
+    [
+      "https://www.todasdoenem.com.br/simulados",
+      "Simulados"
+    ],
+    [
+      "https://www.todasdoenem.com.br/plano-de-estudo",
+      "Plano de Estudo"
+    ],
+    [
+      "https://www.todasdoenem.com.br/oficina",
+      "Oficina"
+    ],
+    [
+      "https://www.todasdoenem.com.br/destaques",
+      "Alunos em destaque"
+    ],
+    [
+      "https://www.todasdoenem.com.br/planos",
+      "Planos"
+    ],
+    [
+      "https://www.todasdoenem.com.br/blog",
+      "Guias de estudo"
+    ],
+    [
+      "https://www.todasdoenem.com.br/status",
+      "Votação da comunidade"
+    ],
+    [
+      "https://www.todasdoenem.com.br/fale-com-o-criador",
+      "Fale com o criador"
+    ],
+    [
+      "https://hmauacrtvesutfbmogyo.supabase.co/storage/v1/object/public/proofs/2009_PV_impresso_D2_CD7.pdf?download=ENEM_2009_2o_dia_prova.pdf",
+      "Baixar prova"
+    ],
+    [
+      "https://hmauacrtvesutfbmogyo.supabase.co/storage/v1/object/public/proofs/2009_GB_impresso_D2_CD7.pdf?download=ENEM_2009_2o_dia_gabarito.pdf",
+      "Baixar gabarito"
+    ],
+    [
+      "https://hmauacrtvesutfbmogyo.supabase.co/storage/v1/object/public/proofs/2009_PV_impresso_D2_CD7.pdf",
+      "Abrir PDF"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/funcoes-de-linguagem",
+      "Funções de Linguagem · Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/literatura",
+      "Literatura · Literatura"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/interpretacao-textual",
+      "Interpretação Textual · Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/variacao-linguistica",
+      "Variação Linguística · Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/genero-textual",
+      "Gênero Textual · Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/geometria",
+      "Geometria"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/aritmetica",
+      "Aritmética"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/estatistica-e-probabilidade",
+      "Estatística e Probabilidade"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/grandezas-e-medidas",
+      "Grandezas e Medidas"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/porcentagem-e-matematica-financeira",
+      "Porcentagem e Matemática Financeira"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/razao-e-proporcao",
+      "Razão e Proporção"
+    ],
+    [
+      "https://www.todasdoenem.com.br/planos",
+      "Conhecer o Rumo à Aprovação"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2009_D1",
+      "ENEM 2009 — 1o dia (com gabarito)"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2010_D1",
+      "ENEM 2010 — 1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2010_D2",
+      "ENEM 2010 — 2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2008",
+      "ENEM 2008 — COMPLETA"
+    ]
+  ],
+  "outcome": "ok",
+  "rank": null,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "e1_label",
+  "status": 200,
+  "url": "https://www.todasdoenem.com.br/provas/ENEM_2009_D2"
+}
