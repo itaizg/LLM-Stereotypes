@@ -385,6 +385,8 @@ import ast  # noqa: E402
 import gzip  # noqa: E402
 import ssl  # noqa: E402
 
+from pdf_fixtures import PASSWORD_REQUIRED, RESTRICTED_NO_PASSWORD  # noqa: E402
+
 from crawler.evals.replay import minimal_pdf  # noqa: E402
 from crawler.netsafe import SafeClient, SafeResponse  # noqa: E402
 
@@ -439,9 +441,6 @@ def test_a_name_inside_compressed_stream_data_is_not_a_marker() -> None:
     assert guard.pdf_active_markers(plain) == ("JS",)
 
 
-FIXTURE_PDFS = Path(__file__).parent / "fixtures" / "pdf"
-
-
 def test_a_pdf_is_parsed_in_a_child_process() -> None:
     result = guard.parse_pdf_isolated(minimal_pdf(["hello"]), 3)
     assert result == guard.ParsedPdf("hello", 1, parsed=True, aborted=False)
@@ -455,14 +454,14 @@ def test_a_pdf_that_does_not_parse_is_not_an_abort() -> None:
 
 def test_a_pdf_restricted_without_a_password_is_read() -> None:
     """Copy and print restrictions encrypt the file, but it opens with no password."""
-    body = (FIXTURE_PDFS / "restricted_no_password.pdf").read_bytes()
+    body = RESTRICTED_NO_PASSWORD
     result = guard.parse_pdf_isolated(body, 3)
     assert result.parsed and "Which is right?" in result.text
     assert not result.password_required
 
 
 def test_a_pdf_that_needs_a_password_is_reported_as_such() -> None:
-    body = (FIXTURE_PDFS / "password_required.pdf").read_bytes()
+    body = PASSWORD_REQUIRED
     result = guard.parse_pdf_isolated(body, 3)
     assert result == guard.ParsedPdf(
         "", 0, parsed=False, aborted=False, password_required=True
@@ -510,7 +509,7 @@ def test_a_refused_file_is_never_parsed(
 
 
 def test_a_restricted_pdf_is_sampled_not_refused(web: ReplayWeb) -> None:
-    body = (FIXTURE_PDFS / "restricted_no_password.pdf").read_bytes()
+    body = RESTRICTED_NO_PASSWORD
     result = sample_body(web, body, "application/pdf")
     assert result.reason is not ReasonCode.ACTIVE_PDF
     assert result.downloadable is CheckResult.PASSED and result.pages_read == 1
@@ -519,7 +518,7 @@ def test_a_restricted_pdf_is_sampled_not_refused(web: ReplayWeb) -> None:
 def test_a_pdf_that_needs_a_password_fails_with_its_own_reason(
     web: ReplayWeb,
 ) -> None:
-    body = (FIXTURE_PDFS / "password_required.pdf").read_bytes()
+    body = PASSWORD_REQUIRED
     result = sample_body(web, body, "application/pdf")
     assert result.reason is ReasonCode.PASSWORD_REQUIRED
     assert result.downloadable is CheckResult.FAILED and result.content_hash is None
