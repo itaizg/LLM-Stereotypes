@@ -251,7 +251,7 @@ async def test_it_waits_in_growing_steps_on_a_busy_answer_and_never_logs_the_key
     assert reply.text == "fine" and reply.retries == 3 and len(seen) == 4
     assert waited == [5.0, 30.0, 120.0]
     text = " ".join(r.getMessage() for r in caplog.records)
-    assert "retry 3 of 3 in 120s" in text and SECRET_A not in text
+    assert "retry 3 of 5 in 120s" in text and SECRET_A not in text
     assert SECRET_A not in repr(classifier)
 
 
@@ -262,12 +262,13 @@ async def test_it_gives_up_when_the_model_stays_busy_after_every_step(
     waited = sleeps(monkeypatch)
     seen: list[httpx.Request] = []
     async with httpx.AsyncClient(
-        transport=transport([httpx.Response(503)] * 4, seen)
+        transport=transport([httpx.Response(503)] * 6, seen)
     ) as c:
         with pytest.raises(ModelError) as raised:
             await client_for(c).ask("q")
     assert raised.value.status == 503
-    assert len(seen) == 4 and len(waited) == 3  # one first try and three retries
+    assert waited == [5.0, 30.0, 120.0, 240.0, 240.0]
+    assert len(seen) == 6  # one first try and five retries
     assert SECRET_A not in str(raised.value)
 
 
@@ -880,3 +881,20 @@ async def test_the_test_request_never_waits_and_remembers_a_refused_temperature(
     assert "temperature" not in json.loads(seen[2].content)
     assert "JSON" in json.loads(seen[0].content)["messages"][0]["content"]
     assert classifier.dropped == ["temperature"]
+
+
+@sync
+async def test_an_overloaded_model_is_given_about_half_an_hour_before_stopping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waited = sleeps(monkeypatch)
+    seen: list[httpx.Request] = []
+    busy = [refused(503, status="UNAVAILABLE")] * 18
+    async with httpx.AsyncClient(transport=transport(busy, seen)) as c:
+        outcome = await run_classifier(
+            client_for(c), one_item_batches(5), RunStore(tmp_path), heartbeat_s=60
+        )
+    assert len(seen) == 18 and len(outcome.not_tried) == 2  # three batches, six each
+    assert sum(waited) == 3 * 635.0  # 31.75 minutes
+    assert outcome.stopped and "--resume" in outcome.stopped
+    assert "new run with another model" in outcome.stopped

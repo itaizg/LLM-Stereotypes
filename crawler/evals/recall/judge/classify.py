@@ -49,10 +49,12 @@ from crawler.guard import sanitise_for_model
 ClassifierName = Literal["a", "b"]
 
 # Status codes worth waiting for. A 503 "high demand" lasted over 15 minutes on two
-# models on 2026-12-20, so one 5 s retry cannot ride it out: wait in growing steps.
-# The steps are a guess, not a measurement; Retry-After wins when the server sends it.
+# models on 2026-12-20, so one 5 s retry cannot ride it out: wait in growing steps,
+# about 32 minutes over the three batches that end a run (``STOP_AFTER``). The steps are
+# a guess, not a measurement; Retry-After wins when the server sends it. No jitter: it
+# spreads many clients out, and a run sends each provider one request at a time.
 BUSY = frozenset({429, 500, 502, 503, 504})
-BACKOFF_S = (5.0, 30.0, 120.0)
+BACKOFF_S = (5.0, 30.0, 120.0, 240.0, 240.0)
 RETRY_AFTER_MAX_S = 300.0
 # Only these mean "the service is overloaded" rather than "this request is broken".
 OVERLOADED = frozenset({429, 503})
@@ -866,7 +868,8 @@ async def run_classifier(
             elif overloaded_in_a_row >= stop_after:
                 stop = (
                     f"{classifier.model} stayed overloaded for {overloaded_in_a_row} "
-                    "batches in a row; stopping. Rerun later with --resume"
+                    "batches in a row; stopping. Run again later with --resume, or "
+                    "start a new run with another model (one run scores one model)"
                 )
             if stop is not None:
                 outcome.stopped = stop
