@@ -156,8 +156,9 @@ def estimate_requests(
 ) -> tuple[int, int]:
     """About how many requests each classifier makes: (pass 1, stability pass).
 
-    Estimated before any page is read, so every page not yet cached is taken at full
-    size. A smaller page only means fewer, never more, requests.
+    Estimated before any page is read, so every page not yet cached is taken as a
+    full-size Latin page. A page in another script counts for more, so the real number
+    can be a little higher.
     """
     options = {
         "max_tokens": args.batch_tokens,

@@ -391,7 +391,6 @@ def test_non_latin_titles_and_page_text_are_sent_intact_and_counted_by_character
     assert thai in batch.prompt and hebrew in batch.prompt
     assert page_text.strip() in batch.prompt
     assert batch.tokens_est == estimate_tokens(batch.prompt)
-    assert estimate_tokens("aaa") == 1 and estimate_tokens("ת" * 4) == 2
 
 
 # --- batching -------------------------------------------------------------------------
@@ -408,6 +407,7 @@ def test_batches_hold_at_most_forty_items_of_one_exam() -> None:
 
 
 def test_batches_stop_at_the_size_cap_estimated_as_characters_over_three() -> None:
+    # Latin text; other scripts are counted by character (below).
     long = "x" * 1_500
     base = estimate_tokens(build_instructions(DEFINITIONS))
     cap = base + 3 * (estimate_tokens(long) + 150)
@@ -440,6 +440,41 @@ def test_batch_ids_are_stable_so_a_resume_can_name_the_same_batch() -> None:
     assert [b.batch_id for b in one] == [b.batch_id for b in two]
     other = make_batches(items(5), DEFINITIONS, pass_no=2)
     assert one[0].batch_id != other[0].batch_id and other[0].pass_no == 2
+
+
+@pytest.mark.parametrize(
+    ("text", "tokens"),
+    [
+        ("aaa", 1),
+        ("é" * 6, 2),  # accented Latin stays with Latin
+        ("ת" * 4, 4),
+        ("试卷真题", 4),
+        ("Ω" * 3, 3),  # U+0370 and up: Greek, Cyrillic, Hebrew, Arabic, CJK, Hangul
+        ("abcת", 2),
+        ("", 0),
+    ],
+)
+def test_tokens_are_estimated_by_script(text: str, tokens: int) -> None:
+    assert estimate_tokens(text) == tokens
+
+
+def test_a_batch_of_chinese_pages_stays_under_the_cap() -> None:
+    base = estimate_tokens(build_instructions(DEFINITIONS))
+    cap = base + 2_500
+    batches = make_batches(items(10, text="试" * 1_000), DEFINITIONS, max_tokens=cap)
+    assert all(b.tokens_est <= cap for b in batches)
+    assert [len(b.entries) for b in batches] == [2, 2, 2, 2, 2]
+    assert not any(e.excerpt_cut for b in batches for e in b.entries)
+
+
+@pytest.mark.parametrize("text", ["试" * 6_000, "abc ת" * 1_500])
+def test_an_oversized_non_latin_item_is_cut_to_fit(text: str) -> None:
+    base = estimate_tokens(build_instructions(DEFINITIONS))
+    cap = base + 400
+    [batch] = make_batches([item(1, text=text)], DEFINITIONS, max_tokens=cap)
+    assert batch.entries[0].excerpt_cut and batch.tokens_est <= cap
+    assert batch.tokens_est > cap - 20  # the room is used, not left empty
+    assert text[:50] in batch.prompt
 
 
 # --- answers --------------------------------------------------------------------------

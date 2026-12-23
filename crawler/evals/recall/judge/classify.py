@@ -75,7 +75,12 @@ CODE_CHARS = 64
 BATCH_TOKENS = 30_000
 BATCH_ITEMS = 40
 EXCERPT_CHARS = 2_000
-CHARS_PER_TOKEN = 3  # an overestimate for Latin text, which is the safe side of a cap
+# A cautious size estimate, not a tokenizer. Latin text runs to more than three
+# characters a token; Greek, Hebrew, Chinese, Korean and the other scripts from U+0370
+# up take about one token a character, and counting them as a third put a batch at over
+# twice the cap.
+CHARS_PER_TOKEN = 3
+WIDE_FROM = 0x0370
 TITLE_CHARS = 200
 REASON_CHARS = 80
 READ_TIMEOUT_S = 120.0
@@ -474,7 +479,19 @@ def render_item(entry_id: str, item: JudgedItem, text_limit: int) -> str:
 
 
 def estimate_tokens(text: str) -> int:
-    return math.ceil(len(text) / CHARS_PER_TOKEN)
+    """Characters from ``WIDE_FROM`` up count one each, the rest a third."""
+    wide = sum(ord(char) >= WIDE_FROM for char in text)
+    return math.ceil((len(text) - wide) / CHARS_PER_TOKEN) + wide
+
+
+def chars_within(text: str, tokens: int) -> int:
+    """How many leading characters of ``text`` the estimate fits in ``tokens``."""
+    used, room = 0, tokens * CHARS_PER_TOKEN  # both in thirds of a token
+    for index, char in enumerate(text):
+        used += CHARS_PER_TOKEN if ord(char) >= WIDE_FROM else 1
+        if used > room:
+            return index
+    return len(text)
 
 
 # --- batches --------------------------------------------------------------------------
@@ -542,7 +559,7 @@ def make_batches(
 ) -> list[Batch]:
     """Pack items, one exam at a time, until the next would pass a cap (FR-008).
 
-    The size is estimated in characters ÷ 3 and includes the instructions. An item that
+    The size is ``estimate_tokens`` of the whole prompt, instructions too. An item that
     cannot fit on its own is sent alone with its page text cut, and its verdicts say so
     (``excerpt_cut``). Answers are matched by id, so the order in a batch is only for
     the reader.
@@ -564,7 +581,9 @@ def make_batches(
                     current, used = [], base
                 bare = estimate_tokens(render_item("i00", item, 0)) + 1
                 # two tokens of margin: each piece of the sum is rounded up on its own
-                room = max((max_tokens - base - bare - 2) * CHARS_PER_TOKEN, 0)
+                page = item.page
+                body = sanitise_for_model(page.text) if page is not None else ""
+                room = chars_within(body, max(max_tokens - base - bare - 2, 0))
                 batches.append(
                     _batch(instructions, exam, pass_no, [(item, room)], cut=True)
                 )
@@ -701,7 +720,8 @@ class RequestRecord(Contract):
     """One line of the request log: what was asked and how it went (FR-013).
 
     Units are in the names: ``seconds`` is the whole time to an answer including any
-    waits, ``prompt_tokens_est`` is characters ÷ 3, the token counts are the provider's.
+    waits, ``prompt_tokens_est`` is ``estimate_tokens``, the token counts are the
+    provider's.
     """
 
     batch_id: str
