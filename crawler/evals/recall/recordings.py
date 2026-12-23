@@ -28,7 +28,14 @@ from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
 import yaml
-from pydantic import AfterValidator, AwareDatetime, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from crawler.contracts import (
     CheckResult,
@@ -51,6 +58,10 @@ UNHASHED = frozenset({"baseline.json", "MANIFEST.json", ".lock", "README.md"})
 
 Provider = Literal["tavily", "brave"]
 LabelValue = Literal["exam_file", "hub", "irrelevant"]
+# Judge provenance (spec 007): classifier "a" is Gemini, "b" is the second provider.
+LabelSource = Literal["person", "judge"]
+CarryOver = Literal["any", "family", "exact"]
+ConfidenceLevel = Literal["high", "low"]
 Role = Literal["paper", "key", "index_page"]
 Direction = Literal["higher_is_better", "lower_is_better"]
 Stage = Literal["gate", "probe", "sampled"]
@@ -197,6 +208,44 @@ class SearchDump(Contract):
         return self
 
 
+class Pair[T](Contract):
+    """One value per classifier (``a`` and ``b``), both required."""
+
+    a: T
+    b: T
+
+
+class JudgeRecord(Contract):
+    """What the judge said about one label, and the benchmark that allowed it.
+
+    Why it is stored on the row: a reader of ``labels.yaml`` alone can see which models
+    produced a label, how sure each was, and which measurement let it through, so the
+    "models changed since the benchmark" risk stays visible (FR-021, FR-023).
+    """
+
+    models: Pair[str]
+    labels: Pair[LabelValue]
+    confidence: Pair[ConfidenceLevel]
+    measured_on: Pair[str]
+    gate_run_id: str
+    run_id: str
+    reasons: Pair[str]
+    carry_over: CarryOver
+    recorded_at: UtcTime
+
+
+# Written only when set, so a row that predates the judge serialises byte for byte as
+# before (SC-003, research R9).
+PROVENANCE_FIELDS = (
+    "source",
+    "judge",
+    "overturned",
+    "spot_check",
+    "unverified",
+    "prompted_by_judge",
+)
+
+
 class HitLabel(Contract):
     exam: str
     url: str
@@ -204,12 +253,49 @@ class HitLabel(Contract):
     suggested: LabelValue
     confirmed: bool = False
     confirmed_at: UtcTime | None = None
+    # Provenance (spec 007). A row without ``source`` is an existing label whose maker
+    # was not recorded (mostly Claude in Chrome, the owner deciding doubtful items).
+    source: LabelSource | None = None
+    judge: JudgeRecord | None = None
+    overturned: JudgeRecord | None = None  # the judge's record a person replaced
+    spot_check: Literal["confirmed", "overturned"] | None = None
+    unverified: Literal[True] | None = None
+    prompted_by_judge: str | None = None  # the benchmark run id (FR-029)
 
     @model_validator(mode="after")
     def _confirmed_has_time(self) -> HitLabel:
         if self.confirmed and self.confirmed_at is None:
             raise ValueError("a confirmed label needs confirmed_at")
         return self
+
+    @model_validator(mode="after")
+    def _provenance_is_consistent(self) -> HitLabel:
+        judged = self.source == "judge"
+        if judged != (self.judge is not None):
+            raise ValueError("source: judge and a judge record go together")
+        if judged and not self.confirmed:
+            raise ValueError("a judge label is recorded as confirmed")
+        if self.overturned is not None and self.source != "person":
+            raise ValueError("an overturned judge label becomes source: person")
+        if self.prompted_by_judge is not None and self.source != "person":
+            raise ValueError("a decision prompted by the judge is source: person")
+        if self.unverified and not judged:
+            raise ValueError("only a judge label can be unverified")
+        if self.spot_check == "confirmed" and not judged:
+            raise ValueError("a confirmed spot-check sits on a judge label")
+        if self.spot_check == "overturned" and self.overturned is None:
+            raise ValueError("an overturned spot-check keeps the judge's record")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_provenance(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        for name in PROVENANCE_FIELDS:
+            if data.get(name) is None:
+                data.pop(name, None)
+        return data
 
 
 class HubRecording(Contract):

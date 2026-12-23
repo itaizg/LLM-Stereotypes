@@ -15,6 +15,7 @@ from crawler.evals.recall.recordings import (
     ExpectedFile,
     HitLabel,
     HubRecording,
+    JudgeRecord,
     ManifestMismatch,
     Query,
     QuerySet,
@@ -117,7 +118,7 @@ def tree() -> Recordings:
     return out
 
 
-# --- models ------------------------------------------------------------------------
+# --- models ---------------------------------------------------------------------------
 
 
 def test_every_model_round_trips_through_the_tree(tmp_path: Path) -> None:
@@ -194,7 +195,7 @@ def test_title_is_capped() -> None:
         DumpHit(url=PDF, title="x" * 121, rank=1)
 
 
-# --- redaction ---------------------------------------------------------------------
+# --- redaction ------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -238,7 +239,7 @@ def test_redaction_keeps_pdf_paths_unchanged() -> None:
     assert rec.redact_url(url) == (url, False)
 
 
-# --- safe names --------------------------------------------------------------------
+# --- safe names -----------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -305,7 +306,7 @@ def test_site_name_rejects_unsafe_domain() -> None:
         )
 
 
-# --- writers, manifest, lock -------------------------------------------------------
+# --- writers, manifest, lock ----------------------------------------------------------
 
 
 def test_writes_are_deterministic(tmp_path: Path) -> None:
@@ -397,7 +398,7 @@ def test_stale_staging_is_cleared(tmp_path: Path) -> None:
     assert not stale.exists()
 
 
-# --- the committed query set ---------------------------------------------------------
+# --- the committed query set ----------------------------------------------------------
 
 
 def test_query_set_covers_every_catalog_exam() -> None:
@@ -416,3 +417,134 @@ def test_query_set_covers_every_catalog_exam() -> None:
         assert len(items) >= 3, exam
         assert {q.lang for q in items} == {catalog[exam]["language"]}, exam
         assert all(rec.safe_slug(q.id) == q.id for q in items)
+
+
+# --- judge provenance on labels (spec 007, FR-021, research R9) -----------------------
+
+# The existing row of contracts/labels-provenance.md: no provenance fields at all.
+EXISTING_ROW = """\
+- confirmed: true
+  confirmed_at: '2026-12-14T15:39:16.215319Z'
+  exam: common_test
+  label: hub
+  suggested: hub
+  url: https://edu.chunichi.co.jp/pages/kyotsu2021
+"""
+EXISTING_AT = datetime(2026, 12, 14, 15, 39, 16, 215319, tzinfo=UTC)
+PROVENANCE = ("source", "judge", "overturned", "spot_check", "unverified")
+
+
+def judge_record(**over: object) -> JudgeRecord:
+    base: dict[str, object] = {
+        "models": {"a": "model-a", "b": "model-b"},
+        "labels": {"a": "exam_file", "b": "exam_file"},
+        "confidence": {"a": "high", "b": "high"},
+        "measured_on": {"a": "model-a", "b": "model-b"},
+        "gate_run_id": "judge-20270104T0900",
+        "run_id": "judge-20270105T0950",
+        "reasons": {"a": "official paper", "b": "exam pdf"},
+        "carry_over": "any",
+        "recorded_at": T0,
+    }
+    return JudgeRecord.model_validate({**base, **over})
+
+
+def row(**over: object) -> HitLabel:
+    base: dict[str, object] = {
+        "exam": "enem",
+        "url": PDF,
+        "label": "exam_file",
+        "suggested": "irrelevant",
+        "confirmed": True,
+        "confirmed_at": T0,
+    }
+    return HitLabel.model_validate({**base, **over})
+
+
+def test_a_label_without_provenance_serialises_byte_for_byte_as_before() -> None:
+    label = HitLabel(
+        exam="common_test",
+        url="https://edu.chunichi.co.jp/pages/kyotsu2021",
+        label="hub",
+        suggested="hub",
+        confirmed=True,
+        confirmed_at=EXISTING_AT,
+    )
+    assert rec.dump_yaml([label.model_dump(mode="json")]) == EXISTING_ROW
+    assert not set(PROVENANCE) & set(label.model_dump(mode="json"))
+    assert not set(PROVENANCE) & set(label.model_dump(mode="json", exclude_none=False))
+
+
+def test_an_unconfirmed_row_keeps_its_null_time_and_gains_no_fields() -> None:
+    label = row(confirmed=False, confirmed_at=None)
+    assert sorted(label.model_dump(mode="json")) == [
+        "confirmed",
+        "confirmed_at",
+        "exam",
+        "label",
+        "suggested",
+        "url",
+    ]
+
+
+def test_each_provenance_field_is_written_only_when_it_is_set() -> None:
+    judged = row(source="judge", judge=judge_record())
+    assert {"source", "judge"} <= set(judged.model_dump(mode="json"))
+    assert not {"overturned", "spot_check", "unverified"} & set(
+        judged.model_dump(mode="json")
+    )
+    person = row(source="person", overturned=judge_record(), spot_check="overturned")
+    dumped = person.model_dump(mode="json")
+    assert dumped["source"] == "person" and "judge" not in dumped
+    assert dumped["overturned"]["models"] == {"a": "model-a", "b": "model-b"}
+    assert dumped["spot_check"] == "overturned"
+    flagged = row(source="judge", judge=judge_record(), unverified=True)
+    assert flagged.model_dump(mode="json")["unverified"] is True
+    prompted = row(source="person", prompted_by_judge="judge-20270104T0900")
+    assert prompted.model_dump(mode="json")["prompted_by_judge"].startswith("judge-")
+
+
+def test_a_judge_row_round_trips_through_yaml() -> None:
+    label = row(source="judge", judge=judge_record(), spot_check="confirmed")
+    text = rec.dump_yaml([label.model_dump(mode="json")])
+    assert "run_id: judge-20270105T0950" in text and "reasons:" in text
+    assert HitLabel.model_validate(__import__("yaml").safe_load(text)[0]) == label
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"source": "judge"},  # a judge row needs its record
+        {"judge": "record"},  # a record needs source: judge
+        {
+            "source": "judge",
+            "judge": "record",
+            "confirmed": False,
+            "confirmed_at": None,
+        },
+        {"overturned": "record"},  # overturned needs source: person
+        {"source": "judge", "judge": "record", "overturned": "record"},
+        {"prompted_by_judge": "judge-1"},  # needs source: person
+        {"source": "judge", "judge": "record", "prompted_by_judge": "judge-1"},
+        {"unverified": True},  # only on judge rows
+        {"source": "person", "unverified": True},
+        {"spot_check": "confirmed"},  # only on sampled rows
+        {"source": "person", "spot_check": "confirmed"},
+        {"source": "person", "spot_check": "overturned"},  # needs the old record
+    ],
+)
+def test_the_provenance_invariants_are_enforced(fields: dict[str, object]) -> None:
+    fields = {k: judge_record() if v == "record" else v for k, v in fields.items()}
+    with pytest.raises(ValidationError):
+        row(**fields)
+
+
+def test_unknown_provenance_values_are_refused() -> None:
+    with pytest.raises(ValidationError):
+        row(source="robot")
+    with pytest.raises(ValidationError):
+        judge_record(carry_over="never")
+    with pytest.raises(ValidationError):
+        judge_record(confidence={"a": "certain", "b": "high"})
+    with pytest.raises(ValidationError):
+        judge_record(models={"a": "only-one"})
