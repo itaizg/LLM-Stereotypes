@@ -17,10 +17,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sys
 from collections import Counter
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -30,7 +32,7 @@ import httpx
 import yaml
 
 from crawler.classify import SYSTEM as CLASSIFIER_PROMPT
-from crawler.classify import ClassifierError
+from crawler.classify import ClassifierError, prompt_for
 from crawler.config import RunConfig
 from crawler.contracts import (
     CheckResult,
@@ -50,6 +52,7 @@ from crawler.evals.recall.recordings import (
     EvalResult,
     RecordingError,
     Role,
+    dumps_lock,
     redact_url,
 )
 from crawler.evals.replay import FixedResolver, VirtualClock, VirtualReserve
@@ -79,6 +82,7 @@ RUN_ID = "cr_20260101T000000_e000"
 PUBLIC_ADDRESS = "23.10.20.30"
 FIXED_TIME = datetime(2026, 1, 1, tzinfo=UTC)
 CLASSIFIER_CACHE = "e0-classifier.json"
+CLASSIFIER_LOCK_DIR = "e0-classifier-lock"
 # A synthetic page stands in for an HTTP origin only in tests; real runs read the blob.
 DEFAULT_MEDIA_TYPE = "application/octet-stream"
 
@@ -236,19 +240,30 @@ def gold_version(gold: list[GoldFile]) -> str:
 # --- classifier prediction cache ------------------------------------------------------
 
 
-def prompt_version() -> str:
-    return hashlib.sha256(CLASSIFIER_PROMPT.encode()).hexdigest()[:12]
+def prompt_version(model: str | None = None) -> str:
+    """Everything that shapes a prediction besides the file: model and both prompts.
+
+    The user message is hashed as rendered with fixed placeholders, so a change to its
+    template counts as a new version too.
+    """
+    model = model or RunConfig.model_validate({"run_id": RUN_ID}).classifier_model.model
+    user = prompt_for("<title>", "https://page.example/", "<text>")
+    parts = json.dumps([model, CLASSIFIER_PROMPT, user])
+    return hashlib.sha256(parts.encode()).hexdigest()[:12]
 
 
 class PredictionCache:
-    """Predictions of the last ``--online`` run: ``sha256:prompt_version`` -> labels."""
+    """Predictions of ``--online`` runs: ``sha256:prompt_version`` -> labels."""
 
     def __init__(self, path: Path, version: str | None = None) -> None:
         self.path = path
         self.version = version or prompt_version()
         self.entries: dict[str, dict[str, Any]] = {}
-        if path.is_file():
-            self.entries = json.loads(path.read_text(encoding="utf-8"))
+        self.load()
+
+    def load(self) -> None:
+        if self.path.is_file():
+            self.entries = json.loads(self.path.read_text(encoding="utf-8"))
 
     def _key(self, sha256: str) -> str:
         return f"{sha256}:{self.version}"
@@ -262,9 +277,12 @@ class PredictionCache:
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(
+        # Replaced in one step: an interrupted save must not cost paid predictions.
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        tmp.write_text(
             json.dumps(self.entries, sort_keys=True, indent=1), encoding="utf-8"
         )
+        os.replace(tmp, self.path)
 
 
 def _empty_labels() -> Classification:
@@ -682,9 +700,10 @@ def handle_e0(args: Any, env: Any, now: datetime) -> int:
     if not gold:
         raise Precondition("no approved files in the blob store")
     by_url = {f.url: f.sha256 for f in gold}
-    cache = PredictionCache(blob_root / CLASSIFIER_CACHE)
     clf: Classifier
     mode: Literal["cached", "live", "assumed"]
+    cache = PredictionCache(blob_root / CLASSIFIER_CACHE)
+    lock: AbstractContextManager[None] = nullcontext()
     if args.assume_classifier:
         clf, mode = AssumedClassifier({f.url: f.role for f in gold}), "assumed"
     elif args.online:
@@ -702,6 +721,12 @@ def handle_e0(args: Any, env: Any, now: datetime) -> int:
             raise Precondition("ANTHROPIC_API_KEY is not set")
         from crawler.classify import ClaudeClassifier
 
+        # One paid run at a time: a second one would pay for the same files again, and
+        # its saves would drop this one's.
+        lock = dumps_lock(
+            blob_root / CLASSIFIER_LOCK_DIR,
+            notify=["waiting for another `crawler eval e0 --online`…"],
+        )
         clf = RecordingClassifier(
             ClaudeClassifier(config.classifier_model, key), cache, by_url
         )
@@ -712,17 +737,19 @@ def handle_e0(args: Any, env: Any, now: datetime) -> int:
                 f"no classifier cache at {cache.path}: run `crawler eval e0 --online`"
             )
         clf, mode = CachedClassifier(cache, by_url), "cached"
-    run = asyncio.run(
-        run_e0(
-            gold,
-            blob_root,
-            classifier=clf,
-            mode=mode,
-            exam=args.exam,
-            now=now,
-            absent=absent,
+    with lock:
+        cache.load()  # another run may have saved while this one waited
+        run = asyncio.run(
+            run_e0(
+                gold,
+                blob_root,
+                classifier=clf,
+                mode=mode,
+                exam=args.exam,
+                now=now,
+                absent=absent,
+            )
         )
-    )
     if isinstance(clf, RecordingClassifier):
         print(
             f"E0 --online: {clf.reused} predictions reused, "

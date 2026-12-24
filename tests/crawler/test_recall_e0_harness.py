@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,6 +17,7 @@ import pytest
 from crawler_fakes import FakeClassifier, FakeDetector
 
 from crawler.classify import ClassifierError
+from crawler.evals.recall import e0
 from crawler.evals.recall.e0 import (
     AssumedClassifier,
     BlobStoreMissing,
@@ -301,6 +304,67 @@ def test_a_cache_from_an_older_prompt_version_counts_as_missing(
     assert out.result.metrics.classifier_missing >= 1  # type: ignore[union-attr]
 
 
+def test_the_cache_version_covers_the_model_and_both_prompts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base = e0.prompt_version()
+    assert e0.prompt_version() == base
+    versions = {base, e0.prompt_version("another-model")}
+    with monkeypatch.context() as patched:
+        patched.setattr(e0, "CLASSIFIER_PROMPT", "changed")
+        versions.add(e0.prompt_version())
+    monkeypatch.setattr(e0, "prompt_for", lambda title, url, text: f"{url} {text}")
+    versions.add(e0.prompt_version())
+    assert len(versions) == 4
+
+
+def test_an_interrupted_save_keeps_the_earlier_predictions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "cache.json"
+    cache = PredictionCache(path, "v1")
+    labels = Classification("exam_body", 0.9, "past_paper", 0.9, "other", 0.8, 0, 0)
+    cache.put("a", labels)
+    cache.save()
+
+    def cut_short(self: Path, data: str, encoding: str) -> int:
+        with self.open("w", encoding=encoding) as handle:
+            handle.write(data[:10])
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Path, "write_text", cut_short)
+    cache.put("b", labels)
+    with pytest.raises(KeyboardInterrupt):
+        cache.save()
+    assert PredictionCache(path, "v1").get("a") is not None
+
+
+def test_an_online_run_that_waited_keeps_the_other_runs_predictions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other run saves while this one waits for the lock."""
+    seed(tmp_path)
+    path = tmp_path / "blobs" / "e0-classifier.json"
+    labels = Classification("exam_body", 0.9, "past_paper", 0.9, "other", 0.8, 0, 0)
+
+    @contextmanager
+    def held(root: Path, **kwargs: object) -> Generator[None]:
+        other = PredictionCache(path)
+        other.put("other-file", labels)
+        other.save()
+        yield
+
+    monkeypatch.setattr(e0, "dumps_lock", held)
+    monkeypatch.setattr(
+        "crawler.classify.ClaudeClassifier", lambda model, key: FailsOn("never")
+    )
+    env = {"ANTHROPIC_API_KEY": "test"}
+    assert command(tmp_path, "--online", answer="y", extra_env=env) == 0
+    kept = PredictionCache(path)
+    assert kept.get("other-file") is not None
+    assert kept.get(sha(PAPER_BYTES)) is not None
+
+
 def test_the_assumed_mode_is_labelled(gold: list[GoldFile], tmp_path: Path) -> None:
     clf = AssumedClassifier({g.url: g.role for g in gold})  # type: ignore[arg-type]
     out = run(gold, tmp_path, clf, "assumed")
@@ -482,14 +546,19 @@ def test_a_missing_ledger_is_a_precondition_failure(tmp_path: Path) -> None:
 # --- the command ----------------------------------------------------------------------
 
 
-def command(tmp_path: Path, *argv: str, answer: str = "n") -> int:
+def command(
+    tmp_path: Path,
+    *argv: str,
+    answer: str = "n",
+    extra_env: dict[str, str] | None = None,
+) -> int:
     from crawler.cli import main
-    from crawler.evals.recall import e0
 
     env = {
         "PIPELINE_BLOB_ROOT": str(tmp_path / "blobs"),
         "PIPELINE_LEDGER": str(tmp_path / "ledger.jsonl"),
         "PIPELINE_CATALOG": str(tmp_path / "catalog.yaml"),
+        **(extra_env or {}),
     }
     with patch.object(e0, "ask", lambda prompt: answer):
         return main(["eval", "e0", *argv], env=env, now=lambda: NOW)

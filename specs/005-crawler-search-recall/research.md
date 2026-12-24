@@ -532,7 +532,7 @@ enough and needs no new configuration.
   - **Offline, the classifier's real predictions are replayed.** `crawler eval e0
     --online` calls the real classifier on every gold file, with budget approval, and
     stores each prediction (page type and confidence) in a local cache keyed by the
-    file's sha256 and the classifier's prompt version. Offline E0 serves those cached
+    file's sha256 and a version that covers the model and both prompts. Offline E0 serves those cached
     predictions. The verified role stays the ground truth, and the prediction is
     independent of it, so a misclassification still fails the file and shows in the
     metrics.
@@ -540,7 +540,7 @@ enough and needs no new configuration.
     as `classifier_missing` and left out of every rate, and `report --write-baseline`
     refuses an E0 result with any such file. The first baseline therefore needs one
     `--online` run (about 400 classifier calls, shown with their cost before approval).
-  - A cache made under an older prompt version is treated as missing, so a classifier
+  - A cache made under an older version is treated as missing, so a classifier
     change forces a fresh `--online` run before the baseline moves.
   - A diagnostic mode, `--assume-classifier`, still feeds the verified role's page type,
     to isolate the non-classifier checks. Its numbers are labelled as such and never
