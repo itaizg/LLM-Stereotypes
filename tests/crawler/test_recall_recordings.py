@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -332,7 +333,8 @@ def test_safe_path_refuses_escape(tmp_path: Path) -> None:
 
 def test_hub_slug_never_uses_the_path() -> None:
     slug = rec.hub_slug("https://a.example/some/path/../x?y=1")
-    assert "/" not in slug and slug.startswith("a.example-")
+    digest = hashlib.sha256(b"/some/path/../x?y=1").hexdigest()[:12]
+    assert slug == f"a.example-{digest}"
 
 
 def test_site_name_rejects_unsafe_domain() -> None:

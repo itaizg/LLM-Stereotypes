@@ -110,8 +110,9 @@ def test_a_damaged_recording_is_a_precondition_failure(
 
 
 def test_report_dir_is_timestamped_under_results() -> None:
-    path = eval_cli.report_dir(NOW)
-    assert path.parts[-4:] == ("results", "crawler", "evals", "20261209-103005")
+    repo = Path(__file__).resolve().parents[2]
+    expected = repo / "results" / "crawler" / "evals" / "20261209-103005"
+    assert eval_cli.report_dir(NOW) == expected
 
 
 def test_emit_prints_json_and_writes_the_report(

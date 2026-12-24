@@ -82,10 +82,6 @@ def store(root: Path, *files: tuple[str, Role, bytes, str]) -> list[GoldFile]:
     return gold
 
 
-def classifier(page_type: str) -> FakeClassifier:
-    return FakeClassifier(page_type=page_type)
-
-
 class ByUrl:
     """A classifier whose answer depends on the file, like the real one."""
 
@@ -261,13 +257,17 @@ def test_offline_replays_cached_predictions_and_never_the_expected_type(
 ) -> None:
     cache = PredictionCache(tmp_path / "cache.json", "v1")
     by_url = {g.url: g.sha256 for g in gold}
-    online = RecordingClassifier(classifier("past_paper"), cache, by_url)
+    online = RecordingClassifier(ByUrl({PAPER2: "article"}), cache, by_url)
     run(gold, tmp_path, online, "live")
     cache.save()
     replay = CachedClassifier(PredictionCache(tmp_path / "cache.json", "v1"), by_url)
     out = run(gold, tmp_path, replay)
     assert out.result.metrics.classifier == "cached"  # type: ignore[union-attr]
     assert out.result.metrics.classifier_missing == 0  # type: ignore[union-attr]
+    # Same questions in both papers: only the replayed prediction tells them apart.
+    papers = [m for m in metrics(out).misses if m.role == "paper"]
+    assert [m.url for m in papers] == [PAPER2]
+    assert metrics(out).paper_recall == 0.5
 
 
 def test_a_file_with_no_cached_prediction_is_excluded_and_reported(
