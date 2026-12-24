@@ -46,6 +46,7 @@ from crawler.evals.recall.recordings import (
     E0Metrics,
     E0Miss,
     EvalResult,
+    RecordingError,
     Role,
     redact_url,
 )
@@ -65,6 +66,8 @@ from crawler.runstate import (
 from crawler.sample import LinguaDetector, sample_content
 from crawler.slots import HostSlots
 from crawler.tracing import Tracing
+from pipeline.manifests import LedgerError, LedgerState, replay_ledger
+from pipeline.manifests import read_ledger as events_in
 
 T = TypeVar("T")
 
@@ -87,23 +90,28 @@ class BlobStoreMissing(RuntimeError):
 @dataclass(frozen=True)
 class GoldFile:
     exam: str
-    edition_id: str
     role: Role
     url: str
     sha256: str
     content_type: str
     expected_language: str | None
+    # A key or an index page is often approved for several editions.
+    edition_ids: tuple[str, ...] = ()
     edition_papers: tuple[str, ...] = ()
 
 
-def read_ledger(path: Path) -> list[dict[str, Any]]:
+def read_ledger(path: Path) -> LedgerState:
+    """The pipeline ledger, folded by the pipeline's own rules.
+
+    Reusing its reader and fold means a torn final line, a later rejection and a
+    reopened review mean the same here as in the pipeline.
+    """
     if not path.is_file():
         raise BlobStoreMissing(f"no ledger at {path}")
-    records: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            records.append(json.loads(line))
-    return records
+    try:
+        return replay_ledger(events_in(path))
+    except LedgerError as error:
+        raise RecordingError(f"damaged ledger: {error}") from None
 
 
 def exam_languages(catalog: Path) -> dict[str, str]:
@@ -126,61 +134,64 @@ def exam_domains(catalog: Path) -> dict[str, tuple[str, ...]]:
 
 
 def gold_files(
-    ledger: list[dict[str, Any]],
+    ledger: LedgerState,
     blob_root: Path,
     languages: dict[str, str],
 ) -> tuple[list[GoldFile], list[str]]:
     """Approved paper, key and index-page files that sit in the blob store.
 
-    The latest record per source decides, as in the pipeline: a later rejection removes
-    the file. Returns the gold list (sorted, so two runs agree) and the URLs whose blob
-    is absent, which are reported, not guessed.
+    Only approvals the ledger still holds count: a later rejection or a reopened review
+    removes the file. Returns the gold list (sorted, so two runs agree) and the URLs
+    whose blob is absent, which are reported, not guessed. Two gold files with one URL
+    are refused, because everything after this step looks a file up by its URL.
     """
-    urls: dict[str, str] = {}
-    fetches: dict[str, dict[str, Any]] = {}
-    reviews: dict[str, dict[str, Any]] = {}
-    for record in sorted(ledger, key=lambda r: r.get("seq", 0)):
-        source = str(record.get("source_id", ""))
-        kind = record.get("kind")
-        if kind == "candidate":
-            urls[source] = str(record["url"])
-        elif kind == "fetch" and record.get("outcome") == "fetched":
-            fetches[source] = record
-        elif kind == "review":
-            reviews[f"{source}:{record.get('role')}"] = record
     found: list[GoldFile] = []
     absent: list[str] = []
-    for review in reviews.values():
-        source = str(review["source_id"])
-        role = review.get("role")
-        if review.get("decision") != "approved" or role not in ROLES:
+    for source in ledger.sources.values():
+        editions: dict[tuple[str, Role], list[str]] = {}
+        for approval in source.approvals.values():
+            if approval.role in ROLES:
+                exam = approval.edition_id.split("-")[0]
+                editions.setdefault((exam, approval.role), []).append(
+                    approval.edition_id
+                )
+        fetched = [f for f in source.fetches if f.outcome == "fetched"]
+        if not editions or not fetched:
             continue
-        fetch = fetches.get(source)
-        if fetch is None or source not in urls:
-            continue
-        sha = str(fetch["sha256"])
-        edition = str(review["edition_id"])
-        exam = edition.split("-")[0]
+        sha = str(fetched[-1].sha256)
         if not (blob_root / "raw" / sha).is_file():
-            absent.append(urls[source])
+            absent.append(source.url)
             continue
-        found.append(
-            GoldFile(
-                exam=exam,
-                edition_id=edition,
-                role=cast("Role", role),
-                url=normalise_url(urls[source]),
-                sha256=sha,
-                content_type=str(fetch.get("media_type") or DEFAULT_MEDIA_TYPE),
-                expected_language=languages.get(exam),
+        for (exam, role), edition_ids in editions.items():
+            found.append(
+                GoldFile(
+                    exam=exam,
+                    role=role,
+                    url=normalise_url(source.url),
+                    sha256=sha,
+                    content_type=fetched[-1].media_type or DEFAULT_MEDIA_TYPE,
+                    expected_language=languages.get(exam),
+                    edition_ids=tuple(sorted(edition_ids)),
+                )
             )
+    repeated = [url for url, n in Counter(f.url for f in found).items() if n > 1]
+    if repeated:
+        raise RecordingError(
+            f"{len(repeated)} URLs have more than one approved gold file, "
+            f"first: {redact_url(sorted(repeated)[0])[0]}"
         )
-    papers: dict[str, list[str]] = {}
+    papers: dict[str, set[str]] = {}
     for file in found:
         if file.role == "paper":
-            papers.setdefault(file.edition_id, []).append(file.url)
+            for edition in file.edition_ids:
+                papers.setdefault(edition, set()).add(file.url)
     with_papers = [
-        replace(file, edition_papers=tuple(sorted(papers.get(file.edition_id, ()))))
+        replace(
+            file,
+            edition_papers=tuple(
+                sorted(set().union(*(papers.get(e, set()) for e in file.edition_ids)))
+            ),
+        )
         if file.role == "index_page"
         else file
         for file in found

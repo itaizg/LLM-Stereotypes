@@ -7,7 +7,7 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from unittest.mock import patch
 
 import pytest
@@ -26,9 +26,10 @@ from crawler.evals.recall.e0 import (
     read_ledger,
     run_e0,
 )
-from crawler.evals.recall.recordings import Role
+from crawler.evals.recall.recordings import RecordingError, Role
 from crawler.evals.replay import minimal_pdf
 from crawler.runstate import Classification, Classifier
+from pipeline.manifests import LedgerState
 
 NOW = datetime(2026, 12, 9, tzinfo=UTC)
 PAPER = "https://exams.example.org/enem/2024/caderno1.pdf"
@@ -64,12 +65,12 @@ def store(root: Path, *files: tuple[str, Role, bytes, str]) -> list[GoldFile]:
         gold.append(
             GoldFile(
                 exam="enem",
-                edition_id="enem-2024",
                 role=role,
                 url=url,
                 sha256=sha(body),
                 content_type=media_type,
                 expected_language="en",
+                edition_ids=("enem-2024",),
                 edition_papers=(PAPER, PAPER2) if role == "index_page" else (),
             )
         )
@@ -241,38 +242,68 @@ def test_exam_filter_limits_the_gold_set(gold: list[GoldFile], tmp_path: Path) -
 # --- ledger reader --------------------------------------------------------------------
 
 
-def ledger(url: str, source: str, body: bytes, role: str, decision: str = "approved"):
+EDITION = "enem-2024-regular-day1"
+Record = dict[str, Any]
+
+
+def ledger(
+    url: str,
+    source: str,
+    body: bytes,
+    role: str,
+    decision: str = "approved",
+    editions: tuple[str, ...] = (EDITION,),
+) -> list[Record]:
     return [
-        {"kind": "candidate", "seq": 1, "source_id": source, "url": url},
+        {"kind": "candidate", "source_id": source, "url": url},
         {
             "kind": "fetch",
-            "seq": 2,
             "source_id": source,
             "outcome": "fetched",
             "sha256": sha(body),
             "media_type": "application/pdf",
         },
-        {
-            "kind": "review",
-            "seq": 3,
-            "source_id": source,
-            "role": role,
-            "decision": decision,
-            "edition_id": "enem-2024-regular-day1",
-        },
+        *(
+            {
+                "kind": "review",
+                "source_id": source,
+                "role": role,
+                "decision": decision,
+                "edition_id": edition,
+            }
+            for edition in editions
+        ),
     ]
 
 
+def lines(records: list[Record]) -> str:
+    """The records as the pipeline writes them: ``seq`` rising, each with a time."""
+    return "".join(
+        json.dumps({"seq": n, "at": "2026-12-01T00:00:00Z", **r}) + "\n"
+        for n, r in enumerate(records, start=1)
+    )
+
+
+def state(tmp_path: Path, records: list[Record], *bodies: bytes) -> LedgerState:
+    """The folded ledger, with ``bodies`` in the blob store under ``tmp_path``."""
+    (tmp_path / "raw").mkdir(exist_ok=True)
+    for body in bodies:
+        (tmp_path / "raw" / sha(body)).write_bytes(body)
+    path = tmp_path / "ledger.jsonl"
+    path.write_text(lines(records))
+    return read_ledger(path)
+
+
 def test_only_approved_sources_with_a_stored_blob_are_gold(tmp_path: Path) -> None:
-    (tmp_path / "raw").mkdir()
-    (tmp_path / "raw" / sha(PAPER_BYTES)).write_bytes(PAPER_BYTES)
     records = [
         *ledger(PAPER, "s1", PAPER_BYTES, "paper"),
         *ledger(KEY, "s2", KEY_BYTES, "key"),  # blob not stored
         *ledger(PAPER2, "s3", PAPER_BYTES, "paper", decision="rejected"),
         *ledger(INDEX, "s4", INDEX_HTML, "statement"),  # role outside the gold roles
     ]
-    found, absent = gold_files(records, tmp_path, {"enem": "pt-BR"})
+    found, absent = gold_files(
+        state(tmp_path, records, PAPER_BYTES), tmp_path, {"enem": "pt-BR"}
+    )
     assert [(f.url, f.role, f.exam, f.expected_language) for f in found] == [
         (PAPER, "paper", "enem", "pt-BR")
     ]
@@ -280,16 +311,64 @@ def test_only_approved_sources_with_a_stored_blob_are_gold(tmp_path: Path) -> No
 
 
 def test_an_index_page_lists_its_editions_papers(tmp_path: Path) -> None:
-    (tmp_path / "raw").mkdir()
-    for body in (PAPER_BYTES, INDEX_HTML):
-        (tmp_path / "raw" / sha(body)).write_bytes(body)
     records = [
         *ledger(PAPER, "s1", PAPER_BYTES, "paper"),
         *ledger(INDEX, "s2", INDEX_HTML, "index_page"),
     ]
-    found, _ = gold_files(records, tmp_path, {})
+    found, _ = gold_files(
+        state(tmp_path, records, PAPER_BYTES, INDEX_HTML), tmp_path, {}
+    )
     index = next(f for f in found if f.role == "index_page")
     assert index.edition_papers == (PAPER,)
+
+
+def test_an_index_page_covers_every_edition_it_was_approved_for(tmp_path: Path) -> None:
+    """One results page often serves many editions; keeping the last undercounts."""
+    records = [
+        *ledger(PAPER, "s1", PAPER_BYTES, "paper", editions=("enem-2023",)),
+        *ledger(PAPER2, "s2", KEY_BYTES, "paper", editions=("enem-2024",)),
+        *ledger(
+            INDEX, "s3", INDEX_HTML, "index_page", editions=("enem-2023", "enem-2024")
+        ),
+    ]
+    found, _ = gold_files(
+        state(tmp_path, records, PAPER_BYTES, KEY_BYTES, INDEX_HTML), tmp_path, {}
+    )
+    index = next(f for f in found if f.role == "index_page")
+    assert index.edition_papers == (PAPER, PAPER2)
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        {"kind": "review", "source_id": "s1", "decision": "rejected", "reason": "x"},
+        {"kind": "review_reopened", "source_id": "s1", "to_revision": 2},
+    ],
+)
+def test_a_source_that_lost_its_approval_is_not_gold(
+    tmp_path: Path, later: Record
+) -> None:
+    records = [*ledger(PAPER, "s1", PAPER_BYTES, "paper"), later]
+    assert gold_files(state(tmp_path, records, PAPER_BYTES), tmp_path, {}) == ([], [])
+
+
+def test_two_gold_files_with_one_url_are_refused(tmp_path: Path) -> None:
+    records = [
+        *ledger(PAPER, "s1", PAPER_BYTES, "paper"),
+        *ledger(PAPER + "#top", "s2", KEY_BYTES, "key"),
+    ]
+    with pytest.raises(RecordingError, match="more than one"):
+        gold_files(state(tmp_path, records, PAPER_BYTES, KEY_BYTES), tmp_path, {})
+
+
+def test_only_a_torn_final_ledger_line_is_ignored(tmp_path: Path) -> None:
+    path = tmp_path / "ledger.jsonl"
+    good = lines(ledger(PAPER, "s1", PAPER_BYTES, "paper"))
+    path.write_text(good + '{"seq": 4, "ki')
+    assert list(read_ledger(path).sources) == ["s1"]
+    path.write_text('{"seq": 0, "ki\n' + good)
+    with pytest.raises(RecordingError):
+        read_ledger(path)
 
 
 def test_a_missing_ledger_is_a_precondition_failure(tmp_path: Path) -> None:
@@ -318,7 +397,7 @@ def seed(tmp_path: Path) -> None:
     (blobs / "raw").mkdir(parents=True)
     (blobs / "raw" / sha(PAPER_BYTES)).write_bytes(PAPER_BYTES)
     (tmp_path / "ledger.jsonl").write_text(
-        "\n".join(json.dumps(r) for r in ledger(PAPER, "s1", PAPER_BYTES, "paper"))
+        lines(ledger(PAPER, "s1", PAPER_BYTES, "paper"))
     )
     (tmp_path / "catalog.yaml").write_text("exams:\n  enem:\n    language: en\n")
 
