@@ -181,9 +181,11 @@ other recording.
 **E0Metrics**: per (exam, role), `files`, `matched`, `misses`, and `miss_reasons`
 (reason code → count). Overall:
 - `paper_recall`;
-- `key_false_pass_rate` and `index_false_pass_rate`;
+- `key_false_pass_rate` and `index_false_pass_rate`, the share that passed as a paper (a
+  key not recognised as one, or an incomplete harvest, is a miss but not a false pass);
 - `language_accuracy`;
-- `key_located_rate`, the share of papers with a key located;
+- `key_located_rate`, the share of papers with a key located (`linked_file` or `inline`;
+  `likely` is only a hint);
 - `index_harvest_recall`, the share of an index page's edition papers found in its links;
 - `classifier`: `cached` offline (the real classifier's cached predictions), `live`
   online, or `assumed` in the diagnostic mode, which never reaches the baseline;

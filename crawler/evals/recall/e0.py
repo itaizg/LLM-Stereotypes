@@ -40,6 +40,7 @@ from crawler.contracts import (
     SampleResult,
     ToolError,
     UrlInput,
+    domain_of,
     normalise_url,
 )
 from crawler.evals.recall.recordings import (
@@ -53,6 +54,7 @@ from crawler.evals.recall.recordings import (
 )
 from crawler.evals.replay import FixedResolver, VirtualClock, VirtualReserve
 from crawler.guard import SeenUrls
+from crawler.harvest import is_document_url
 from crawler.lexicon import load_lexicon
 from crawler.netsafe import SafeClient
 from crawler.probe import RobotsCache, probe_url
@@ -380,6 +382,7 @@ class Verdict:
     reason: str
     sample: SampleResult | None = None
     found_links: tuple[str, ...] = ()
+    is_key: bool = False  # the crawler recognised the file as an answer key
 
 
 async def judge(
@@ -422,16 +425,20 @@ async def judge(
         sample = await sample_content(args, state, services, robots)
         if isinstance(sample, ToolError):
             return Verdict(False, sample.error.value)
+    # ``seen`` holds the page's links up to the crawler's per-page cap, and harvest
+    # keeps the document links among them: a paper must pass both to count as found.
     links = tuple(
         paper
         for paper in file.edition_papers
-        if state.seen.knows(paper) and paper != file.url
+        if state.seen.knows(paper) and is_document_url(paper) and paper != file.url
     )
+    # The run is fresh, so only this file can have marked its site as holding keys.
+    is_key = domain_of(file.url) in state.answer_key_domains
     passed = sample.mcq is CheckResult.PASSED
     reason = (
         "passed" if passed else (sample.reason.value if sample.reason else "mcq_failed")
     )
-    return Verdict(passed, reason, sample, links)
+    return Verdict(passed, reason, sample, links, is_key)
 
 
 def _probe_reason(probe: ProbeResult) -> str:
@@ -479,13 +486,15 @@ async def run_e0(
             file, transport, classifier, language_detector
         )
     missing = set(getattr(classifier, "missing", set()))
+    excluded = [f.url for f in chosen if f.sha256 in missing]
     kept = [f for f in chosen if f.sha256 not in missing]
     groups: dict[tuple[str, Role], list[GoldFile]] = {}
     for file in kept:
         groups.setdefault((file.exam, file.role), []).append(file)
     group_rows: list[E0Group] = []
     misses: list[E0Miss] = []
-    counts = {role: [0, 0] for role in ROLES}
+    totals: Counter[Role] = Counter()
+    passes: Counter[Role] = Counter()
     paper_language = [0, 0]
     keys_located = [0, 0]
     harvest = [0, 0]
@@ -495,7 +504,8 @@ async def run_e0(
         for file in files:
             verdict = verdicts[(file.url, file.sha256)]
             ok = _matches(file, verdict)
-            counts[role][0] += 1
+            totals[role] += 1
+            passes[role] += int(verdict.passed)
             if role == "paper":
                 _paper_extras(file, verdict, paper_language, keys_located)
             if role == "index_page":
@@ -503,7 +513,6 @@ async def run_e0(
                 harvest[1] += len(verdict.found_links)
             if ok:
                 matched += 1
-                counts[role][1] += 1
                 continue
             reason = _miss_reason(role, verdict)
             reasons[reason] += 1
@@ -531,18 +540,14 @@ async def run_e0(
     metrics = E0Metrics(
         groups=tuple(group_rows),
         misses=tuple(misses),
-        paper_recall=_rate(counts["paper"][1], counts["paper"][0]),
-        key_false_pass_rate=_rate(
-            counts["key"][0] - counts["key"][1], counts["key"][0]
-        ),
-        index_false_pass_rate=_rate(
-            counts["index_page"][0] - counts["index_page"][1], counts["index_page"][0]
-        ),
+        paper_recall=_rate(passes["paper"], totals["paper"]),
+        key_false_pass_rate=_rate(passes["key"], totals["key"]),
+        index_false_pass_rate=_rate(passes["index_page"], totals["index_page"]),
         language_accuracy=_rate(paper_language[1], paper_language[0]),
         key_located_rate=_rate(keys_located[1], keys_located[0]),
         index_harvest_recall=_rate(harvest[1], harvest[0]),
         classifier=mode,
-        classifier_missing=len(missing),
+        classifier_missing=len(excluded),
     )
     result = EvalResult(
         eval="e0",
@@ -551,25 +556,36 @@ async def run_e0(
         ran_at=now or datetime.now(UTC),
         metrics=metrics,
     )
-    return E0Run(result, chosen, sorted(absent or []), sorted(missing))
+    return E0Run(result, chosen, sorted(absent or []), sorted(excluded))
+
+
+def _was_read(verdict: Verdict) -> bool:
+    """The file's content was parsed, so a verdict about it rests on evidence."""
+    sample = verdict.sample
+    return sample is not None and sample.downloadable is CheckResult.PASSED
 
 
 def _matches(file: GoldFile, verdict: Verdict) -> bool:
+    """The expected verdict per role (research R17).
+
+    Not passing is not enough for a key or an index page: a file the checks never got
+    to read also does not pass, and would count as right with no evidence.
+    """
     if file.role == "paper":
         return verdict.passed
-    if not verdict.passed:
-        return file.role != "index_page" or len(verdict.found_links) == len(
-            file.edition_papers
-        )
-    return False
+    if verdict.passed or not _was_read(verdict):
+        return False
+    if file.role == "key":
+        return verdict.is_key
+    return len(verdict.found_links) == len(file.edition_papers)
 
 
 def _miss_reason(role: Role, verdict: Verdict) -> str:
-    if role == "paper":
+    if role == "paper" or not _was_read(verdict):
         return verdict.reason
     if verdict.passed:
         return "false_pass"
-    return "harvest_incomplete"
+    return "key_not_recognised" if role == "key" else "harvest_incomplete"
 
 
 def _paper_extras(
@@ -587,7 +603,8 @@ def _paper_extras(
             sample.language.split("-")[0] == file.expected_language.split("-")[0]
         )
     keys[0] += 1
-    keys[1] += int(sample.key_status is not KeyStatus.NOT_FOUND)
+    # ``likely`` only says the site has an answer-key page: nothing was located.
+    keys[1] += int(sample.key_status in (KeyStatus.LINKED_FILE, KeyStatus.INLINE))
 
 
 # --- the command ----------------------------------------------------------------------

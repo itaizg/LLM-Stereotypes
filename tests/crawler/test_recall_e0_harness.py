@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -18,6 +19,7 @@ from crawler.evals.recall.e0 import (
     AssumedClassifier,
     BlobStoreMissing,
     CachedClassifier,
+    E0Run,
     GoldFile,
     PredictionCache,
     RecordingClassifier,
@@ -26,7 +28,7 @@ from crawler.evals.recall.e0 import (
     read_ledger,
     run_e0,
 )
-from crawler.evals.recall.recordings import RecordingError, Role
+from crawler.evals.recall.recordings import E0Metrics, RecordingError, Role
 from crawler.evals.replay import minimal_pdf
 from crawler.runstate import Classification, Classifier
 from pipeline.manifests import LedgerState
@@ -114,6 +116,11 @@ def run(
     )
 
 
+def metrics(out: E0Run) -> E0Metrics:
+    assert isinstance(out.result.metrics, E0Metrics)
+    return out.result.metrics
+
+
 @pytest.fixture
 def gold(tmp_path: Path) -> list[GoldFile]:
     return store(
@@ -160,6 +167,82 @@ def test_harvested_links_include_the_approved_papers(
     m2 = run(no_links, tmp_path, ByUrl({})).result.metrics
     assert m2.index_harvest_recall == 0.0  # type: ignore[union-attr]
     assert m2.misses[0].reason == "harvest_incomplete"  # type: ignore[union-attr]
+
+
+def test_an_incomplete_harvest_is_a_miss_but_not_a_false_pass(tmp_path: Path) -> None:
+    page = b"<html><body>No links.</body></html>"
+    gold = store(tmp_path, (INDEX, "index_page", page, "text/html"))
+    m = metrics(run(gold, tmp_path, ByUrl({})))
+    assert m.index_false_pass_rate == 0.0
+    assert m.groups[0].misses == 1
+
+
+def test_an_unread_index_page_is_a_miss_even_with_no_expected_papers(
+    tmp_path: Path,
+) -> None:
+    good, bad = INDEX, INDEX + "gone/"
+    gold = [
+        replace(f, edition_papers=())
+        for f in store(
+            tmp_path,
+            (good, "index_page", INDEX_HTML, "text/html"),
+            (bad, "index_page", b"MZ junk", "application/x-msdownload"),
+        )
+    ]
+    m = metrics(run(gold, tmp_path, ByUrl({})))
+    assert [x.url for x in m.misses] == [bad]
+    assert m.misses[0].reason not in ("false_pass", "harvest_incomplete")
+    assert m.index_false_pass_rate == 0.0
+
+
+def test_a_key_must_be_recognised_as_a_key(tmp_path: Path) -> None:
+    unnamed = "https://exams.example.org/enem/2024/doc17.pdf"
+    body = minimal_pdf(["Hello"])
+    gold = store(
+        tmp_path,
+        (KEY, "key", KEY_BYTES, "application/pdf"),
+        (unnamed, "key", body, "application/pdf"),
+    )
+    m = metrics(run(gold, tmp_path, ByUrl({})))
+    assert [(x.url, x.reason) for x in m.misses] == [(unnamed, "key_not_recognised")]
+    assert m.key_false_pass_rate == 0.0
+
+
+def test_only_document_links_count_as_harvested(tmp_path: Path) -> None:
+    """A linked page is a hop, not a harvested file, even when it is a gold URL."""
+    page = "https://exams.example.org/enem/2024/paper-online"
+    html = f'<html><body><a href="{PAPER}">1</a> <a href="{page}">2</a></body></html>'
+    gold = [
+        replace(f, edition_papers=(PAPER, page))
+        for f in store(tmp_path, (INDEX, "index_page", html.encode(), "text/html"))
+    ]
+    assert metrics(run(gold, tmp_path, ByUrl({}))).index_harvest_recall == 0.5
+
+
+@pytest.mark.parametrize(
+    ("link", "rate"),
+    [("gabarito.pdf", 1.0), ("gabarito/", 0.0)],
+)
+def test_a_likely_key_is_not_a_located_key(
+    tmp_path: Path, link: str, rate: float
+) -> None:
+    items = "".join(f"<p>{line}</p>" for q in QUESTIONS for line in q.splitlines())
+    html = f'<html><body>{items}<a href="/{link}">Gabarito</a></body></html>'
+    url = "https://exams.example.org/enem/2024/online"
+    gold = store(tmp_path, (url, "paper", html.encode(), "text/html"))
+    assert metrics(run(gold, tmp_path, ByUrl({}))).key_located_rate == rate
+
+
+def test_missing_predictions_count_files_not_hashes(tmp_path: Path) -> None:
+    gold = store(
+        tmp_path,
+        (PAPER, "paper", PAPER_BYTES, "application/pdf"),
+        (PAPER2, "paper", PAPER_BYTES, "application/pdf"),
+    )
+    cache = PredictionCache(tmp_path / "cache.json", "v1")
+    out = run(gold, tmp_path, CachedClassifier(cache, {g.url: g.sha256 for g in gold}))
+    assert metrics(out).classifier_missing == 2
+    assert out.excluded == [PAPER, PAPER2]
 
 
 def test_misses_carry_counts_and_never_text(tmp_path: Path) -> None:
