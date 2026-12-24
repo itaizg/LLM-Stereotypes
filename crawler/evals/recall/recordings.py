@@ -350,6 +350,8 @@ class RecordedVerdict(Contract):
     choice_counts: tuple[int, ...] | None = None
     instruction_hits: int | None = Field(default=None, ge=0)
     pages_read: int | None = Field(default=None, ge=0)
+    # None on a sampled verdict when the classifier was not called: the structure
+    # checks failed, or the text looked like a prompt injection.
     page_type: str | None = None
     page_type_confidence: float | None = Field(default=None, ge=0, le=1)
     language: str | None = None
@@ -369,11 +371,11 @@ class RecordedVerdict(Contract):
             self.choice_counts,
             self.instruction_hits,
             self.pages_read,
-            self.page_type,
             self.language,
             self.key_status,
         )
         extra = (
+            self.page_type,
             self.page_type_confidence,
             self.language_confidence,
             self.links,
@@ -645,15 +647,23 @@ def recordings_version(root: Path) -> str:
         raise RecordingError("no MANIFEST.json: run `crawler eval dump`") from None
 
 
+def _shaped[T](value: object, kind: type[T], name: str) -> T:
+    """``value`` if its root has the expected shape; a damaged file exits 7."""
+    if not isinstance(value, kind):
+        raise RecordingError(f"{name}: expected a {kind.__name__} at the top level")
+    return value
+
+
 def verify_manifest(root: Path) -> dict[str, Any]:
     """Refuse a tree whose files differ from ``MANIFEST.json`` (recordings rule 3)."""
     try:
-        manifest = json.loads((root / "MANIFEST.json").read_text(encoding="utf-8"))
+        raw = json.loads((root / "MANIFEST.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise RecordingError(
             "no readable MANIFEST.json: run `crawler eval dump`"
         ) from None
-    expected: dict[str, str] = manifest.get("files", {})
+    manifest: dict[str, Any] = _shaped(raw, dict, "MANIFEST.json")
+    expected: dict[str, str] = _shaped(manifest.get("files", {}), dict, "files")
     actual = recording_files(root)
     changed = sorted(
         name
@@ -720,11 +730,14 @@ def load_tree(root: Path = DUMPS_DIR, *, verify: bool = True) -> Recordings:
     for path in sorted((root / "hubs").glob("*/*.json")):
         hub = HubRecording.model_validate(_read_json(path))
         rec.hubs[hub.url] = hub
-    rec.labels = [
-        HitLabel.model_validate(x) for x in _read_yaml(root / "labels.yaml") or []
-    ]
-    for url, files in (_read_yaml(root / "expected.yaml") or {}).items():
-        rec.expected[url] = [ExpectedFile.model_validate(f) for f in files]
+    labels = _shaped(_read_yaml(root / "labels.yaml") or [], list, "labels.yaml")
+    rec.labels = [HitLabel.model_validate(x) for x in labels]
+    hubs = _shaped(_read_yaml(root / "expected.yaml") or {}, dict, "expected.yaml")
+    for url, files in hubs.items():
+        rec.expected[url] = [
+            ExpectedFile.model_validate(f)
+            for f in _shaped(files, list, f"expected.yaml, {url}")
+        ]
     verdicts = root / "verdicts.jsonl"
     if verdicts.is_file():
         rec.verdicts = [
@@ -732,12 +745,14 @@ def load_tree(root: Path = DUMPS_DIR, *, verify: bool = True) -> Recordings:
             for line in verdicts.read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
-    for host, value in (_read_yaml(root / "robots.yaml") or {}).items():
-        rec.robots[host] = RobotsOutcome.model_validate({"host": host, **value})
-    rec.verified_index = [
-        VerifiedIndexEntry.model_validate(x)
-        for x in _read_yaml(root / "verified_index.yaml") or []
-    ]
+    robots = _shaped(_read_yaml(root / "robots.yaml") or {}, dict, "robots.yaml")
+    for host, value in robots.items():
+        outcome = _shaped(value, dict, f"robots.yaml, {host}")
+        rec.robots[host] = RobotsOutcome.model_validate({"host": host, **outcome})
+    index = _shaped(
+        _read_yaml(root / "verified_index.yaml") or [], list, "verified_index.yaml"
+    )
+    rec.verified_index = [VerifiedIndexEntry.model_validate(x) for x in index]
     rec.size_bytes = sum(
         p.stat().st_size for p in root.rglob("*") if p.is_file() and p.name != ".lock"
     )

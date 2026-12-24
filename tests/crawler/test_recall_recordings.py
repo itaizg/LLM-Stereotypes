@@ -396,6 +396,35 @@ def test_missing_manifest_is_an_error(tmp_path: Path) -> None:
         rec.load_tree(tmp_path)
 
 
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("MANIFEST.json", "[]"),
+        ("MANIFEST.json", '{"files": []}'),
+        ("labels.yaml", "a: 1\n"),
+        ("expected.yaml", "- a\n"),
+        ("expected.yaml", "https://h.example/: 3\n"),
+        ("robots.yaml", "- a\n"),
+        ("robots.yaml", "h.example: 3\n"),
+        ("verified_index.yaml", "a: 1\n"),
+    ],
+)
+def test_a_file_with_the_wrong_shape_is_a_recording_error(
+    tmp_path: Path, name: str, text: str
+) -> None:
+    rec.write_tree(tmp_path, tree(), recorded_at=T0)
+    (tmp_path / name).write_text(text)
+    with pytest.raises(RecordingError, match="expected a"):
+        rec.load_tree(tmp_path, verify=name == "MANIFEST.json")
+
+
+def test_a_sampled_verdict_may_have_no_page_type() -> None:
+    """The classifier is skipped when the structure checks fail."""
+    assert sampled(page_type=None, page_type_confidence=None).page_type is None
+    with pytest.raises(ValidationError):
+        verdict(stage="probe", page_type="past_paper")
+
+
 def test_size_warning_above_budget(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
