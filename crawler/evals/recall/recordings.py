@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 import yaml
 from pydantic import (
@@ -82,7 +82,6 @@ def _utc(value: datetime) -> datetime:
 
 
 UtcTime = Annotated[AwareDatetime, AfterValidator(_utc)]
-Link = tuple[str, Title]
 
 
 class RecordingError(ValueError):
@@ -121,7 +120,7 @@ def redact_url(url: str) -> tuple[str, bool]:
     for pair in parts.query.split("&"):
         if not pair:
             continue
-        if _SECRET_PARAM.match(pair.partition("=")[0]):
+        if _SECRET_PARAM.match(unquote(pair.partition("=")[0])):
             redacted = True
         else:
             kept.append(pair)
@@ -132,6 +131,18 @@ def redact_url(url: str) -> tuple[str, bool]:
 def has_secret(url: str) -> bool:
     """True when a recorded URL still carries userinfo or a secret parameter."""
     return redact_url(url)[1]
+
+
+def _no_secret(url: str) -> str:
+    if has_secret(url):
+        raise ValueError("a recorded URL holds a credential: redact it first")
+    return url
+
+
+# Every URL field of a recording. Callers redact before they build a model; the type is
+# the backstop, so a caller that forgets fails instead of committing a credential.
+RecordedUrl = Annotated[str, AfterValidator(_no_secret)]
+Link = tuple[RecordedUrl, Title]
 
 
 def safe_hostname(domain: str) -> str:
@@ -195,7 +206,7 @@ class QuerySet(Contract):
 
 
 class DumpHit(Contract):
-    url: str
+    url: RecordedUrl
     title: Title
     rank: int = Field(ge=1)
     redacted: bool = False
@@ -256,7 +267,7 @@ PROVENANCE_FIELDS = (
 
 class HitLabel(Contract):
     exam: str
-    url: str
+    url: RecordedUrl
     label: LabelValue
     suggested: LabelValue
     confirmed: bool = False
@@ -307,25 +318,25 @@ class HitLabel(Contract):
 
 
 class HubRecording(Contract):
-    url: str
+    url: RecordedUrl
     exam: str
     source: Literal["anchor", "e1_label"]
     rank: int | None = Field(default=None, ge=1)
     status: int | None = None
     outcome: Literal["ok", "blocked", "unreachable"]
     links: tuple[Link, ...] = ()
-    children: tuple[str, ...] = ()
+    children: tuple[RecordedUrl, ...] = ()
     recorded_at: UtcTime
 
 
 class ExpectedFile(Contract):
-    url: str
+    url: RecordedUrl
     role: Literal["paper", "key"]
     hop: Literal[0, 1] = 0
 
 
 class RecordedVerdict(Contract):
-    url: str
+    url: RecordedUrl
     recorded_at: UtcTime
     stage: Stage
     reachable: CheckResult | None = None
@@ -384,7 +395,7 @@ class SiteCandidateList(Contract):
     complete: bool
     incomplete_reason: str | None = None
     crawl_id: str | None = None
-    candidates: tuple[tuple[str, Title | None], ...] = ()
+    candidates: tuple[tuple[RecordedUrl, Title | None], ...] = ()
 
     @model_validator(mode="after")
     def _checked(self) -> SiteCandidateList:
@@ -403,7 +414,7 @@ class RobotsOutcome(Contract):
 
 class VerifiedIndexEntry(Contract):
     exam: str
-    url: str
+    url: RecordedUrl
     role: Role
 
 
@@ -759,6 +770,8 @@ def write_tree(
         ordered = sorted(rec.labels, key=lambda x: (x.exam, x.url))
         _write(root / "labels.yaml", dump_yaml([_plain(x) for x in ordered]))
     if rec.expected:
+        for hub_url in rec.expected:
+            _no_secret(hub_url)  # a mapping key, so no model checks it
         _write(
             root / "expected.yaml",
             dump_yaml({k: [_plain(f) for f in v] for k, v in rec.expected.items()}),

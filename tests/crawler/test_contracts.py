@@ -255,6 +255,10 @@ class TestRedactUrl:
                 "https://a.test/f?x-goog-credential=c&page=3",
                 "https://a.test/f?x-goog-credential=***&page=3",
             ),
+            (
+                "https://a.test/f?X%2DAmz%2DSignature=abc&%74oken=t",
+                "https://a.test/f?X-Amz-Signature=***&token=***",
+            ),
             ("not a url", "not a url"),
         ],
     )

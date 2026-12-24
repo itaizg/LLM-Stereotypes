@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -218,6 +219,11 @@ def test_title_is_capped() -> None:
         ),
         ("https://h.example/a?API_KEY=1&code=2&sid=3", "https://h.example/a", True),
         (
+            "https://h.example/a?X%2DAmz%2DSignature=1&%74oken=2",
+            "https://h.example/a",
+            True,
+        ),
+        (
             "https://h.example/a?keyword=ok&session_id=1",
             "https://h.example/a?keyword=ok&session_id=1",
             False,
@@ -232,6 +238,41 @@ def test_title_is_capped() -> None:
 def test_redact_url(url: str, clean: str, redacted: bool) -> None:
     assert rec.redact_url(url) == (clean, redacted)
     assert rec.has_secret(clean) is False
+
+
+SIGNED = "https://h.example/a.pdf?X-Amz-Signature=1"
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: DumpHit(url=SIGNED, title="t", rank=1),
+        lambda: ExpectedFile(url=SIGNED, role="paper"),
+        lambda: VerifiedIndexEntry(exam="sat", url=SIGNED, role="paper"),
+        lambda: sampled(url=SIGNED),
+        lambda: sampled(links=((SIGNED, "t"),)),
+        lambda: SiteCandidateList(
+            exam="sat",
+            domain="h.example",
+            source="sitemap",
+            recorded_at=T0,
+            total_listed=1,
+            complete=True,
+            candidates=((SIGNED, None),),
+        ),
+    ],
+)
+def test_no_recording_can_hold_a_credential(build: Callable[[], object]) -> None:
+    with pytest.raises(ValidationError, match="credential"):
+        build()
+
+
+def test_expected_files_of_a_signed_hub_url_are_not_written(tmp_path: Path) -> None:
+    out = tree()
+    out.expected = {SIGNED: []}
+    with pytest.raises(ValueError, match="credential"):
+        rec.write_tree(tmp_path, out, recorded_at=T0)
+    assert not (tmp_path / "expected.yaml").exists()
 
 
 def test_redaction_keeps_pdf_paths_unchanged() -> None:
