@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -11,7 +12,6 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
-from unittest.mock import patch
 
 import pytest
 from crawler_fakes import FakeClassifier, FakeDetector
@@ -549,7 +549,7 @@ def test_a_missing_ledger_is_a_precondition_failure(tmp_path: Path) -> None:
 def command(
     tmp_path: Path,
     *argv: str,
-    answer: str = "n",
+    answer: str | None = "n",
     extra_env: dict[str, str] | None = None,
 ) -> int:
     from crawler.cli import main
@@ -560,8 +560,7 @@ def command(
         "PIPELINE_CATALOG": str(tmp_path / "catalog.yaml"),
         **(extra_env or {}),
     }
-    with patch.object(e0, "ask", lambda prompt: answer):
-        return main(["eval", "e0", *argv], env=env, now=lambda: NOW)
+    return main(["eval", "e0", *argv], env=env, ask=lambda _: answer, now=lambda: NOW)
 
 
 def seed(tmp_path: Path) -> None:
@@ -594,6 +593,24 @@ def test_offline_without_a_cache_exits_7(tmp_path: Path) -> None:
 def test_online_declined_exits_3_and_spends_nothing(tmp_path: Path) -> None:
     seed(tmp_path)
     assert command(tmp_path, "--online", answer="n") == 3
+    assert not (tmp_path / "blobs" / "e0-classifier.json").exists()
+
+
+def test_online_is_refused_without_a_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A piped ``y`` is not a person approving a spend."""
+    from crawler.cli import main
+
+    seed(tmp_path)
+    monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
+    env = {
+        "PIPELINE_BLOB_ROOT": str(tmp_path / "blobs"),
+        "PIPELINE_LEDGER": str(tmp_path / "ledger.jsonl"),
+        "PIPELINE_CATALOG": str(tmp_path / "catalog.yaml"),
+        "ANTHROPIC_API_KEY": "test",
+    }
+    assert main(["eval", "e0", "--online"], env=env, now=lambda: NOW) == 3
     assert not (tmp_path / "blobs" / "e0-classifier.json").exists()
 
 

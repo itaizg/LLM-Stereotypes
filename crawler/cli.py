@@ -682,5 +682,5 @@ def main(
     if args.command == "report":
         return cmd_report(args, environment)
     if args.command == "eval":
-        return run_eval(args, environment, now())
+        return run_eval(args, environment, now(), ask)
     return cmd_status(args, environment)

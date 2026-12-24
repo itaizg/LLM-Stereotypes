@@ -714,7 +714,8 @@ def handle_e0(args: Any, env: Any, now: datetime) -> int:
             f"{config.classifier_model.model}, at most ${worst:.2f} "
             "(each call is capped by classifier_max_cost_usd)."
         )
-        if ask("Approve this spend? [y/N] ").strip().lower() not in {"y", "yes"}:
+        answer = args.ask("Approve this spend? [y/N] ")
+        if (answer or "").strip().lower() not in {"y", "yes"}:
             raise NotApproved("E0 --online was not approved")
         key = env.get("ANTHROPIC_API_KEY")
         if not key:
@@ -769,11 +770,3 @@ def handle_e0(args: Any, env: Any, now: datetime) -> int:
         now,
     )
     return 0
-
-
-def ask(prompt: str) -> str:
-    """Read the maintainer's answer; no terminal means no approval."""
-    try:
-        return input(prompt)
-    except EOFError:
-        return ""

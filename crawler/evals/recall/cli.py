@@ -207,8 +207,18 @@ def _not_built(name: str) -> Handler:
     return handler
 
 
-def run_eval(args: argparse.Namespace, env: Mapping[str, str], now: datetime) -> int:
-    """Run one eval command and map what it raises to its exit code."""
+def run_eval(
+    args: argparse.Namespace,
+    env: Mapping[str, str],
+    now: datetime,
+    ask: Callable[[str], str | None],
+) -> int:
+    """Run one eval command and map what it raises to its exit code.
+
+    ``ask`` is the approval callback of ``crawler.cli.main``: ``None`` means nobody is
+    at a terminal, so nothing paid may start. It travels on ``args``.
+    """
+    args.ask = ask
     name = args.eval_command
     _load_handlers()
     handler = HANDLERS.get(name) or _not_built(name)
