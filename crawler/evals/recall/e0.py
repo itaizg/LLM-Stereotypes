@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 from collections import Counter
 from collections.abc import Callable
@@ -133,6 +134,28 @@ def exam_domains(catalog: Path) -> dict[str, tuple[str, ...]]:
     }
 
 
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def blob_path(blob_root: Path, sha256: str) -> Path:
+    """Where a stored file sits; a ledger value that is not a digest names no path."""
+    if not _SHA256.fullmatch(sha256):
+        raise RecordingError(f"not a SHA-256 digest in the ledger: {sha256[:80]!r}")
+    return blob_root / "raw" / sha256
+
+
+def read_blob(blob_root: Path, sha256: str) -> bytes:
+    """The stored bytes, refused when they do not hash to their name.
+
+    The blob store has the same check, but the crawler may not import it (its guard
+    keeps every blob writer out of reach), so E0 repeats the read half.
+    """
+    data = blob_path(blob_root, sha256).read_bytes()
+    if hashlib.sha256(data).hexdigest() != sha256:
+        raise RecordingError(f"stored bytes do not match their name {sha256}")
+    return data
+
+
 def gold_files(
     ledger: LedgerState,
     blob_root: Path,
@@ -159,7 +182,7 @@ def gold_files(
         if not editions or not fetched:
             continue
         sha = str(fetched[-1].sha256)
-        if not (blob_root / "raw" / sha).is_file():
+        if not blob_path(blob_root, sha).is_file():
             absent.append(source.url)
             continue
         for (exam, role), edition_ids in editions.items():
@@ -343,7 +366,7 @@ def blob_handler(
         file = by_url.get(url)
         if file is None:
             return httpx.Response(404, content=b"not found")
-        body = (blob_root / "raw" / file.sha256).read_bytes()
+        body = blob_path(blob_root, file.sha256).read_bytes()
         return httpx.Response(
             200, headers={"content-type": file.content_type}, content=body
         )
@@ -450,6 +473,8 @@ async def run_e0(
     language_detector = detector or LinguaDetector()
     verdicts: dict[tuple[str, str], Verdict] = {}
     for file in chosen:
+        # Checked here, not while serving: the fetch code may turn an error into a miss.
+        read_blob(blob_root, file.sha256)
         verdicts[(file.url, file.sha256)] = await judge(
             file, transport, classifier, language_detector
         )

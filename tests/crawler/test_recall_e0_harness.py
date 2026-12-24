@@ -361,6 +361,26 @@ def test_two_gold_files_with_one_url_are_refused(tmp_path: Path) -> None:
         gold_files(state(tmp_path, records, PAPER_BYTES, KEY_BYTES), tmp_path, {})
 
 
+@pytest.mark.parametrize("digest", ["../private.pdf", "", "A" * 64, "a" * 63])
+def test_a_ledger_hash_that_is_not_a_digest_is_refused(
+    tmp_path: Path, digest: str
+) -> None:
+    (tmp_path / "private.pdf").write_bytes(PAPER_BYTES)
+    records = ledger(PAPER, "s1", PAPER_BYTES, "paper")
+    records[1]["sha256"] = digest
+    with pytest.raises(RecordingError, match="not a SHA-256"):
+        gold_files(state(tmp_path, records), tmp_path, {})
+
+
+def test_a_corrupt_blob_stops_the_run_before_it_is_classified(tmp_path: Path) -> None:
+    gold = store(tmp_path, (PAPER, "paper", PAPER_BYTES, "application/pdf"))
+    (tmp_path / "raw" / gold[0].sha256).write_bytes(PAPER_BYTES + b"\n%changed")
+    clf = FailsOn("never")
+    with pytest.raises(RecordingError, match="do not match"):
+        run(gold, tmp_path, clf)
+    assert clf.calls == []
+
+
 def test_only_a_torn_final_ledger_line_is_ignored(tmp_path: Path) -> None:
     path = tmp_path / "ledger.jsonl"
     good = lines(ledger(PAPER, "s1", PAPER_BYTES, "paper"))
