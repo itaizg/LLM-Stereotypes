@@ -186,11 +186,23 @@ async def test_more_urls_than_the_limit_keeps_the_first_and_says_so(
     assert (listing.complete, listing.reason) == (False, "url_limit")
 
 
+BOMB = '<!DOCTYPE x [<!ENTITY a "aaaa">]><urlset><url><loc>&a;</loc></url></urlset>'
+
+
+@pytest.mark.parametrize(
+    "bomb",
+    [
+        f'<?xml version="1.0"?>{BOMB}'.encode(),
+        f'<?xml version="1.0" encoding="utf-16"?>{BOMB}'.encode("utf-16"),
+        f"<!--{'x' * 70_000}-->{BOMB}".encode(),
+        b'<!DOCTYPE urlset SYSTEM "http://169.254.169.254/x"><urlset></urlset>',
+    ],
+    ids=["plain", "utf-16", "after a long comment", "external"],
+)
 @sync
-async def test_a_doctype_or_entity_is_refused_before_parsing(
-    web: Web, safe: SafeClient
+async def test_a_doctype_or_entity_is_refused(
+    web: Web, safe: SafeClient, bomb: bytes
 ) -> None:
-    bomb = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><urlset>&a;</urlset>'
     web.add(f"{ORIGIN}/robots.txt", f"Sitemap: {ORIGIN}/s.xml\n".encode())
     web.add(f"{ORIGIN}/s.xml", bomb)
     listing = await read_sitemaps(safe, RobotsCache(), DOMAIN)
