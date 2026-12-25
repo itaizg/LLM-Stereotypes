@@ -62,6 +62,16 @@ def test_there_is_one_item_per_exam_and_normalised_url_from_both_indexes() -> No
     assert by_url[ONE].key == ("sat", ONE)
 
 
+def test_a_sampled_reject_is_an_item_so_its_label_is_scored() -> None:
+    rec, dropped = world(), url("dropped")
+    put(rec, site("sat", "example.org", "sitemap", [], rejected=[dropped]))
+    items, _ = judged_items(rec)
+    assert dropped in {i.url for i in items}
+    labels = rows((dropped, "irrelevant", True))
+    scored = build_scored_set(items, labels, load_definitions(FIXTURE))
+    assert [r.item.url for r in scored.rows] == [dropped] and scored.unrecorded == 0
+
+
 def test_the_same_url_under_two_exams_is_two_items() -> None:
     rec = world()
     rec.queries = queries("sat-01", "ap-01", exam="sat").model_copy(

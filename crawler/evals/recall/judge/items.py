@@ -196,7 +196,9 @@ def judged_items(rec: Recordings) -> tuple[list[JudgedItem], list[Skipped]]:
                 f"search:{dump.provider}",
             )
     for site in rec.sites.values():
-        for url, title in site.candidates:
+        # The sampled rejects are labelled like any other hit; without them their labels
+        # would be reported as no longer recorded.
+        for url, title in (*site.candidates, *site.rejected_sample):
             add(site.exam, url, title or "", "site", f"site:{site.source}")
     return [found[k] for k in sorted(found)], [skipped[k] for k in sorted(skipped)]
 
