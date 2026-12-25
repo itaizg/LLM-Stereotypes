@@ -227,6 +227,13 @@ def test_checks_run_must_match_the_checks() -> None:
         )
 
 
+def test_a_ticket_revision_obeys_the_same_rules() -> None:
+    revised = ticket().as_revision(2, ())
+    assert revised == c.HandoffTicket.model_validate(revised.model_dump())
+    with pytest.raises(ValidationError, match="revision"):
+        ticket().as_revision(0, ())
+
+
 def test_a_ticket_holds_no_question_text() -> None:
     """FR-020: built from a synthetic MCQ sample, the ticket holds none of its text."""
     dumped = json.dumps(ticket().model_dump(mode="json"), ensure_ascii=False)

@@ -578,7 +578,9 @@ class HandoffTicket(Contract):
 
     def as_revision(self, revision: int, flags: tuple[Flag, ...]) -> HandoffTicket:
         """The ticket that goes with revision ``revision`` of its proposal."""
-        output = self.output.model_copy(update={"revision": revision, "flags": flags})
+        output = TicketOutput.model_validate(
+            {**self.output.model_dump(), "revision": revision, "flags": flags}
+        )
         return self.model_copy(update={"output": output})
 
     def for_storage(self) -> HandoffTicket:
