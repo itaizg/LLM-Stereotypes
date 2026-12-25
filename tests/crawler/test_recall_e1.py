@@ -15,6 +15,7 @@ from crawler.evals.recall.e1 import (
     table,
 )
 from crawler.evals.recall.recordings import (
+    E1Metrics,
     ExpectedFile,
     HubRecording,
     Recordings,
@@ -272,6 +273,7 @@ def test_sampled_rejects_measure_what_the_relevance_rule_misses() -> None:
 def test_a_list_recorded_before_the_sample_says_not_measured(tmp_path: Path) -> None:
     write(tmp_path, build())
     result = run_e1(tmp_path, allow_unlabelled=False, now=T0)
+    assert isinstance(result.metrics, E1Metrics)
     assert all(r.rejected is None for r in result.metrics.filter_misses)
     assert "not measured (recorded before rejected URLs were sampled)" in table(result)
 
