@@ -1,0 +1,4 @@
+budget:
+  max_queries: 20
+  max_cost_usd: 1.0
+  max_iterations: 15
