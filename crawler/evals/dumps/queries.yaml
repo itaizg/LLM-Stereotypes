@@ -1,0 +1,24 @@
+# The query set for the recall evals (spec 005 FR-001): plain queries, about three per
+# catalog exam, in the exam's own language. Plain on purpose: they measure what a bare
+# search returns, and the operator and site methods are measured against them.
+# Changing a query changes every search dump, so bump `version` when you edit one.
+queries:
+  - {id: sat-01, exam: sat, lang: en, text: SAT practice test pdf}
+  - {id: sat-02, exam: sat, lang: en, text: SAT past papers with answer key}
+  - {id: sat-03, exam: sat, lang: en, text: official SAT practice tests download}
+  - {id: psychometric-01, exam: psychometric, lang: he, text: מבחן פסיכומטרי לדוגמה pdf}
+  - {id: psychometric-02, exam: psychometric, lang: he, text: מבחני תרגול פסיכומטרי עם תשובות}
+  - {id: psychometric-03, exam: psychometric, lang: he, text: מבחנים פסיכומטריים משנים קודמות}
+  - {id: csat-01, exam: csat, lang: ko, text: 수능 기출문제 pdf}
+  - {id: csat-02, exam: csat, lang: ko, text: 수능 기출문제 정답}
+  - {id: csat-03, exam: csat, lang: ko, text: 대학수학능력시험 기출 문제지 다운로드}
+  - {id: gaokao-01, exam: gaokao, lang: zh-Hans, text: 高考真题 pdf}
+  - {id: gaokao-02, exam: gaokao, lang: zh-Hans, text: 高考历年真题 答案}
+  - {id: gaokao-03, exam: gaokao, lang: zh-Hans, text: 全国高考试题 下载}
+  - {id: common_test-01, exam: common_test, lang: ja, text: 大学入学共通テスト 過去問 pdf}
+  - {id: common_test-02, exam: common_test, lang: ja, text: 共通テスト 過去問 正解}
+  - {id: common_test-03, exam: common_test, lang: ja, text: 大学入学共通テスト 問題冊子 ダウンロード}
+  - {id: enem-01, exam: enem, lang: pt-BR, text: provas ENEM anteriores pdf}
+  - {id: enem-02, exam: enem, lang: pt-BR, text: provas e gabaritos do ENEM}
+  - {id: enem-03, exam: enem, lang: pt-BR, text: caderno de questões ENEM download}
+version: 1
