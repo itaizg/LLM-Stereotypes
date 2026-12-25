@@ -22,7 +22,7 @@ import httpx
 import psycopg
 import pytest
 import yaml
-from app_login import app_login
+from limited_login import APP_GRANTS, limited_login
 from probe_store import ProbeStore, probe
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
@@ -77,7 +77,7 @@ def schema_dsn(test_dsn: str) -> Generator[str]:
 @pytest.fixture
 def app_dsn(schema_dsn: str) -> Generator[str]:
     """The same schema on the row-only login, which is what commands accept."""
-    with app_login(schema_dsn) as dsn:
+    with limited_login(schema_dsn, APP_GRANTS) as dsn:
         yield dsn
 
 
@@ -89,7 +89,7 @@ def new_schema(test_dsn: str) -> Generator[Callable[[], str]]:
     """
     with ExitStack() as stack:
         yield lambda: stack.enter_context(
-            app_login(stack.enter_context(fresh_schema(test_dsn)))
+            limited_login(stack.enter_context(fresh_schema(test_dsn)), APP_GRANTS)
         )
 
 

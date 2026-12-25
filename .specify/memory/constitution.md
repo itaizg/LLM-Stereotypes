@@ -11,7 +11,7 @@ Bump rationale: MINOR. Adds two mandatory rules under "Project Constraints" (sec
 Tooling for this amendment:
   - Principle V: `tests/test_law_of_demeter.py` and `tests/test_store_boundary.py`.
   - Security layers, database part: `tests/crawler/test_access.py`; a run on a login that can drop
-    tables now stops instead of warning (`pipeline/store.py`, `connect_app`).
+    tables now stops instead of warning, evals included (`pipeline/store.py`, `connect_limited`).
   - Program execution: ruff S602 to S607 in `pyproject.toml`; `tests/dagster` checks that
     orchestration code reads no environment variable. `PIPELINE_PROJECT`, which chose the folder
     `python -m pipeline` was imported from, is removed.

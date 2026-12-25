@@ -31,6 +31,7 @@ from pipeline.store import (
     Store,
     apply_schema,
     connect,
+    connect_limited,
     empty_schema,
     has_schema,
     in_schema,
@@ -71,9 +72,11 @@ def isolated_eval(dsn: str) -> Generator[IsolatedStore]:
     """Take the eval lock, empty ``crawler_eval``, and yield the isolated store.
 
     ``dsn`` is the eval login's, which cannot create the schema: ``pipeline migrate``
-    does. Raises ``EvalBusy`` before any write when another eval holds the lock.
+    does. Raises ``OwnerLogin`` for a login that could drop real tables, and
+    ``EvalBusy`` when another eval holds the lock, both before any write.
     """
-    with connect(dsn) as lock_db:  # closing the session releases the advisory lock
+    # Closing this session releases the advisory lock.
+    with connect_limited(dsn, EVAL_DSN_ENV, "pipeline_eval") as lock_db:
         if not lock_db.try_lock(EVAL_LOCK):
             raise EvalBusy("another eval is running")
         if not has_schema(lock_db, EVAL_SCHEMA):

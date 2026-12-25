@@ -144,17 +144,23 @@ def connect(dsn: str, *, autocommit: bool = True) -> Store:
 
 
 def connect_app(dsn: str) -> Store:
-    """Open the session of a normal run, refusing a login that could drop tables.
+    """Open the session of a normal run (``PIPELINE_DSN``)."""
+    return connect_limited(dsn, "PIPELINE_DSN", "pipeline_app")
+
+
+def connect_limited(dsn: str, variable: str, login: str) -> Store:
+    """Open a session, refusing a login that could change or drop the real tables.
 
     The limited login is the layer behind parameterized queries, so a run without it
     stops instead of going on with one layer (constitution, Security layers).
+    ``variable`` and ``login`` only name what to fix in the message.
     """
     db = connect(dsn)
     try:
         if can_change_schema(db):
             raise OwnerLogin(
-                "PIPELINE_DSN can create and drop tables; use the pipeline_app login "
-                "instead (docs/security.md, database logins)"
+                f"{variable} can create or drop tables; use the {login} login instead "
+                "(docs/security.md, database logins)"
             )
     except BaseException:
         db.close()
@@ -240,8 +246,18 @@ def require_schema(db: Store) -> None:
 
 
 def can_change_schema(db: Store) -> bool:
-    """True when this login could create or drop tables, which no command needs."""
-    row = db.one("SELECT has_schema_privilege(current_schema(), 'CREATE')")
+    """True when this login could create or drop tables, which no command needs.
+
+    Dropping a table needs no right on the schema, only to own the table or the schema,
+    directly or through a role this login is a member of.
+    """
+    row = db.one(
+        "SELECT has_schema_privilege(n.oid, 'CREATE') "
+        "OR pg_has_role(n.nspowner, 'MEMBER') "
+        "OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = n.oid "
+        "AND pg_has_role(c.relowner, 'MEMBER')) "
+        "FROM pg_namespace n WHERE n.nspname = current_schema()"
+    )
     return bool(row and row[0])
 
 
@@ -271,15 +287,15 @@ def pipeline_version(repo_root: Path | None = None) -> str:
     """
     root = repo_root or Path(__file__).resolve().parent.parent
     sha = subprocess.run(
-        ["git", "rev-parse", "HEAD"],  # noqa: S607 - git's place differs by machine
+        ["/usr/bin/git", "rev-parse", "HEAD"],  # a full path: PATH does not choose
         cwd=root,
         capture_output=True,
         text=True,
         check=True,
     ).stdout.strip()
     status = subprocess.run(
-        [  # noqa: S607 - as above
-            "git",
+        [
+            "/usr/bin/git",
             "status",
             "--porcelain",
             "--",
