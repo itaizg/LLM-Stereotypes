@@ -1,7 +1,7 @@
-"""Two small encrypted PDFs for the guard and reader tests, kept as text.
+"""Small encrypted PDFs for the guard and reader tests, kept as text.
 
 The corpus guard refuses any committed file with a binary extension (``.pdf``) that is
-not an allowlisted open-licence sample. These two are synthetic, contain no exam
+not an allowlisted open-licence sample. These are synthetic, contain no exam
 content, and cannot be rebuilt here (no PDF writer is installed), so their exact bytes
 are stored as base64 and decoded on import.
 """
@@ -54,4 +54,28 @@ RESTRICTED_NO_PASSWORD: bytes = base64.b64decode(
     "MzYxMzIzMDM1MzkzMDMyNjUzOTY2MzEzMzM5NjQzMDMwMzk2NDMyMzQzMzM0PiA8NjYzMjMzMzAz"
     "MzMxNjUzMjYzMzM2MTMyMzAzNTM5MzAzMjY1Mzk2NjMxMzMzOTY0MzAzMDM5NjQzMjM0MzMzND4g"
     "XQovRW5jcnlwdCA2IDAgUgo+PgpzdGFydHhyZWYKNzA2CiUlRU9GCg=="
+)
+
+# opens with no password; a JavaScript action in an encrypted object stream
+ACTIVE_IN_ENCRYPTED_OBJECT_STREAM: bytes = base64.b64decode(
+    "JVBERi0xLjYKJb/3ov4KMSAwIG9iago8PCAvT3BlbkFjdGlvbiA1IDAgUiAvUGFnZXMgMyAwIFIg"
+    "L1R5cGUgL0NhdGFsb2cgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL09ialN0bSAvTGVuZ3Ro"
+    "IDE3NiAvRmlsdGVyIC9GbGF0ZURlY29kZSAvTiAzIC9GaXJzdCAxNSA+PgpzdHJlYW0K1msn6qKb"
+    "J/Ac9R+rPqllnfnHbzVg0Xnc/tTZEvY1QNMzFDRCRq8ktImeYI8uaFi2k2wbZ685XuZjAnDOS3OT"
+    "nGcrPMwhZSg07wsdnMf4ZEmpwG0mUaG68K5KwlzfFuK9DofdadcNyBnyR1uR2U80/loOiIV+nf8Q"
+    "93c/RMQGOv4J+UQQrtm5Vu5cjWN/EnwkW3ocN20Bc84cXfNOTWEuweypF/mURP10v2TC3WsM/s0K"
+    "ZW5kc3RyZWFtCmVuZG9iago2IDAgb2JqCjw8IC9MZW5ndGggMzIgL0ZpbHRlciAvRmxhdGVEZWNv"
+    "ZGUgPj4Kc3RyZWFtCmEBjDlDhOSHIQ/5ObuFfyLzncCfs5DKLumu8i7qHj21CmVuZHN0cmVhbQpl"
+    "bmRvYmoKNyAwIG9iago8PCAvQ0YgPDwgL1N0ZENGIDw8IC9BdXRoRXZlbnQgL0RvY09wZW4gL0NG"
+    "TSAvQUVTVjIgL0xlbmd0aCAxNiA+PiA+PiAvRmlsdGVyIC9TdGFuZGFyZCAvTGVuZ3RoIDEyOCAv"
+    "TyA8NzdiOGZiMDk4MDIyZDNhYjM0MjM3ZWE1NjQzYzA4NzEwZWE1MTIzZmM1Zjg4YmY5OTNhNjhj"
+    "Y2E1ZjEyYjQwZj4gL09FIDw+IC9QIC0xMDI4IC9SIDQgL1N0bUYgL1N0ZENGIC9TdHJGIC9TdGRD"
+    "RiAvVSA8OTcwYjRhODM4MjhhZDhkNDU2ZGUyZGQzMGE4OTE3ZGIwMDIxNDQ2OTkwYjllNDExNDA3"
+    "MWE0ZDkxMDQ5ODRjMT4gL1VFIDw+IC9WIDQgPj4KZW5kb2JqCjggMCBvYmoKPDwgL1R5cGUgL1hS"
+    "ZWYgL0xlbmd0aCA0MCAvRmlsdGVyIC9GbGF0ZURlY29kZSAvRGVjb2RlUGFybXMgPDwgL0NvbHVt"
+    "bnMgNCAvUHJlZGljdG9yIDEyID4+IC9XIFsgMSAyIDEgXSAvUm9vdCAxIDAgUiAvU2l6ZSA5IC9J"
+    "RCBbPDdhYTY5ZDMyYzU4YmQ2OWQ0YTMwNTQ2ZWIzNWE5ZDdkPjw3YWE2OWQzMmM1OGJkNjlkNGEz"
+    "MDU0NmViMzVhOWQ3ZD5dIC9FbmNyeXB0IDcgMCBSID4+CnN0cmVhbQp4nGNiAAImRgZ+BiYGBmcQ"
+    "awOIxcAIIf4zpv4DstKBYkw2DABAZwQhCmVuZHN0cmVhbQplbmRvYmoKc3RhcnR4cmVmCjc3OAol"
+    "JUVPRgo="
 )
