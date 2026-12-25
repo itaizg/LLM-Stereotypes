@@ -8,7 +8,7 @@ Two ways to run, with the same code location. The pool keeps one writer at a tim
 
 ```bash
 uv sync --extra pipeline --extra orchestration
-export PIPELINE_DSN="postgresql://pipeline:<password>@localhost:5432/pipeline"
+export PIPELINE_DSN="postgresql://pipeline_app:<password>@localhost:5432/pipeline"
 DAGSTER_HOME=$PWD/orchestration/dagster_home \
   uv run dagster dev -m exam_dagster.definitions -d orchestration
 ```
@@ -43,6 +43,7 @@ The venv and `DAGSTER_HOME` are group-writable, because compose runs the contain
 |---------|--------------|-------|
 | `postgres` (`postgres:17.6`) | `127.0.0.1:5432` | Creates the role and database `dagster` and the role and database `pipeline`. Each role owns only its database; `CONNECT` is revoked from `PUBLIC`. |
 | `dagster-init` | — | `dagster instance migrate`; exits 0. |
+| `pipeline-migrate` | — | `python -m pipeline migrate` as the owner login, the only service that holds it; exits 0. |
 | `dagster-webserver` | `127.0.0.1:3000` | UI and GraphQL API. Workspace `docker/workspace.yaml`. |
 | `dagster-daemon` | — | Executes backfills and the run queue. Holds `PIPELINE_DSN` and `ANTHROPIC_API_KEY`: the only service that does, because the runs it launches run the pipeline. |
 
@@ -56,7 +57,9 @@ location is a module in the same image.
 |----------|---------|
 | `DAGSTER_UID` | Mac user id (`id -u`), so files written to the mounted repository belong to the maintainer |
 | `DAGSTER_DB_PASSWORD` | password for the `dagster` role |
-| `PIPELINE_DB_PASSWORD` | password for the `pipeline` role |
+| `PIPELINE_DB_PASSWORD` | password for the `pipeline` role, which owns the tables; used by `pipeline-migrate` |
+| `PIPELINE_APP_DB_PASSWORD` | password for `pipeline_app`, the login runs use |
+| `PIPELINE_EVAL_DB_PASSWORD` | password for `pipeline_eval`, the login evals use |
 | `POSTGRES_ADMIN_PASSWORD` | superuser, used only by the init script. Without a separate superuser the `dagster` role would be one, and a superuser ignores `CONNECT` revokes. |
 | `ANTHROPIC_API_KEY` | optional; passed to the daemon for `translate` once that stage exists |
 
