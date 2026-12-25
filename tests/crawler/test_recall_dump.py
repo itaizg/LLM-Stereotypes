@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 import logging
 from collections.abc import Callable, Coroutine, Sequence
@@ -16,7 +17,7 @@ from crawler_fakes import FakeReserve, FakeResolver, VirtualClock
 from recall_fixtures import T0, Web, label, put, queries, search, url, urlset, write
 
 from crawler.cli import main
-from crawler.config import REJECTED_SAMPLE_SIZE
+from crawler.config import HUB_MAX_BYTES, REJECTED_SAMPLE_SIZE
 from crawler.evals.recall import dump as dump_module
 from crawler.evals.recall.dump import (
     DumpFailed,
@@ -1173,7 +1174,7 @@ def test_a_failure_on_one_host_stops_the_others_and_is_raised_as_itself(
         )
 
 
-def test_a_hub_page_of_any_size_is_read_to_its_last_link(world: World) -> None:
+def test_a_large_hub_page_is_read_to_its_last_link(world: World) -> None:
     filler = b"<p>" + b"x" * (3 * 1024 * 1024) + b"</p>"
     last = f"{ORIGIN}/media/pdf/sat-practice-test-9.pdf"
     body = filler + f'<a href="{last}">Practice test 9</a>'.encode()
@@ -1182,6 +1183,21 @@ def test_a_hub_page_of_any_size_is_read_to_its_last_link(world: World) -> None:
     recorded = asyncio.run(dump_module.record_hub(world.safe, RobotsCache(), hub, T0))
     assert recorded.outcome == "ok"
     assert [u for u, _ in recorded.links] == [last]
+
+
+def test_a_compressed_hub_page_that_fills_memory_is_refused_whole(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    link = f'<a href="{ORIGIN}/sat-practice-test-9.pdf">Practice test 9</a>'.encode()
+    bomb = gzip.compress(link + b" " * (HUB_MAX_BYTES + 1))
+    assert len(bomb) < 100_000
+    world.web.add(
+        LABELLED_HUB, bomb, **{"content-type": "text/html", "content-encoding": "gzip"}
+    )
+    hub = SelectedHub("sat", LABELLED_HUB, "e1_label", 1)
+    recorded = asyncio.run(dump_module.record_hub(world.safe, RobotsCache(), hub, T0))
+    assert (recorded.outcome, recorded.links) == ("unreachable", ())
+    assert "refused" in caplog.text
 
 
 def test_a_blocklisted_host_is_not_asked_for_robots_txt(world: World) -> None:

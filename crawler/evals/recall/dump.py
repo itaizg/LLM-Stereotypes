@@ -49,6 +49,7 @@ import yaml
 
 from crawler.config import (
     CC_MAX_REQUESTS_PER_RUN,
+    HUB_MAX_BYTES,
     HUB_TIMEOUT_S,
     REJECTED_SAMPLE_SIZE,
     SAMPLE_RETRIES,
@@ -700,9 +701,9 @@ async def record_hub(
     page, a server error that outlasts the retry and a refused address are
     ``unreachable``. The links are what the crawler's own page reader finds.
 
-    The page is read whole, with no size limit: E2 scores its links as the page's full
-    yield, so a cut page would look like missed files. A page that does not finish in
-    ``HUB_TIMEOUT_S`` is ``unreachable``, never a partial ``ok``.
+    The page is read whole: E2 scores its links as the page's full yield, so a cut page
+    would look like missed files. A page that does not finish in ``HUB_TIMEOUT_S`` or
+    passes ``HUB_MAX_BYTES`` is ``unreachable``, never a partial ``ok``.
     """
     clean, _ = redact_url(hub.url)
 
@@ -727,7 +728,7 @@ async def record_hub(
         try:
             response = await safe.get(
                 hub.url,
-                max_bytes=None,
+                max_bytes=HUB_MAX_BYTES,
                 timeout_s=HUB_TIMEOUT_S,
                 allow=robots.checker(safe),
             )
@@ -745,6 +746,9 @@ async def record_hub(
         if status == 403:
             return result("blocked", status)
         if not 200 <= status < 300:
+            return result("unreachable", status)
+        if response.truncated:
+            log.warning("hub %s: over %d bytes, refused", clean, HUB_MAX_BYTES)
             return result("unreachable", status)
         content_type = response.headers.get("content-type") or ""
         if detect_type(response.body, content_type) != "html":
