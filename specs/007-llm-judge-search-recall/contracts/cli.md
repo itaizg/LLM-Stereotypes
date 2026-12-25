@@ -15,7 +15,7 @@ Runs both classifiers over the reference labels, computes the report, and record
 | `--excerpt-chars N` | 2000 | page text per item |
 | `--high-target P` | 0.95 | FR-020 target, on the measured value (interval shown) |
 | `--recall-floor P` | 0.90 | gate (c) |
-| `--stability-items N` | 120 | FR-022 re-run size (0 turns it off; the report then says so) |
+| `--stability-items N` | 120 | FR-022 re-run size, a multiple of 3 because it is split evenly over the labels (0 turns it off; the report then says so) |
 | `--timeout S` | 120 | read timeout per request (the settings note, FR-017, may change the default) |
 | `--temperature-a X`, `--temperature-b X` | 0 | per-classifier temperature; `none` leaves it out of the request (some models ignore it or accept only their default). Recorded in `plan.json` and the report |
 | `--service-tier-a priority` | off | Gemini's priority tier (Tier 2 or 3 accounts, higher price). Shown in the plan, saved in `plan.json`, never sent to OpenAI |
@@ -43,6 +43,8 @@ With `--pages-only` it prints a different plan (host count, page-request count, 
 
 ## `crawler eval judge label`
 
+**Not built yet** (tasks T043 to T049): this is the agreed design, and the command is not registered.
+
 Runs both classifiers over unconfirmed index items. It records combined high-confidence verdicts, and queues the rest.
 
 | Flag | Default | Meaning |
@@ -64,5 +66,7 @@ Runs both classifiers over unconfirmed index items. It records combined high-con
 Exit codes as for `benchmark`, plus 9 = the run completed but recorded nothing because the gate, the carry-over setting or the stop rule refused it (advice only). Code 9 is new (`EXIT_ADVICE_ONLY` in `crawler/evals/recall/cli.py`); 4 stays `EXIT_BUSY`.
 
 ## `crawler eval label --web` (extended)
+
+**Not built yet** (tasks T033 to T042): the existing `--web` page works, without the views and flags below.
 
 The existing command, extended with the queue, recorded, spot-check, check-reference and report views ([review-page.md](review-page.md)). `--judge-run RUN_DIR` points it at the run whose verdicts and report it shows; default: the latest run under `results/crawler/evals/judge/`. It also takes `--spot-rate`, `--spot-min`, `--overturn-limit` and `--spot-seed`, with the same defaults as `judge label`.
