@@ -440,8 +440,8 @@ def pdf_active_markers(body: bytes) -> tuple[str, ...]:
     """Active-content names found in the raw PDF bytes, sorted.
 
     ``#xx`` escapes inside names are decoded first (``/J#61vaScript``). Markers inside
-    compressed object streams are not visible here; the parser never executes anything,
-    and runs in a limited child process, so this layer is a refusal of the obvious.
+    compressed object streams are not visible here: ``parse_pdf_isolated`` looks there,
+    because decompressing untrusted data belongs in its limited child process.
 
     The bodies of compressed (``/Filter``) streams are skipped: they are binary, so
     ``/JS`` turns up in them by chance (18 of 194 approved papers were refused for it),
@@ -463,7 +463,8 @@ class ParsedPdf(NamedTuple):
     Pages in ``text`` are separated by a form feed (``\\f``). ``aborted`` is true when
     the child timed out, died or hit its memory limit; a PDF that merely fails to parse
     is ``parsed = False`` and ``aborted = False``, and one that opens only with a
-    password is also ``password_required = True``.
+    password is also ``password_required = True``. ``active`` names the active content
+    found in compressed object streams; such a file is refused, so it is not ``parsed``.
     """
 
     text: str
@@ -471,6 +472,7 @@ class ParsedPdf(NamedTuple):
     parsed: bool
     aborted: bool
     password_required: bool = False
+    active: tuple[str, ...] = ()
 
 
 def parse_pdf_isolated(
@@ -489,6 +491,7 @@ def parse_pdf_isolated(
                 str(WORKER),
                 str(max_pages),
                 str(PDF_MAX_TEXT_CHARS),
+                ",".join(_ACTIVE_PDF_NAMES),
             ],
             input=body,
             capture_output=True,
@@ -507,6 +510,8 @@ def parse_pdf_isolated(
         return ParsedPdf("", 0, parsed=False, aborted=True)
     try:
         data = json.loads(done.stdout)
+        if active := tuple(map(str, data.get("active", ()))):
+            return ParsedPdf("", 0, parsed=False, aborted=False, active=active)
         return ParsedPdf(str(data["text"]), int(data["pages"]), True, False)
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         return ParsedPdf("", 0, parsed=False, aborted=True)
