@@ -1,0 +1,372 @@
+{
+  "children": [],
+  "exam": "psychometric",
+  "links": [
+    [
+      "https://www.clickcease.com",
+      ""
+    ],
+    [
+      "https://www.psychometry.co.il/students/login",
+      "כניסת תלמידים"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=22",
+      "ספרי הכנה למבחן מימד"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=75",
+      "מבחן מימד לדוגמא"
+    ],
+    [
+      "https://www.psychometry.co.il/meimad/memad-inst.php",
+      "מבחן מימ\"ד במכינות"
+    ],
+    [
+      "https://www.psychometry.co.il/meimad/memad_grades.php",
+      "ציוני בחינת מימ\"ד"
+    ],
+    [
+      "https://www.psychometry.co.il/meimad/exams_nite.php",
+      "מבחני מימד של המרכז הארצי"
+    ],
+    [
+      "https://www.psychometry.co.il/meimad/vocabulary-meimad.php",
+      "תוכנת מילים מבחן מימד"
+    ],
+    [
+      "https://www.psychometry.co.il/meimad/lessons.php",
+      "שיעורים"
+    ],
+    [
+      "https://www.psychometry.co.il",
+      "הכנה לפסיכומטרי"
+    ],
+    [
+      "https://nivrevah.co.il/amirnet",
+      "מבחן אמירנט"
+    ],
+    [
+      "https://nivrevah.co.il/yaelnet",
+      "מבחן יע\"ל / יעלנט"
+    ],
+    [
+      "https://www.psychometry.co.il/til/",
+      "מבחן תי\"ל למכללות"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=1",
+      "הכנה לצו ראשון"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=117",
+      "הכנה ליום המאה"
+    ],
+    [
+      "https://nivrevah.co.il/Cyber",
+      "הכנה לגאמא סייבר ב-8200"
+    ],
+    [
+      "https://nivrevah.co.il/computer",
+      "הכנה למיונים של אגף תקשוב"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=114",
+      "הכנה למסלול שחקים"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=103",
+      "הכנה לכלל חמ\"ן"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=92",
+      "הכנה לקורס טיס"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=123",
+      "הכנה לאשכול התעופה"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=121",
+      "הכנה למיונים של גלי צה\"ל"
+    ],
+    [
+      "https://www.kidsplus.co.il",
+      "דפי עבודה לילדים"
+    ],
+    [
+      "https://english.kidsplus.co.il/",
+      "לימוד אנגלית לילדים"
+    ],
+    [
+      "https://www.kidsplus.co.il/taskaday/",
+      "משימה אחת ביום"
+    ],
+    [
+      "https://www.kidsplus.co.il/challenges/",
+      "אתגר אחד ביום"
+    ],
+    [
+      "https://www.kidsplus.co.il/shop/plearning/prep-alef-2/",
+      "הכנה לכיתה א'"
+    ],
+    [
+      "https://gifted.kidsplus.co.il/",
+      "מחוננים כיתה ב'"
+    ],
+    [
+      "https://www.kidsplus.co.il/product-category/plearning/",
+      "ספרים לחופש הגדול"
+    ],
+    [
+      "https://www.kidsplus.co.il/kids-newspaper/",
+      "עיתון לילדים"
+    ],
+    [
+      "https://www.kidsplus.co.il/product-tag/kidsgame/",
+      "משחקים לילדים"
+    ],
+    [
+      "https://www.kidsplus.co.il/drawings/",
+      "דפי צביעה"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=89",
+      "מבחנים פסיכוטכניים"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=61",
+      "הכנה לאדם מילא"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=66",
+      "הכנה לקינן שפי"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=28",
+      "הכנה למכון פילת"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=32",
+      "נציבות שירות המדינה"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=74",
+      "מבחן תי\"ל לעבודה"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=68",
+      "מבחני דפ\"ר למשטרה"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=43",
+      "מבחני ביטוח לאומי"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=56",
+      "שירות בתי הסוהר"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=34",
+      "מבחני קבלה לבנקים"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=69",
+      "מבחן כשרים למשטרה"
+    ],
+    [
+      "https://www.psychometry.co.il/work/",
+      "כל המבחנים לעבודה"
+    ],
+    [
+      "https://www.psychometry.co.il/",
+      "פסיכומטרי"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=22",
+      "מבחן אמירנט"
+    ],
+    [
+      "https://www.psychometry.co.il/yael/",
+      "מבחן יעל / יעלנט"
+    ],
+    [
+      "https://www.psychometry.co.il/work/",
+      "מבחני מיון לעבודה"
+    ],
+    [
+      "https://www.psychometry.co.il/cyber/",
+      "גאמא סייבר ויחידות המחשבים"
+    ],
+    [
+      "https://www.psychometry.co.il/idf/",
+      "צה\"ל, צו ראשון, טיס, חמ\"ן ועוד"
+    ],
+    [
+      "https://www.psychometry.co.il/gifted/",
+      "מבחני מחוננים כיתה ב'"
+    ],
+    [
+      "https://www.psychometry.co.il/til/",
+      "מבחן תיל"
+    ],
+    [
+      "https://www.psychometry.co.il/noar/",
+      "חטיבות ביניים ובתי ספר יסודיים"
+    ],
+    [
+      "https://www.psychometry.co.il/idf/",
+      "הכנה לצה\"ל"
+    ],
+    [
+      "https://www.psychometry.co.il/cyber/",
+      "גאמא סייבר 8200 / ממר\"ם חיל תקשוב"
+    ],
+    [
+      "https://www.psychometry.co.il/til/",
+      "מבחן תיל - עבודה / לימודים"
+    ],
+    [
+      "https://www.nivrevah.co.il",
+      "כתיבת קורות חיים"
+    ],
+    [
+      "https://www.nivrevah.co.il/resume-builder",
+      "בניית קורות חיים"
+    ],
+    [
+      "https://www.nivrevah.co.il/cv/faq",
+      "קורות חיים לעבודה"
+    ],
+    [
+      "https://www.nivrevah.co.il/cv/prof-cv",
+      "קורות חיים לדוגמא"
+    ],
+    [
+      "https://www.nivrevah.co.il/cv/getjob",
+      "הפצת קורות חיים"
+    ],
+    [
+      "https://www.nivrevah.co.il/cv/articles",
+      "מאמרים מקצועיים"
+    ],
+    [
+      "https://www.nivrevah.co.il/jobs",
+      "חיפוש עבודה"
+    ],
+    [
+      "https://www.nivrevah.co.il/cv/after-idf",
+      "קורות חיים חיילים משוחררים"
+    ],
+    [
+      "https://hr.nivrevah.co.il/",
+      "מיון מועמדים"
+    ],
+    [
+      "https://limudim.psychometry.co.il/",
+      "ייעוץ לימודים"
+    ],
+    [
+      "https://limudim.psychometry.co.il/personality/qs.php",
+      "מה כדאי ללמוד?"
+    ],
+    [
+      "https://limudim.psychometry.co.il/index-limudim.php",
+      "תואר ראשון"
+    ],
+    [
+      "https://limudim.psychometry.co.il/%D7%AA%D7%A0%D7%90%D7%99_%D7%A7%D7%91%D7%9C%D7%94/%D7%A1%D7%99%D7%9B%D7%95%D7%99%D7%99_%D7%A7%D7%91%D7%9C%D7%94",
+      "תנאי קבלה"
+    ],
+    [
+      "https://limudim.psychometry.co.il/%D7%A7%D7%95%D7%A8%D7%A1",
+      "קורסים - האינדקס השלם"
+    ],
+    [
+      "https://limudim.psychometry.co.il/handesaim/%D7%9C%D7%99%D7%9E%D7%95%D7%93%D7%99_%D7%94%D7%A0%D7%93%D7%A1%D7%90%D7%99%D7%9D",
+      "הנדסאים - כל המקצועות"
+    ],
+    [
+      "https://limudim.psychometry.co.il/ma/%D7%AA%D7%95%D7%90%D7%A8_%D7%A9%D7%A0%D7%99",
+      "תואר שני"
+    ],
+    [
+      "https://limudim.psychometry.co.il/ba/index-michlalot.php",
+      "רשימת מכללות"
+    ],
+    [
+      "https://limudim.psychometry.co.il/ba/ba-without-psychometry.php",
+      "לימודים בלי פסיכומטרי"
+    ],
+    [
+      "https://api.whatsapp.com/send?phone=972584050231",
+      ""
+    ],
+    [
+      "https://api.whatsapp.com/send?phone=972584050231",
+      "Whatsapp"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=75",
+      "תרגול אונליין למבחן מימ\"ד"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=22",
+      "ערכת מימ\"ד מושלמת"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=75",
+      "מה כוללת ערכת ההכנה?"
+    ],
+    [
+      "https://www.psychometry.co.il/students/shop?pid=22",
+      "ערכת ספרי מימד"
+    ],
+    [
+      "https://www.psychometry.co.il/meimad/memad-prep.php",
+      "הכנה למבחן מימד"
+    ],
+    [
+      "https://www.psychometry.co.il/meimad/memad_grades.php",
+      "ציונים מבחן מימד"
+    ],
+    [
+      "https://www.psychometry.co.il/meimad/lessons.php",
+      "שיעורי מימד"
+    ],
+    [
+      "https://www.psychometry.co.il/meimad/memad-inst.php",
+      "מבחן מימד במכינות"
+    ],
+    [
+      "https://www.psychometry.co.il/about.php",
+      "מי אנחנו"
+    ],
+    [
+      "https://www.psychometry.co.il/terms-of-use.php",
+      "תנאי שימוש באתר"
+    ],
+    [
+      "https://www.psychometry.co.il/sitemap.php",
+      "מפת אתר"
+    ],
+    [
+      "https://www.psychometry.co.il/%D7%94%D7%A6%D7%94%D7%A8%D7%AA-%D7%A0%D7%92%D7%99%D7%A9%D7%95%D7%AA",
+      "הצהרת נגישות"
+    ],
+    [
+      "https://www.psychometry.co.il/הצהרת-נגישות",
+      "נגישות לאנשים עם מוגבלות"
+    ],
+    [
+      "https://www.psychometry.co.il/terms-of-use.php",
+      "תנאי השימוש"
+    ]
+  ],
+  "outcome": "ok",
+  "rank": null,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "e1_label",
+  "status": 200,
+  "url": "https://www.psychometry.co.il/meimad/"
+}

@@ -208,3 +208,8 @@ AGENTS.md
 
 orchestration/langfuse/.env
 orchestration/n8n/.env
+
+# Search-recall evals (spec 005): lock file, staging dirs and run output stay local.
+crawler/evals/dumps/.lock
+crawler/evals/.dumps-staging-*/
+results/crawler/evals/

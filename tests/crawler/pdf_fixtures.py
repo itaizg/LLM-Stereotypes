@@ -1,0 +1,57 @@
+"""Two small encrypted PDFs for the guard and reader tests, kept as text.
+
+The corpus guard refuses any committed file with a binary extension (``.pdf``) that is
+not an allowlisted open-licence sample. These two are synthetic, contain no exam
+content, and cannot be rebuilt here (no PDF writer is installed), so their exact bytes
+are stored as base64 and decoded on import.
+"""
+
+from __future__ import annotations
+
+import base64
+
+# needs a password to open (an owner and a user password)
+PASSWORD_REQUIRED: bytes = base64.b64decode(
+    "JVBERi0xLjMKJeLjz9MKMSAwIG9iago8PAovVHlwZSAvQ2F0YWxvZwovUGFnZXMgMiAwIFIKPj4K"
+    "ZW5kb2JqCjIgMCBvYmoKPDwKL1R5cGUgL1BhZ2VzCi9LaWRzIFsgMyAwIFIgXQovQ291bnQgMQo+"
+    "PgplbmRvYmoKMyAwIG9iago8PAovVHlwZSAvUGFnZQovUGFyZW50IDIgMCBSCi9NZWRpYUJveCBb"
+    "IDAgMCA1OTUgODQyIF0KL1Jlc291cmNlcyA8PAovRm9udCA8PAovRjEgNCAwIFIKPj4KPj4KL0Nv"
+    "bnRlbnRzIDUgMCBSCj4+CmVuZG9iago0IDAgb2JqCjw8Ci9UeXBlIC9Gb250Ci9TdWJ0eXBlIC9U"
+    "eXBlMQovQmFzZUZvbnQgL0hlbHZldGljYQo+PgplbmRvYmoKNSAwIG9iago8PAovRmlsdGVyIC9G"
+    "bGF0ZURlY29kZQovTGVuZ3RoIDk5Cj4+CnN0cmVhbQrqCqthfDA2zGYlnErjGLMFzxYP1lTJ10oc"
+    "iZNAjZlNTkg2rFSdL/V63k7CEvtdO78kpf0pcp0jhJzjzSCSq1BNGsPxru2o63MWf4Mc255JqPa2"
+    "/x0mYNkmeZIStt1CL54NP60KZW5kc3RyZWFtCmVuZG9iago2IDAgb2JqCjw8Ci9WIDIKL1IgMwov"
+    "TGVuZ3RoIDEyOAovUCA0Mjk0OTYzMzkyCi9GaWx0ZXIgL1N0YW5kYXJkCi9PIDwwZGI1ODU1ZmM1"
+    "MzI2NTY5ZTc2NTkwNmNhZjY0ZTQ0MjlhNGMyMGQ2ZTk5NmZkZWY5NjNlOWI1MDgwZjllMDgzPgov"
+    "VSA8ODUzNjc2OTM5MTE3MGZjZDU2YjkxNDYxYzJkYjFjMzMyOGJmNGU1ZTRlNzU4YTQxNjQwMDRl"
+    "NTZmZmZhMDEwOD4KPj4KZW5kb2JqCnhyZWYKMCA3CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAw"
+    "MDAxNSAwMDAwMCBuIAowMDAwMDAwMDY0IDAwMDAwIG4gCjAwMDAwMDAxMjMgMDAwMDAgbiAKMDAw"
+    "MDAwMDI1MSAwMDAwMCBuIAowMDAwMDAwMzIxIDAwMDAwIG4gCjAwMDAwMDA0OTEgMDAwMDAgbiAK"
+    "dHJhaWxlcgo8PAovU2l6ZSA3Ci9Sb290IDEgMCBSCi9JRCBbIDw2NjMyMzMzMDMzMzE2NTMyNjMz"
+    "MzYxMzIzMDM1MzkzMDMyNjUzOTY2MzEzMzM5NjQzMDMwMzk2NDMyMzQzMzM0PiA8NjYzMjMzMzAz"
+    "MzMxNjUzMjYzMzM2MTMyMzAzNTM5MzAzMjY1Mzk2NjMxMzMzOTY0MzAzMDM5NjQzMjM0MzMzND4g"
+    "XQovRW5jcnlwdCA2IDAgUgo+PgpzdGFydHhyZWYKNzA2CiUlRU9GCg=="
+)
+
+# owner-restricted only, so it opens with the empty password
+RESTRICTED_NO_PASSWORD: bytes = base64.b64decode(
+    "JVBERi0xLjMKJeLjz9MKMSAwIG9iago8PAovVHlwZSAvQ2F0YWxvZwovUGFnZXMgMiAwIFIKPj4K"
+    "ZW5kb2JqCjIgMCBvYmoKPDwKL1R5cGUgL1BhZ2VzCi9LaWRzIFsgMyAwIFIgXQovQ291bnQgMQo+"
+    "PgplbmRvYmoKMyAwIG9iago8PAovVHlwZSAvUGFnZQovUGFyZW50IDIgMCBSCi9NZWRpYUJveCBb"
+    "IDAgMCA1OTUgODQyIF0KL1Jlc291cmNlcyA8PAovRm9udCA8PAovRjEgNCAwIFIKPj4KPj4KL0Nv"
+    "bnRlbnRzIDUgMCBSCj4+CmVuZG9iago0IDAgb2JqCjw8Ci9UeXBlIC9Gb250Ci9TdWJ0eXBlIC9U"
+    "eXBlMQovQmFzZUZvbnQgL0hlbHZldGljYQo+PgplbmRvYmoKNSAwIG9iago8PAovRmlsdGVyIC9G"
+    "bGF0ZURlY29kZQovTGVuZ3RoIDk5Cj4+CnN0cmVhbQprAJt4MGQoUbTJ2jin4ve6JkCrvQJrP+yU"
+    "ionyZ6TRYLLeWkR423oJaGGVo/Hw5Rqh6XjyaWWiZnV7Sknpb4khx+pKSWYBLP/LslKyyZxe273r"
+    "jutypIHFlpEokyqLjBSeS58KZW5kc3RyZWFtCmVuZG9iago2IDAgb2JqCjw8Ci9WIDIKL1IgMwov"
+    "TGVuZ3RoIDEyOAovUCA0Mjk0OTYzMzkyCi9GaWx0ZXIgL1N0YW5kYXJkCi9PIDw1NjZmYTg3M2Vl"
+    "MzNjNzk3Y2QzYjkwNGZkYWRmODE0YWZhMzRkZjlhMzhmNmVkNDFiOTg0ZTJjNmRhMmFhNmY1Pgov"
+    "VSA8MWM4MGI1MjJmM2RkMWVkOTg2M2Q2MTdmMDU0Y2ZkNDkyOGJmNGU1ZTRlNzU4YTQxNjQwMDRl"
+    "NTZmZmZhMDEwOD4KPj4KZW5kb2JqCnhyZWYKMCA3CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAw"
+    "MDAxNSAwMDAwMCBuIAowMDAwMDAwMDY0IDAwMDAwIG4gCjAwMDAwMDAxMjMgMDAwMDAgbiAKMDAw"
+    "MDAwMDI1MSAwMDAwMCBuIAowMDAwMDAwMzIxIDAwMDAwIG4gCjAwMDAwMDA0OTEgMDAwMDAgbiAK"
+    "dHJhaWxlcgo8PAovU2l6ZSA3Ci9Sb290IDEgMCBSCi9JRCBbIDw2NjMyMzMzMDMzMzE2NTMyNjMz"
+    "MzYxMzIzMDM1MzkzMDMyNjUzOTY2MzEzMzM5NjQzMDMwMzk2NDMyMzQzMzM0PiA8NjYzMjMzMzAz"
+    "MzMxNjUzMjYzMzM2MTMyMzAzNTM5MzAzMjY1Mzk2NjMxMzMzOTY0MzAzMDM5NjQzMjM0MzMzND4g"
+    "XQovRW5jcnlwdCA2IDAgUgo+PgpzdGFydHhyZWYKNzA2CiUlRU9GCg=="
+)

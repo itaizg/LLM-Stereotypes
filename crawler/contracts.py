@@ -18,7 +18,7 @@ import re
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
@@ -245,7 +245,9 @@ def redact_url(url: str) -> str:
     query = "&".join(
         f"{quote(name, safe='-._~')}=***" if _SENSITIVE_PARAM.match(name) else raw
         for raw, name in (
-            (pair, pair.partition("=")[0]) for pair in parts.query.split("&") if pair
+            (pair, unquote(pair.partition("=")[0]))
+            for pair in parts.query.split("&")
+            if pair
         )
     )
     return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))

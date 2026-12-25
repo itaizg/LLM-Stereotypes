@@ -1,0 +1,102 @@
+{
+  "children": [
+    "https://www.dnc.ac.jp/kyotsu/",
+    "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/index.html",
+    "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_honshiken_mondai.html",
+    "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_honsiken_seikai.html",
+    "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_tuisaishiken_mondai.html",
+    "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_tuisaisiken_seikai.html",
+    "https://www.dnc.ac.jp/kyotsu/kakomondai/r7/index.html",
+    "https://www.dnc.ac.jp/kyotsu/kakomondai/r7/r7_honshiken_mondai.html",
+    "https://www.dnc.ac.jp/kyotsu/kakomondai/r7/r7_honsiken_seikai.html",
+    "https://www.dnc.ac.jp/kyotsu/kakomondai/r7/r7_tuisaishiken_mondai.html",
+    "https://www.dnc.ac.jp/kyotsu/kakomondai/r7/r7_tuisaisiken_seikai.html",
+    "https://www.dnc.ac.jp/kyotsu/kako_shiken_jouhou/r7/r7_kentoujoukyou/r7mondai.html",
+    "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/index.html",
+    "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/r6_honshiken_mondai.html",
+    "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/r6_honsiken_seikai.html",
+    "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/r6_tuisaishiken_mondai.html",
+    "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/r6_tuisaisiken_seikai.html"
+  ],
+  "exam": "common_test",
+  "links": [
+    [
+      "https://www.dnc.ac.jp/",
+      "大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/",
+      "大学入学共通テスト"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/index.html",
+      "令和8年度試験の問題・正解"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_honshiken_mondai.html",
+      "令和8年度 本試験の問題"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_honsiken_seikai.html",
+      "令和8年度 本試験の正解"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_tuisaishiken_mondai.html",
+      "令和8年度 追・再試験の問題"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_tuisaisiken_seikai.html",
+      "令和8年度 追・再試験の正解"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r7/index.html",
+      "令和7年度試験の問題・正解"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r7/r7_honshiken_mondai.html",
+      "令和7年度 本試験の問題"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r7/r7_honsiken_seikai.html",
+      "令和7年度 本試験の正解"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r7/r7_tuisaishiken_mondai.html",
+      "令和7年度 追・再試験の問題"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r7/r7_tuisaisiken_seikai.html",
+      "令和7年度 追・再試験の正解"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kako_shiken_jouhou/r7/r7_kentoujoukyou/r7mondai.html",
+      "令和7年度試験の問題作成の方向性、試作問題等"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/index.html",
+      "令和6年度試験の問題・正解"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/r6_honshiken_mondai.html",
+      "令和6年度 本試験の問題"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/r6_honsiken_seikai.html",
+      "令和6年度 本試験の正解"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/r6_tuisaishiken_mondai.html",
+      "令和6年度 追・再試験の問題"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/r6_tuisaisiken_seikai.html",
+      "令和6年度 追・再試験の正解"
+    ]
+  ],
+  "outcome": "ok",
+  "rank": 1,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "e1_label",
+  "status": 200,
+  "url": "https://www.dnc.ac.jp/kyotsu/kakomondai/"
+}

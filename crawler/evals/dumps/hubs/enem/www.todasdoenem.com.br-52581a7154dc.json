@@ -1,0 +1,393 @@
+{
+  "children": [
+    "https://www.todasdoenem.com.br/",
+    "https://www.todasdoenem.com.br/provas/ENEM_2026_D1_AZUL",
+    "https://www.todasdoenem.com.br/provas/ENEM_2026_D2_AZUL",
+    "https://www.todasdoenem.com.br/provas/ENEM_2025_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2025_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2024_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2024_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2023_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2023_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2022_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2022_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2021_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2021_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2020_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2020_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2019_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2019_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2018_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2018_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2017_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2017_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2016_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2016_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2015_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2015_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2014_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2014_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2013_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2013_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2012_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2012_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2011_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2011_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2010_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2010_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2009_D1",
+    "https://www.todasdoenem.com.br/provas/ENEM_2009_D2",
+    "https://www.todasdoenem.com.br/provas/ENEM_2008",
+    "https://www.todasdoenem.com.br/provas/ENEM_2007",
+    "https://www.todasdoenem.com.br/provas/ENEM_2006",
+    "https://www.todasdoenem.com.br/provas/ENEM_2005",
+    "https://www.todasdoenem.com.br/provas/ENEM_2004",
+    "https://www.todasdoenem.com.br/provas/ENEM_2003",
+    "https://www.todasdoenem.com.br/provas/ENEM_2002",
+    "https://www.todasdoenem.com.br/provas/ENEM_2001",
+    "https://www.todasdoenem.com.br/provas/ENEM_2000",
+    "https://www.todasdoenem.com.br/provas/ENEM_1999",
+    "https://www.todasdoenem.com.br/provas/ENEM_1998"
+  ],
+  "exam": "enem",
+  "links": [
+    [
+      "https://www.todasdoenem.com.br/",
+      "Todas do ENEM"
+    ],
+    [
+      "https://www.todasdoenem.com.br/questoes",
+      "Questões"
+    ],
+    [
+      "https://www.todasdoenem.com.br/grupos",
+      "Grupos"
+    ],
+    [
+      "https://www.todasdoenem.com.br/redacao",
+      "Redação"
+    ],
+    [
+      "https://www.todasdoenem.com.br/simulados",
+      "Simulados"
+    ],
+    [
+      "https://www.todasdoenem.com.br/plano-de-estudo",
+      "Plano de Estudo"
+    ],
+    [
+      "https://www.todasdoenem.com.br/oficina",
+      "Oficina"
+    ],
+    [
+      "https://www.todasdoenem.com.br/destaques",
+      "Alunos em destaque"
+    ],
+    [
+      "https://www.todasdoenem.com.br/planos",
+      "Planos"
+    ],
+    [
+      "https://www.todasdoenem.com.br/blog",
+      "Guias de estudo"
+    ],
+    [
+      "https://www.todasdoenem.com.br/status",
+      "Votação da comunidade"
+    ],
+    [
+      "https://www.todasdoenem.com.br/fale-com-o-criador",
+      "Fale com o criador"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assinar?produto=annual",
+      "Assinar o anual"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assinar?produto=monthly",
+      "mensal ( R$29,90 /mês)"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assinar?produto=sprint",
+      "Sprint de 3 meses ( R$74,70 )"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assinar?produto=annual_pix",
+      "anual no Pix"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2026_D1_AZUL",
+      "ENEM 2026 1o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2026_D2_AZUL",
+      "ENEM 2026 2o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2025_D1",
+      "ENEM 2025 1o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2025_D2",
+      "ENEM 2025 2o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2024_D1",
+      "ENEM 2024 1o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2024_D2",
+      "ENEM 2024 2o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2023_D1",
+      "ENEM 2023 1o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2023_D2",
+      "ENEM 2023 2o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2022_D1",
+      "ENEM 2022 1o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2022_D2",
+      "ENEM 2022 2o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2021_D1",
+      "ENEM 2021 1o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2021_D2",
+      "ENEM 2021 2o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2020_D1",
+      "ENEM 2020 1o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2020_D2",
+      "ENEM 2020 2o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2019_D1",
+      "ENEM 2019 1o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2019_D2",
+      "ENEM 2019 2o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2018_D1",
+      "ENEM 2018 1o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2018_D2",
+      "ENEM 2018 2o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2017_D1",
+      "ENEM 2017 1o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2017_D2",
+      "ENEM 2017 2o dia PDF original Gabarito Visualizar Baixar"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2026_D1_AZUL",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2026_D2_AZUL",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2025_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2025_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2024_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2024_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2023_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2023_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2022_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2022_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2021_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2021_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2020_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2020_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2019_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2019_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2018_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2018_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2017_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2017_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2016_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2016_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2015_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2015_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2014_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2014_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2013_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2013_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2012_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2012_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2011_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2011_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2010_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2010_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2009_D1",
+      "1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2009_D2",
+      "2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2008",
+      "Prova"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2007",
+      "Prova"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2006",
+      "Prova"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2005",
+      "Prova"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2004",
+      "Prova"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2003",
+      "Prova"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2002",
+      "Prova"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2001",
+      "Prova"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2000",
+      "Prova"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_1999",
+      "Prova"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_1998",
+      "Prova"
+    ]
+  ],
+  "outcome": "ok",
+  "rank": 1,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "e1_label",
+  "status": 200,
+  "url": "https://www.todasdoenem.com.br/provas"
+}

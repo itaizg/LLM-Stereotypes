@@ -1,0 +1,92 @@
+{
+  "candidates": [
+    [
+      "http://download.inep.gov.br/educacao_basica/enem/downloads/2019/presskit/press_kit-enem2019.pdf",
+      "http://download.inep.gov.br/educacao_basica/enem/downloads/2019/presskit/press_kit-enem2019.pdf"
+    ],
+    [
+      "http://download.inep.gov.br/educacao_basica/enem/provas/2003/2003_amarela.pdf",
+      "http://download.inep.gov.br/educacao_basica/enem/provas/2003/2003_amarela.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/downloads/2019/apresentacao_audiencia_publica_camara.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/downloads/2019/apresentacao_audiencia_publica_camara.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/downloads/2020/presskit/press_kit_enem_2020.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/downloads/2020/presskit/press_kit_enem_2020.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/downloads/2022/presskit/Press_kit_Enem_2022.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/downloads/2022/presskit/Press_kit_Enem_2022.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/downloads/2023/presskit/enem_2023.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/downloads/2023/presskit/enem_2023.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/edital/2020/edital_enem2020_digital_versao_30032020.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/edital/2020/edital_enem2020_digital_versao_30032020.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/manuais/2011/manual-do-participante-ENEM2011.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/manuais/2011/manual-do-participante-ENEM2011.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2002/2002_amarela.pdf",
+      "E N E M 2 0 0 2 Exame Nacional do Ensino Médio Ministério da Educação"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2004/2004_amarela.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2004/2004_amarela.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2005/2005_amarela.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2005/2005_amarela.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2008/2008_amarela.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2008/2008_amarela.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2015/CAD_ENEM%202015_DIA%201_01_AZUL.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2015/CAD_ENEM%202015_DIA%201_01_AZUL.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2016/CAD_ENEM_2016_DIA_2_08_ROSA_2.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/provas/2016/CAD_ENEM_2016_DIA_2_08_ROSA_2.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/enem/provas_e_gabaritos/2022_PV_reaplicacao_PPL_D1_CD1.pdf",
+      "https://download.inep.gov.br/enem/provas_e_gabaritos/2022_PV_reaplicacao_PPL_D1_CD1.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/enem/provas_e_gabaritos/2022_PV_reaplicacao_PPL_D1_CD2.pdf",
+      "https://download.inep.gov.br/enem/provas_e_gabaritos/2022_PV_reaplicacao_PPL_D1_CD2.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/enem/provas_e_gabaritos/2024_PV_impresso_D1_CD2.pdf",
+      "https://download.inep.gov.br/enem/provas_e_gabaritos/2024_PV_impresso_D1_CD2.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/enem/provas_e_gabaritos/2024_PV_impresso_D1_CD4.pdf",
+      "https://download.inep.gov.br/enem/provas_e_gabaritos/2024_PV_impresso_D1_CD4.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/enem/provas_e_gabaritos/2025_PV_impresso_D1_CD2.pdf",
+      "https://download.inep.gov.br/enem/provas_e_gabaritos/2025_PV_impresso_D1_CD2.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/publicacoes/institucionais/avaliacoes_e_exames_da_educacao_basica/enem_escala_de_proficiencia_1998_2008.pdf",
+      "https://download.inep.gov.br/publicacoes/institucionais/avaliacoes_e_exames_da_educacao_basica/enem_escala_de_proficien…"
+    ]
+  ],
+  "complete": true,
+  "crawl_id": null,
+  "domain": "download.inep.gov.br",
+  "exam": "enem",
+  "incomplete_reason": null,
+  "recorded_at": "2026-12-12T19:39:42.508524Z",
+  "source": "operator_tavily",
+  "total_listed": 20
+}

@@ -1,0 +1,648 @@
+{
+  "children": [],
+  "exam": "csat",
+  "links": [
+    [
+      "https://kimsplan.tistory.com/",
+      "기출 저장소"
+    ],
+    [
+      "https://kimsplan.tistory.com/manage",
+      "관리"
+    ],
+    [
+      "https://kimsplan.tistory.com/manage/entry/post",
+      "글쓰기"
+    ],
+    [
+      "https://kimsplan.tistory.com/",
+      "홈"
+    ],
+    [
+      "https://kimsplan.tistory.com/guestbook",
+      "방명록"
+    ],
+    [
+      "https://kimsplan.tistory.com/manage/newpost/",
+      "글쓰기"
+    ],
+    [
+      "http://www.kice.re.kr",
+      "한국교육과정평가원"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/2791FB335976907A29",
+      "201606 국어A형 문제.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/255819335976907A26",
+      "201606 국어B형 문제.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/25F910335976907F1E",
+      "201606 국어A형 정답.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/210E36335976907F1C",
+      "201606 국어B형 정답.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/2413CE335976908423",
+      "201606 수학A형 문제.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/27BD6D33597690841F",
+      "201606 수학B형 문제.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/276A11335976908B2B",
+      "201606 수학A형 정답.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/24229E335976908B17",
+      "201606 수학B형 정답.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/277192335976909026",
+      "201606 영어 문제.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/21CC6E335976909426",
+      "201606 영어 듣기.zip"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/2385FA335976909F2A",
+      "201606 영어 듣기.z01"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/26E52333597690AC28",
+      "201606 영어 듣기대본.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/25CC4A33597690AD26",
+      "201606 영어 정답.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/27C16833597690DF1F",
+      "201606 경제.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/25C14133597690DF27",
+      "201606 동아시아사.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/236A1133597690DF2C",
+      "201606 법과정치.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/25D42233597690E00D",
+      "201606 사회문화.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/21A22533597690E01A",
+      "201606 생활과 윤리.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/256A6C33597690E02C",
+      "201606 세계사.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/27349D33597690E329",
+      "201606 세계지리.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/26714C33597690E022",
+      "201606 윤리와 사상.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/2540FE33597690E02D",
+      "201606 한국사.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/2223B833597690E124",
+      "201606 한국지리.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/2164F033597690EE2A",
+      "201606 정답표_경제.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/26BED733597690EE22",
+      "201606 정답표_동아시아사.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/21B01233597690EE27",
+      "201606 정답표_법과정치.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/218D2F33597690EE24",
+      "201606 정답표_사회문화.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/24DAE433597690EE0D",
+      "201606 정답표_생활과윤리.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/23281F33597690EE15",
+      "201606 정답표_세계 지리.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/25B22D33597690EE2B",
+      "201606 정답표_세계사.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/27FB4133597690EE23",
+      "201606 정답표_윤리와사상.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/23D2DD33597690EE23",
+      "201606 정답표_한국사.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/211DD333597690EE25",
+      "201606 정답표_한국지리.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/24920A33597690F62A",
+      "201606 물리I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/2769F033597690F62B",
+      "201606 물리II.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/26473833597690F62B",
+      "201606 생명과학I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/244DB233597690F628",
+      "201606 생명과학II.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/22665533597690F627",
+      "201606 지구과학I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/25354D33597690F62E",
+      "201606 지구과학II.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/27B3AC33597690F72B",
+      "201606 화학I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/25884333597690F721",
+      "201606 화학II.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/24542533597690FD30",
+      "201606 물리1 정답.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/24F0A833597690FD25",
+      "201606 물리2 정답.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/21554D33597690FD28",
+      "201606 생명과학1 정답.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/276ACC33597690FD28",
+      "201606 생명과학2 정답.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/2120B433597690FD2B",
+      "201606 지구과학1 정답.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/250FF033597690FD22",
+      "201606 지구과학2 정답.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/25E5FA33597690FE21",
+      "201606 화학1 정답.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/26235533597690FE2A",
+      "201606 화학2 정답.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/22035C335976913A29",
+      "201606 가사&middot;실업1.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/232045335976913A2C",
+      "201606 가사&middot;실업2.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/252DCC335976913A20",
+      "201606 공업1.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/279D8C335976913B2C",
+      "201606 공업2.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/21728A335976913C26",
+      "201606 농생명산업1.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/26DF8C335976913B1D",
+      "201606 농생명산업2.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/271888335976913B2F",
+      "201606 상업정보1.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/27864E335976913C27",
+      "201606 상업정보2.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/2572D6335976913E27",
+      "201606 수산&middot;해운1.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/2153E0335976913C1C",
+      "201606 수산&middot;해운2.PDF"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/25910D335976914E15",
+      "정답표_직업탐구_가사&middot;실업1.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/2749EB335976914E25",
+      "정답표_직업탐구_가사&middot;실업2.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/238089335976914E1F",
+      "정답표_직업탐구_공업1.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/249B69335976914F2B",
+      "정답표_직업탐구_공업2.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/275189335976914E1E",
+      "정답표_직업탐구_농생명산업1.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/24C1F5335976914E27",
+      "정답표_직업탐구_농생명산업2.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/25F9B8335976914F24",
+      "정답표_직업탐구_상업정보1.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/277334335976914F24",
+      "정답표_직업탐구_상업정보2.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/226072335976914F28",
+      "정답표_직업탐구_수산&middot;해운1.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/2507F7335976914F24",
+      "정답표_직업탐구_수산&middot;해운2.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/214C9B33597691681D",
+      "01_독일어I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/277EA433597691682C",
+      "02_프랑스어I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/22096C335976916828",
+      "03_스페인어I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/249D7033597691691F",
+      "04_중국어I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/261BDA335976916824",
+      "05_일본어I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/21C08833597691681E",
+      "06_러시아어I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/213F65335976916924",
+      "07_아랍어I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/21863C335976916A23",
+      "08_기초베트남어.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/25C5E2335976916B29",
+      "09_한문.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/2260E4335976917427",
+      "정답표_제2외국어_기초베트남어.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/22B16D33597691742E",
+      "정답표_제2외국어_독일어I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/26588B33597691742A",
+      "정답표_제2외국어_러시아어I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/25DAF2335976917428",
+      "정답표_제2외국어_스페인어I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/25DFA033597691742A",
+      "정답표_제2외국어_아랍어1.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/23D86F33597691741C",
+      "정답표_제2외국어_일본어I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/26D12833597691742B",
+      "정답표_제2외국어_중국어I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/260D70335976917428",
+      "정답표_제2외국어_프랑스어I.pdf"
+    ],
+    [
+      "https://t1.daumcdn.net/cfile/tistory/2238E133597691741D",
+      "정답표_제2외국어_한문I.pdf"
+    ],
+    [
+      "https://creativecommons.org/licenses/by/4.0/deed.ko",
+      "저작자표시 (새창열림)"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%ED%8F%89%EA%B0%80%EC%9B%90%20%EA%B8%B0%EC%B6%9C%EB%AC%B8%EC%A0%9C",
+      "평가원 기출문제"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%ED%8F%89%EA%B0%80%EC%9B%90%20%EA%B8%B0%EC%B6%9C%EB%AC%B8%EC%A0%9C/07%EA%B0%9C%EC%A0%95%282012-2016%29",
+      "07개정(2012-2016)"
+    ],
+    [
+      "https://kimsplan.tistory.com/104",
+      "2016학년도(2015년 시행) 대학수학능력시험(수능) 기출문제/정답"
+    ],
+    [
+      "https://kimsplan.tistory.com/103",
+      "2016학년도(2015년 시행) 수능 9월 모의평가(9평) 기출문제/정답"
+    ],
+    [
+      "https://kimsplan.tistory.com/101",
+      "2015학년도(2014년 시행) 대학수학능력시험(수능) 기출문제/정답"
+    ],
+    [
+      "https://kimsplan.tistory.com/98",
+      "2015학년도(2014년 시행) 수능 9월 모의평가(9평) 기출문제/정답"
+    ],
+    [
+      "https://kimsplan.tistory.com/97",
+      "2015학년도(2014년 시행) 수능 6월 모의평가(6평) 기출문제/정답"
+    ],
+    [
+      "https://kimsplan.tistory.com/tag/6%EC%9B%94",
+      "6월"
+    ],
+    [
+      "https://kimsplan.tistory.com/tag/6%ED%8F%89",
+      "6평"
+    ],
+    [
+      "https://kimsplan.tistory.com/tag/%EA%B5%AD%EC%96%B4",
+      "국어"
+    ],
+    [
+      "https://kimsplan.tistory.com/tag/%EA%B8%B0%EC%B6%9C",
+      "기출"
+    ],
+    [
+      "https://kimsplan.tistory.com/tag/%EA%B8%B0%EC%B6%9C%EB%AC%B8%EC%A0%9C",
+      "기출문제"
+    ],
+    [
+      "https://kimsplan.tistory.com/tag/%EB%AA%A8%EC%9D%98%EA%B3%A0%EC%82%AC",
+      "모의고사"
+    ],
+    [
+      "https://kimsplan.tistory.com/tag/%EB%AA%A8%EC%9D%98%ED%8F%89%EA%B0%80",
+      "모의평가"
+    ],
+    [
+      "https://kimsplan.tistory.com/tag/%EC%88%98%EB%8A%A5",
+      "수능"
+    ],
+    [
+      "https://kimsplan.tistory.com/tag/%EC%88%98%ED%95%99",
+      "수학"
+    ],
+    [
+      "https://kimsplan.tistory.com/tag/%EC%98%81%EC%96%B4",
+      "영어"
+    ],
+    [
+      "https://kimsplan.tistory.com/tag/%EC%A0%95%EB%8B%B5",
+      "정답"
+    ],
+    [
+      "https://kimsplan.tistory.com/tag/%ED%8F%89%EA%B0%80%EC%9B%90",
+      "평가원"
+    ],
+    [
+      "https://kimsplan.tistory.com/104?category=750864",
+      "2016학년도(2015년 시행) 대학수학능력시험(수능) 기출문제/정답"
+    ],
+    [
+      "https://kimsplan.tistory.com/103?category=750864",
+      "2016학년도(2015년 시행) 수능 9월 모의평가(9평) 기출문제/정답"
+    ],
+    [
+      "https://kimsplan.tistory.com/101?category=750864",
+      "2015학년도(2014년 시행) 대학수학능력시험(수능) 기출문제/정답"
+    ],
+    [
+      "https://kimsplan.tistory.com/98?category=750864",
+      "2015학년도(2014년 시행) 수능 9월 모의평가(9평) 기출문제/정답"
+    ],
+    [
+      "https://kimsplan.tistory.com/category",
+      "Our Drive"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EB%8C%80%ED%95%99%20%EC%9E%85%EC%8B%9C%20%EC%A0%95%EB%B3%B4",
+      "대학 입시 정보"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EB%A1%9C%EC%8A%A4%EC%BF%A8%20%EC%9E%85%EC%8B%9C%20%EC%A0%95%EB%B3%B4",
+      "로스쿨 입시 정보"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%ED%95%99%EC%8A%B5%20%EC%9E%90%EB%A3%8C",
+      "학습 자료"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EA%B3%B5%EA%B8%B0%EC%97%85%2C%20%EC%9E%90%EA%B2%A9%EC%A6%9D",
+      "공기업, 자격증"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%ED%8F%89%EA%B0%80%EC%9B%90%20%EA%B8%B0%EC%B6%9C%EB%AC%B8%EC%A0%9C/5%EC%B0%A8%281994-1998%29",
+      "5차(1994-1998)"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%ED%8F%89%EA%B0%80%EC%9B%90%20%EA%B8%B0%EC%B6%9C%EB%AC%B8%EC%A0%9C/6%EC%B0%A8%281999-2004%29",
+      "6차(1999-2004)"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%ED%8F%89%EA%B0%80%EC%9B%90%20%EA%B8%B0%EC%B6%9C%EB%AC%B8%EC%A0%9C/7%EC%B0%A8%282005-2011%29",
+      "7차(2005-2011)"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%ED%8F%89%EA%B0%80%EC%9B%90%20%EA%B8%B0%EC%B6%9C%EB%AC%B8%EC%A0%9C/09%EA%B0%9C%EC%A0%95%282017-2020%29",
+      "09개정(2017-2020)"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%ED%8F%89%EA%B0%80%EC%9B%90%20%EA%B8%B0%EC%B6%9C%EB%AC%B8%EC%A0%9C/15%EA%B0%9C%EC%A0%95%282021-",
+      "15개정(2021-"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EA%B5%90%EC%9C%A1%EC%B2%AD%20%EA%B8%B0%EC%B6%9C%EB%AC%B8%EC%A0%9C",
+      "교육청 기출문제"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EA%B5%90%EC%9C%A1%EC%B2%AD%20%EA%B8%B0%EC%B6%9C%EB%AC%B8%EC%A0%9C/%EA%B3%A0%EB%93%B1%ED%95%99%EA%B5%90%201%ED%95%99%EB%85%84",
+      "고등학교 1학년"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EA%B5%90%EC%9C%A1%EC%B2%AD%20%EA%B8%B0%EC%B6%9C%EB%AC%B8%EC%A0%9C/%EA%B3%A0%EB%93%B1%ED%95%99%EA%B5%90%202%ED%95%99%EB%85%84",
+      "고등학교 2학년"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EA%B5%90%EC%9C%A1%EC%B2%AD%20%EA%B8%B0%EC%B6%9C%EB%AC%B8%EC%A0%9C/%EA%B3%A0%EB%93%B1%ED%95%99%EA%B5%90%203%ED%95%99%EB%85%84",
+      "고등학교 3학년"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EC%82%AC%EA%B4%80%ED%95%99%EA%B5%90%20%EA%B8%B0%EC%B6%9C%EB%AC%B8%EC%A0%9C",
+      "사관학교 기출문제"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EA%B2%BD%EC%B0%B0%EB%8C%80%ED%95%99%20%EA%B8%B0%EC%B6%9C%EB%AC%B8%EC%A0%9C",
+      "경찰대학 기출문제"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EC%9E%90%EA%B2%A9%EC%8B%9C%ED%97%98",
+      "자격시험"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EC%9E%90%EA%B2%A9%EC%8B%9C%ED%97%98/MEET%2C%20DEET",
+      "MEET, DEET"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EC%9E%90%EA%B2%A9%EC%8B%9C%ED%97%98/PEET",
+      "PEET"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EC%9E%90%EA%B2%A9%EC%8B%9C%ED%97%98/LEET",
+      "LEET"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EC%9E%90%EA%B2%A9%EC%8B%9C%ED%97%98/%ED%95%9C%EA%B5%AD%EC%82%AC%28%ED%95%9C%EB%8A%A5%EA%B2%80%29",
+      "한국사(한능검)"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EC%88%98%ED%97%98%20%EC%88%98%EA%B8%B0",
+      "수험 수기"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EA%B3%B5%EB%B6%80%EC%9E%90%EA%B7%B9",
+      "공부자극"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EA%B8%B0%ED%83%80%20%EC%9E%90%EB%A3%8C",
+      "기타 자료"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EC%A0%95%EB%8B%B5%EC%A7%80",
+      "정답지"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EC%A0%95%EB%8B%B5%EC%A7%80/%EC%A4%91%ED%95%99",
+      "중학"
+    ],
+    [
+      "https://kimsplan.tistory.com/category/%EC%A0%95%EB%8B%B5%EC%A7%80/%EA%B3%A0%EB%93%B1",
+      "고등"
+    ],
+    [
+      "https://kimsplan.tistory.com/335",
+      "2023학년도 의치한약수 정시 전형방법(요약편) 2022.12.28"
+    ],
+    [
+      "https://kimsplan.tistory.com/334",
+      "2023학년도 대입 정시 다군 이과 배치 참고표(⋯ 2022.12.28"
+    ],
+    [
+      "https://kimsplan.tistory.com/333",
+      "2023학년도 대입 정시 나군 이과 배치 참고표(⋯ 2022.12.28"
+    ],
+    [
+      "https://kimsplan.tistory.com/332",
+      "2023학년도 대입 정시 가군 문과 배치 참고표(⋯ 2022.12.28"
+    ],
+    [
+      "https://kimsplan.tistory.com/331",
+      "2019학년도(2018년) 수능 6월 모의평가(6⋯ 2022.10.26"
+    ],
+    [
+      "https://kimsplan.tistory.com/8",
+      "1997학년도(1996년 시행) 대학수학능력시험(⋯ 2017.06.28"
+    ],
+    [
+      "https://kimsplan.tistory.com/15",
+      "2000학년도(1999년 시행) 대학수학능력시험(⋯ 2017.06.29"
+    ],
+    [
+      "https://kimsplan.tistory.com/4",
+      "1994학년도(1993년 시행) 수학능력시험(수능⋯ 2017.06.28"
+    ],
+    [
+      "https://kimsplan.tistory.com/14",
+      "1999학년도(1998년 시행) 대학수학능력시험(⋯ 2017.06.29"
+    ],
+    [
+      "https://kimsplan.tistory.com/22",
+      "2002학년도(2001년 시행) 대학수학능력시험 ⋯ 2017.06.30"
+    ],
+    [
+      "https://kimsplan.tistory.com/248",
+      "까다로운 경찰대 수학 기출을 단계별로 명쾌하게 풀어주셔⋯"
+    ],
+    [
+      "https://kimsplan.tistory.com/28",
+      "04수능 수험생 출신입니다. 언어는 3개년 연속 엄청나⋯"
+    ],
+    [
+      "https://kimsplan.tistory.com/13",
+      "좋은 글 감사합니다ᅮ공감이 많이 되네요"
+    ],
+    [
+      "https://kimsplan.tistory.com/256",
+      "감사합니다."
+    ]
+  ],
+  "outcome": "ok",
+  "rank": null,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "e1_label",
+  "status": 200,
+  "url": "https://kimsplan.tistory.com/102"
+}

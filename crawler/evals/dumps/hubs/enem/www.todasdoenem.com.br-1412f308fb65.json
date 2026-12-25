@@ -1,0 +1,148 @@
+{
+  "children": [],
+  "exam": "enem",
+  "links": [
+    [
+      "https://www.todasdoenem.com.br/",
+      "Todas do ENEM"
+    ],
+    [
+      "https://www.todasdoenem.com.br/questoes",
+      "Questões"
+    ],
+    [
+      "https://www.todasdoenem.com.br/grupos",
+      "Grupos"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas",
+      "Provas"
+    ],
+    [
+      "https://www.todasdoenem.com.br/redacao",
+      "Redação"
+    ],
+    [
+      "https://www.todasdoenem.com.br/simulados",
+      "Simulados"
+    ],
+    [
+      "https://www.todasdoenem.com.br/plano-de-estudo",
+      "Plano de Estudo"
+    ],
+    [
+      "https://www.todasdoenem.com.br/oficina",
+      "Oficina"
+    ],
+    [
+      "https://www.todasdoenem.com.br/destaques",
+      "Alunos em destaque"
+    ],
+    [
+      "https://www.todasdoenem.com.br/planos",
+      "Planos"
+    ],
+    [
+      "https://www.todasdoenem.com.br/blog",
+      "Guias de estudo"
+    ],
+    [
+      "https://www.todasdoenem.com.br/status",
+      "Votação da comunidade"
+    ],
+    [
+      "https://www.todasdoenem.com.br/fale-com-o-criador",
+      "Fale com o criador"
+    ],
+    [
+      "https://hmauacrtvesutfbmogyo.supabase.co/storage/v1/object/public/proofs/2023_PV_impresso_D1_CD1.pdf?download=ENEM_2023_1o_dia_prova.pdf",
+      "Baixar prova"
+    ],
+    [
+      "https://hmauacrtvesutfbmogyo.supabase.co/storage/v1/object/public/proofs/2023_GB_impresso_D1_CD1.pdf?download=ENEM_2023_1o_dia_gabarito.pdf",
+      "Baixar gabarito"
+    ],
+    [
+      "https://hmauacrtvesutfbmogyo.supabase.co/storage/v1/object/public/proofs/2023_PV_impresso_D1_CD1.pdf",
+      "Abrir PDF"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/interpretacao-textual",
+      "Interpretação Textual · Português"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/literatura",
+      "Literatura · Literatura"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/arte-e-cultura",
+      "Arte e Cultura · Artes"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/interpretacao-textual",
+      "Interpretação Textual · Inglês"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/linguagem-literaria",
+      "Linguagem Literária · Literatura"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/esporte",
+      "Esporte · Educação Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/economia-e-globalizacao",
+      "Economia e Globalização · Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/geopolitica",
+      "Geopolítica · Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/historia-do-brasil",
+      "História do Brasil · História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/populacao-e-urbanizacao",
+      "População e Urbanização · Geografia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/brasil-republica",
+      "Brasil República · História"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/etica",
+      "Ética · Filosofia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/planos",
+      "Conhecer o Rumo à Aprovação"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2023_D2",
+      "ENEM 2023 — 2o dia (com gabarito)"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2024_D1",
+      "ENEM 2024 — 1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2024_D2",
+      "ENEM 2024 — 2o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2022_D1",
+      "ENEM 2022 — 1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2022_D2",
+      "ENEM 2022 — 2o dia"
+    ]
+  ],
+  "outcome": "ok",
+  "rank": null,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "e1_label",
+  "status": 200,
+  "url": "https://www.todasdoenem.com.br/provas/ENEM_2023_D1"
+}

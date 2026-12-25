@@ -1,0 +1,496 @@
+{
+  "children": [],
+  "exam": "enem",
+  "links": [
+    [
+      "https://www.todasdoenem.com.br/",
+      "Todas do ENEM"
+    ],
+    [
+      "https://www.todasdoenem.com.br/questoes",
+      "Questões"
+    ],
+    [
+      "https://www.todasdoenem.com.br/grupos",
+      "Grupos"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas",
+      "Provas"
+    ],
+    [
+      "https://www.todasdoenem.com.br/redacao",
+      "Redação"
+    ],
+    [
+      "https://www.todasdoenem.com.br/simulados",
+      "Simulados"
+    ],
+    [
+      "https://www.todasdoenem.com.br/plano-de-estudo",
+      "Plano de Estudo"
+    ],
+    [
+      "https://www.todasdoenem.com.br/oficina",
+      "Oficina"
+    ],
+    [
+      "https://www.todasdoenem.com.br/destaques",
+      "Alunos em destaque"
+    ],
+    [
+      "https://www.todasdoenem.com.br/planos",
+      "Planos"
+    ],
+    [
+      "https://www.todasdoenem.com.br/blog",
+      "Guias de estudo"
+    ],
+    [
+      "https://www.todasdoenem.com.br/status",
+      "Votação da comunidade"
+    ],
+    [
+      "https://www.todasdoenem.com.br/fale-com-o-criador",
+      "Fale com o criador"
+    ],
+    [
+      "https://hmauacrtvesutfbmogyo.supabase.co/storage/v1/object/public/proofs/2026_PV_impresso_D2_CD7.pdf?download=ENEM_2026_2o_dia_prova.pdf",
+      "Baixar prova"
+    ],
+    [
+      "https://hmauacrtvesutfbmogyo.supabase.co/storage/v1/object/public/proofs/2026_GB_impresso_D2_CD7.pdf?download=ENEM_2026_2o_dia_gabarito.pdf",
+      "Baixar gabarito"
+    ],
+    [
+      "https://hmauacrtvesutfbmogyo.supabase.co/storage/v1/object/public/proofs/2026_PV_impresso_D2_CD7.pdf",
+      "Abrir PDF"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/ecologia",
+      "Ecologia · Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/quimica-geral",
+      "Química Geral · Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/energia-e-trabalho",
+      "Energia e Trabalho · Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/biotecnologia",
+      "Biotecnologia · Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/quimica-organica",
+      "Química Orgânica · Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/geometria",
+      "Geometria"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/estatistica-e-probabilidade",
+      "Estatística e Probabilidade"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/grandezas-e-medidas",
+      "Grandezas e Medidas"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/funcoes",
+      "Funções"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/razao-e-proporcao",
+      "Razão e Proporção"
+    ],
+    [
+      "https://www.todasdoenem.com.br/assuntos/combinatoria",
+      "Combinatória"
+    ],
+    [
+      "https://www.todasdoenem.com.br/questoes?anos=2026",
+      "Resolver questões de 2026"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q91",
+      "Questão 91 Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q92",
+      "Questão 92 Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q93",
+      "Questão 93 Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q94",
+      "Questão 94 Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q95",
+      "Questão 95 Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q96",
+      "Questão 96 Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q97",
+      "Questão 97 Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q98",
+      "Questão 98 Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q99",
+      "Questão 99 Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q100",
+      "Questão 100 Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q101",
+      "Questão 101 Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q102",
+      "Questão 102 Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q103",
+      "Questão 103 Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q104",
+      "Questão 104 Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q105",
+      "Questão 105 Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q106",
+      "Questão 106 Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q107",
+      "Questão 107 Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q108",
+      "Questão 108 Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q109",
+      "Questão 109 Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q110",
+      "Questão 110 Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q111",
+      "Questão 111 Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q112",
+      "Questão 112 Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q113",
+      "Questão 113 Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q114",
+      "Questão 114 Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q115",
+      "Questão 115 Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q116",
+      "Questão 116 Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q117",
+      "Questão 117 Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q118",
+      "Questão 118 Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q119",
+      "Questão 119 Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q120",
+      "Questão 120 Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q121",
+      "Questão 121 Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q122",
+      "Questão 122 Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q123",
+      "Questão 123 Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q124",
+      "Questão 124 Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q125",
+      "Questão 125 Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q126",
+      "Questão 126 Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q127",
+      "Questão 127 Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q128",
+      "Questão 128 Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q129",
+      "Questão 129 Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q130",
+      "Questão 130 Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q131",
+      "Questão 131 Biologia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q132",
+      "Questão 132 Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q133",
+      "Questão 133 Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q134",
+      "Questão 134 Física"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_CI_Q135",
+      "Questão 135 Química"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q136",
+      "Questão 136 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q137",
+      "Questão 137 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q138",
+      "Questão 138 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q139",
+      "Questão 139 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q140",
+      "Questão 140 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q141",
+      "Questão 141 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q142",
+      "Questão 142 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q143",
+      "Questão 143 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q144",
+      "Questão 144 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q145",
+      "Questão 145 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q146",
+      "Questão 146 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q147",
+      "Questão 147 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q148",
+      "Questão 148 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q149",
+      "Questão 149 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q150",
+      "Questão 150 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q151",
+      "Questão 151 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q152",
+      "Questão 152 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q153",
+      "Questão 153 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q154",
+      "Questão 154 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q155",
+      "Questão 155 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q156",
+      "Questão 156 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q157",
+      "Questão 157 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q158",
+      "Questão 158 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q159",
+      "Questão 159 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q160",
+      "Questão 160 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q161",
+      "Questão 161 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q162",
+      "Questão 162 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q163",
+      "Questão 163 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q164",
+      "Questão 164 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q165",
+      "Questão 165 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q166",
+      "Questão 166 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q167",
+      "Questão 167 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q168",
+      "Questão 168 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q169",
+      "Questão 169 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q170",
+      "Questão 170 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q171",
+      "Questão 171 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q172",
+      "Questão 172 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q173",
+      "Questão 173 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q174",
+      "Questão 174 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q175",
+      "Questão 175 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q176",
+      "Questão 176 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q177",
+      "Questão 177 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q178",
+      "Questão 178 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q179",
+      "Questão 179 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/ENEM_2026_D2_MA_Q180",
+      "Questão 180 Matemática"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2026_D1_AZUL",
+      "ENEM 2026 — 1o dia (com gabarito)"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2025_D1",
+      "ENEM 2025 — 1o dia"
+    ],
+    [
+      "https://www.todasdoenem.com.br/provas/ENEM_2025_D2",
+      "ENEM 2025 — 2o dia"
+    ]
+  ],
+  "outcome": "ok",
+  "rank": null,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "e1_label",
+  "status": 200,
+  "url": "https://www.todasdoenem.com.br/provas/ENEM_2026_D2_AZUL"
+}

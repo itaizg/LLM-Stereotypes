@@ -1,0 +1,40 @@
+{
+  "children": [],
+  "exam": "common_test",
+  "links": [
+    [
+      "https://jena-academy.com/",
+      ""
+    ],
+    [
+      "https://booking.jena-academy.com/r/kyotsu-japanese-seminar",
+      "参加を申し込む"
+    ],
+    [
+      "https://booking.jena-academy.com/r/kyotsu-japanese-seminar",
+      "参加日を選んで申し込む(カード決済)"
+    ],
+    [
+      "https://jena-academy.com/inquiry/",
+      "フォームで問い合わせる"
+    ],
+    [
+      "https://jena-academy.com/kyotsu-kakomon/",
+      "共通テスト過去問(無料PDF)"
+    ],
+    [
+      "https://maps.app.goo.gl/heLmy3ynivVjDVg19",
+      "Google Mapで見る"
+    ],
+    [
+      "https://jena-academy.com/",
+      "イエナアカデミー トップページ"
+    ]
+  ],
+  "outcome": "ok",
+  "rank": null,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "e1_label",
+  "status": 200,
+  "url": "https://jena-academy.com/kyotsu-japanese-test-seminar/"
+}

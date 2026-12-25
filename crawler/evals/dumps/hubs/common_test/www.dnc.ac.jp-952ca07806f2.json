@@ -1,0 +1,172 @@
+{
+  "children": [],
+  "exam": "common_test",
+  "links": [
+    [
+      "https://www.dnc.ac.jp/",
+      "大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/",
+      "大学入学共通テスト"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/",
+      "過去3年分の試験問題"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/",
+      "令和6年度試験の問題・正解"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004337.pdf&n=R6_%E5%9B%BD%E8%AA%9E_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "国語 (21.2 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004347.pdf&n=R6_%E7%89%A9%E7%90%86%E5%9F%BA%E7%A4%8E_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "物理基礎 (43.9 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004345.pdf&n=R6_%E5%8C%96%E5%AD%A6%E5%9F%BA%E7%A4%8E_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "化学基礎 (44.7 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004346.pdf&n=R6_%E5%8C%96%E5%AD%A6%E5%9F%BA%E7%A4%8E_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E5%95%8F%E9%A1%8C%E8%A8%82%E6%AD%A3.pdf",
+      "化学基礎問題訂正 (44.8 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004349.pdf&n=R6_%E7%94%9F%E7%89%A9%E5%9F%BA%E7%A4%8E_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "生物基礎 (47.2 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004348.pdf&n=R6_%E5%9C%B0%E5%AD%A6%E5%9F%BA%E7%A4%8E_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "地学基礎 (37.5 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004330.pdf&n=R6_%E4%B8%96%E7%95%8C%E5%8F%B2A_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "世界史A (22.5 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004331.pdf&n=R6_%E4%B8%96%E7%95%8C%E5%8F%B2%EF%BC%A2_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "世界史B (22.7 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004328.pdf&n=R6_%E6%97%A5%E6%9C%AC%E5%8F%B2A_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "日本史A (22.6 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004329.pdf&n=R6_%E6%97%A5%E6%9C%AC%E5%8F%B2%EF%BC%A2_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "日本史B (22.6 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004326.pdf&n=R6_%E5%9C%B0%E7%90%86A_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "地理A (22.5 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004327.pdf&n=R6_%E5%9C%B0%E7%90%86%EF%BC%A2_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "地理B (22.4 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004356.pdf&n=R6_%E7%89%A9%E7%90%86_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "物理 (36.8 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004355.pdf&n=R6_%E7%89%A9%E7%90%86_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E5%95%8F%E9%A1%8C%E8%A8%82%E6%AD%A3.pdf",
+      "物理問題訂正 (51.9 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004352.pdf&n=R6_%E5%8C%96%E5%AD%A6_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "化学 (38.3 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004353.pdf&n=R6_%E7%94%9F%E7%89%A9_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "生物 (50.1 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004354.pdf&n=R6_%E5%9C%B0%E5%AD%A6_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "地学 (40.8 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004336.pdf&n=R6_%E6%94%BF%E6%B2%BB%E3%83%BB%E7%B5%8C%E6%B8%88_%E5%80%AB%E7%90%86%EF%BC%8C%E6%94%BF%E6%B2%BB%E3%83%BB%E7%B5%8C%E6%B8%88_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E5%95%8F%E9%A1%8C%E8%A8%82%E6%AD%A3.pdf",
+      "政治・経済、 倫理,政治・経済問題訂正 (64.5 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004334.pdf&n=R6_%E7%8F%BE%E4%BB%A3%E7%A4%BE%E4%BC%9A_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "現代社会 (23.1 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004333.pdf&n=R6_%E5%80%AB%E7%90%86_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "倫理 (23.2 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004335.pdf&n=R6_%E6%94%BF%E6%B2%BB%E3%83%BB%E7%B5%8C%E6%B8%88_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "政治・経済 (23.1 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004332.pdf&n=R6_%E5%80%AB%E7%90%86%EF%BC%8C%E6%94%BF%E6%B2%BB%E3%83%BB%E7%B5%8C%E6%B8%88_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "倫理,政治・経済 (23.2 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004339.pdf&n=R6_%E8%8B%B1%E8%AA%9E%E3%83%AA%E3%83%BC%E3%83%87%E3%82%A3%E3%83%B3%E3%82%B0_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "リーディング (27.9 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004341.pdf&n=R6_%E8%8B%B1%E8%AA%9E%E3%83%AA%E3%82%B9%E3%83%8B%E3%83%B3%E3%82%B0_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "リスニング (26.0 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/662/abm00004343.mp3",
+      "音量調整用音声"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/662/abm00004344.mp3",
+      "音声問題"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004342.pdf&n=R6_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E3%82%B9%E3%82%AF%E3%83%AA%E3%83%97%E3%83%88.pdf",
+      "スクリプト (176.4 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004350.pdf&n=R6_%E6%95%B0%E5%AD%A6%E2%85%A0_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "数学I (14.6 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004351.pdf&n=R6_%E6%95%B0%E5%AD%A6%E2%85%A0A_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "数学I・数学A (15.2 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004340.pdf&n=R6_%E3%83%89%E3%82%A4%E3%83%84%E8%AA%9E_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "ドイツ語 (27.4 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004338.pdf&n=R6_%E4%B8%AD%E5%9B%BD%E8%AA%9E_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "中国語 (28.0 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004358.pdf&n=R6_%E6%95%B0%E5%AD%A6%E2%85%A1_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "数学II (15.0 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004357.pdf&n=R6_%E6%95%B0%E5%AD%A6%E2%85%A1%EF%BC%A2_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "数学II・数学B (15.7 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004360.pdf&n=R6_%E7%B0%BF%E8%A8%98%E3%83%BB%E4%BC%9A%E8%A8%88_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "簿記・会計 (58.7 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004359.pdf&n=R6_%E6%83%85%E5%A0%B1%E9%96%A2%E4%BF%82%E5%9F%BA%E7%A4%8E_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E6%AD%A3%E8%A7%A3.pdf",
+      "情報関係基礎 (32.2 KB)"
+    ],
+    [
+      "https://www.dnc.ac.jp/albums/abm.php?d=662&f=abm00004361.pdf&n=R6_%E6%83%85%E5%A0%B1%E9%96%A2%E4%BF%82%E5%9F%BA%E7%A4%8E_%E8%BF%BD%E8%A9%A6%E9%A8%93%E3%81%AE%E8%A3%9C%E8%B6%B3%E8%AA%AC%E6%98%8E.pdf",
+      "情報関係基礎補足説明 (494.0 KB)"
+    ]
+  ],
+  "outcome": "ok",
+  "rank": null,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "e1_label",
+  "status": 200,
+  "url": "https://www.dnc.ac.jp/kyotsu/kakomondai/r6/r6_tuisaisiken_seikai.html"
+}

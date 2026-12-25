@@ -1,0 +1,11 @@
+{
+  "candidates": [],
+  "complete": false,
+  "crawl_id": null,
+  "domain": "www.gov.br",
+  "exam": "enem",
+  "incomplete_reason": "blocked: http_403",
+  "recorded_at": "2026-12-12T19:39:42.508524Z",
+  "source": "sitemap",
+  "total_listed": 0
+}

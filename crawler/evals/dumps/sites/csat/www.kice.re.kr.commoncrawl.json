@@ -1,0 +1,11 @@
+{
+  "candidates": [],
+  "complete": false,
+  "crawl_id": "CC-MAIN-2026-47",
+  "domain": "www.kice.re.kr",
+  "exam": "csat",
+  "incomplete_reason": "http_502",
+  "recorded_at": "2026-12-12T19:39:42.508524Z",
+  "source": "commoncrawl",
+  "total_listed": 0
+}

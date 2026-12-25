@@ -1,0 +1,18 @@
+# Test fixture: confirmed label definitions with the six worked examples (2 per label).
+# These are invented URLs for tests, not the real worked examples of the repo.
+labels:
+  exam_file: A past or practice paper, or its answer key, for the exam searched for.
+  hub: A page that lists or links the exam's past papers on the same site.
+  irrelevant: Anything else, including pages about another exam.
+rules:
+  - Judge each item against the exam it was searched for.
+  - A near miss, such as another test, is irrelevant.
+  - A page whose exam files are only on another site is irrelevant.
+examples:
+  - {exam: sat, url: "https://satsuite.collegeboard.org/media/pdf/ex-paper.pdf", label: exam_file, why: the paper itself}
+  - {exam: sat, url: "https://satsuite.collegeboard.org/media/pdf/ex-key.pdf", label: exam_file, why: its answer key}
+  - {exam: sat, url: "https://satsuite.collegeboard.org/practice/ex-hub", label: hub, why: lists the practice tests}
+  - {exam: sat, url: "https://satsuite.collegeboard.org/practice/ex-hub-two", label: hub, why: links the papers}
+  - {exam: sat, url: "https://forum.example/ex-thread", label: irrelevant, why: files only on another site}
+  - {exam: sat, url: "https://prep.example/ex-guide", label: irrelevant, why: a different test}
+owner_confirmed: true

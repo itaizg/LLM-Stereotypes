@@ -1,0 +1,44 @@
+{
+  "children": [],
+  "exam": "common_test",
+  "links": [
+    [
+      "https://www.dnc.ac.jp/",
+      "大学入試センター"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/",
+      "大学入学共通テスト"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/",
+      "過去3年分の試験問題"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/",
+      "令和8年度試験の問題・正解"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_honshiken_mondai.html",
+      "令和8年度 本試験の問題"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_honsiken_seikai.html",
+      "令和8年度 本試験の正解"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_tuisaishiken_mondai.html",
+      "令和8年度 追・再試験の問題"
+    ],
+    [
+      "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/r8_tuisaisiken_seikai.html",
+      "令和8年度 追・再試験の正解"
+    ]
+  ],
+  "outcome": "ok",
+  "rank": null,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "e1_label",
+  "status": 200,
+  "url": "https://www.dnc.ac.jp/kyotsu/kakomondai/r8/index.html"
+}

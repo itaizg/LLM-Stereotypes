@@ -1,0 +1,68 @@
+{
+  "candidates": [
+    [
+      "https://suneung.re.kr/boardCnts/list.do?amp=&amp=&amp=&boardID=1500229&m=0301&s=suneung&searchStr=",
+      "한국교육과정평가원 대학수학능력시험 홈페이지"
+    ],
+    [
+      "https://suneung.re.kr/boardCnts/list.do?boardID=1500233&m=0402&s=suneung&searchStr=",
+      "한국교육과정평가원 대학수학능력시험 홈페이지"
+    ],
+    [
+      "https://suneung.re.kr/boardCnts/list.do?boardID=1500236&m=0403&s=suneung",
+      "한국교육과정평가원 대학수학능력시험 홈페이지"
+    ],
+    [
+      "https://www.suneung.re.kr/boardCnts/list.do?boardID=1500234&m=0403&s=suneung",
+      "대학수학능력시험 과거 기출문제"
+    ],
+    [
+      "https://www.suneung.re.kr/boardCnts/list.do?boardID=1500234&m=0403&s=suneung&searchStr=",
+      "수능 기출문제"
+    ],
+    [
+      "https://www.suneung.re.kr/boardCnts/list.do?type=default&page=14&prntLev=0&prntBoardID=0&C06=&boardID=1500236&C05=&C04=&C03=&searchType=S&C02=&C01=&prntBoardSeq=0",
+      "한국교육과정평가원 대학수학능력시험 홈페이지"
+    ],
+    [
+      "https://www.suneung.re.kr/boardCnts/list.do?type=default&page=43&m=0301&s=suneung&boardID=1500229",
+      "한국교육과정평가원 대학수학능력시험 홈페이지"
+    ],
+    [
+      "https://www.suneung.re.kr/boardCnts/view.do?boardID=1500229&boardSeq=5087972&lev=0&m=0301",
+      "한국교육과정평가원 대학수학능력시험 홈페이지"
+    ],
+    [
+      "https://www.suneung.re.kr/boardCnts/view.do?boardID=1500234&boardSeq=3014708&lev=0&m=030301",
+      "한국교육과정평가원 대학수학능력시험 홈페이지"
+    ],
+    [
+      "https://www.suneung.re.kr/boardCnts/view.do?boardID=1500234&boardSeq=3022257&lev=0&m=030301",
+      "한국교육과정평가원 대학수학능력시험 홈페이지"
+    ],
+    [
+      "https://www.suneung.re.kr/boardCnts/view.do?boardID=1500234&boardSeq=3029609&lev=0&m=030301",
+      "한국교육과정평가원 대학수학능력시험 홈페이지"
+    ],
+    [
+      "https://www.suneung.re.kr/boardCnts/view.do?boardID=1500234&boardSeq=5086091&lev=0&m=0403&searchType=S&statusYN=W&page=1&s=suneung",
+      "2024 수능 영어 답지"
+    ],
+    [
+      "https://www.suneung.re.kr/main.do;jsessionid=B4E9DC506338ABDCE7DCB60DDDA2714A.instance2?s=suneung",
+      "한국교육과정평가원 대학수학능력시험"
+    ],
+    [
+      "https://www.suneung.re.kr/sub/info.do?m=0401&s=suneung",
+      "한국교육과정평가원 대학수학능력시험 홈페이지"
+    ]
+  ],
+  "complete": true,
+  "crawl_id": null,
+  "domain": "www.suneung.re.kr",
+  "exam": "csat",
+  "incomplete_reason": null,
+  "recorded_at": "2026-12-12T19:39:42.508524Z",
+  "source": "operator_brave",
+  "total_listed": 14
+}

@@ -1,0 +1,92 @@
+{
+  "candidates": [
+    [
+      "https://satsuite.collegeboard.org/media/pdf/digital-sat-sample-questions.pdf",
+      "Digital SAT Sample Questions and Explanations"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/psat-nmsqt-practice-test-1.pdf",
+      "PSAT NMSQT Practice Test #1 - SAT Suite of Assessments"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-quick-start-guide.pdf",
+      "SAT Practice Quick Start Guide"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-10-answers-digital.pdf",
+      "The SAT® Practice Test #10 ANSWER EXPLANATIONS"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-10-digital.pdf",
+      "SAT Practice Test #10 – SAT Suite | College Board"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-11-answers-digital.pdf",
+      "The SAT® Practice Test #11 Answer Explanations"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-11-digital.pdf",
+      "SAT Practice Test #11 – SAT Suite | College Board"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-4-answers-digital.pdf",
+      "The SAT® Practice Test #4 ANSWER EXPLANATIONS"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-4-digital.pdf",
+      "SAT Practice Test #4 – SAT Suite | College Board"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-5-digital.pdf",
+      "SAT Practice Test #5 – SAT Suite | College Board"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-6-digital.pdf",
+      "SAT Practice Test #6 – SAT Suite | College Board"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-7-answers-digital.pdf",
+      "The SAT® Practice Test #7 ANSWER EXPLANATIONS"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-7-digital.pdf",
+      "SAT Practice Test #7 – SAT Suite | College Board"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-8-answers-digital.pdf",
+      "The SAT® Practice Test #8 ANSWER EXPLANATIONS"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-8-digital.pdf",
+      "SAT Practice Test #8 – SAT Suite | College Board"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/sat-practice-test-9-digital.pdf",
+      "The SAT® Practice Test #9"
+    ],
+    [
+      "https://satsuite.collegeboard.org/media/pdf/scoring-sat-practice-test-10-digital.pdf",
+      "Scoring Your Paper SAT Practice Test #10"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice",
+      "SAT Suite Practice and Preparation – College Board"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/practice-tests/bluebook",
+      "Full-Length Digital Practice Tests on Bluebook – SAT Suite | College Board"
+    ],
+    [
+      "https://satsuite.collegeboard.org/practice/practice-tests/paper",
+      "Full-Length SAT and PSAT Paper Practice Tests – SAT Suite | College Board"
+    ]
+  ],
+  "complete": true,
+  "crawl_id": null,
+  "domain": "satsuite.collegeboard.org",
+  "exam": "sat",
+  "incomplete_reason": null,
+  "recorded_at": "2026-12-12T19:39:42.508524Z",
+  "source": "operator_tavily",
+  "total_listed": 20
+}

@@ -1,0 +1,88 @@
+{
+  "candidates": [
+    [
+      "http://download.inep.gov.br/educacao_basica/enem/downloads/2019/presskit/press_kit-enem2019.pdf",
+      "http://download.inep.gov.br/educacao_basica/enem/downloads/2019/presskit/press_kit-enem2019.pdf"
+    ],
+    [
+      "http://download.inep.gov.br/educacao_basica/enem/edital/2015/edital_enem_2015.pdf",
+      "http://download.inep.gov.br/educacao_basica/enem/edital/2015/edital_enem_2015.pdf"
+    ],
+    [
+      "https://debasi.ines.gov.br/enem",
+      "Instituto Nacional de Educação de Surdos - ENEM"
+    ],
+    [
+      "https://download.inep.gov.br/download/enem/2007/cartilha_enem2007.pdf",
+      "https://download.inep.gov.br/download/enem/2007/cartilha_enem2007.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/downloads/2020/presskit/press_kit_enem_2020.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/downloads/2020/presskit/press_kit_enem_2020.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/downloads/2022/presskit/Press_kit_Enem_2022.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/downloads/2022/presskit/Press_kit_Enem_2022.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/downloads/2023/presskit/enem_2023.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/downloads/2023/presskit/enem_2023.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/edital/2020/edital_enem2020_digital.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/edital/2020/edital_enem2020_digital.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/edital/2020/edital_enem2020_digital_versao_30032020.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/edital/2020/edital_enem2020_digital_versao_30032020.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/educacao_basica/enem/ppl/2019/edital/edital_n84_27082019.pdf",
+      "https://download.inep.gov.br/educacao_basica/enem/ppl/2019/edital/edital_n84_27082019.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/enem/edital_52_de_23_de_maio_de_2025.pdf",
+      "https://download.inep.gov.br/enem/edital_52_de_23_de_maio_de_2025.pdf"
+    ],
+    [
+      "https://download.inep.gov.br/publicacoes/institucionais/avaliacoes_e_exames_da_educacao_basica/enem_exame_nacional_do_ensino_medio_documento_basico_2002.pdf",
+      "https://download.inep.gov.br/publicacoes/institucionais/avaliacoes_e_exames_da_educacao_basica/enem_exame_nacional_do_e…"
+    ],
+    [
+      "https://educa.ibge.gov.br/jovens/materias-especiais/22657-ibge-no-enem.html",
+      "IBGE no ENEM | Educa | Jovens - IBGE"
+    ],
+    [
+      "https://educa.ibge.gov.br/jovens/materias-especiais/23058-o-ibge-no-enem.html",
+      "O IBGE no ENEM | Educa | Jovens - IBGE"
+    ],
+    [
+      "https://portal.mec.gov.br/arquivos/pdf/enem_revista.pdf",
+      "https://portal.mec.gov.br/arquivos/pdf/enem_revista.pdf"
+    ],
+    [
+      "https://site.seduc.se.gov.br/redeEstadual/escolaDisciplinaDetalhes.asp?cdTurma=134054&cdComponente=2241",
+      "Plano de Ensino - PREPARAÇÃO PARA O ENEM/SAEB/SAESE"
+    ],
+    [
+      "https://www.agenciaminas.mg.gov.br/noticia/governo-de-minas-aplica-simulado-do-enem-para-preparar-estudantes",
+      "Agência Minas Gerais | Governo de Minas aplica simulado do Enem para preparar estudantes"
+    ],
+    [
+      "https://www.gov.br/mec/pt-br/enem/fique-por-dentro/como-estudar-com-as-provas-antigas-do-enem-guia-para-simular-corrigir-e-aprender-com-os-erros",
+      "Como estudar com as provas antigas do Enem: guia para simular, corrigir e aprender com os erros — Ministério da Educação"
+    ],
+    [
+      "https://www.gov.br/mec/pt-br/enem/fique-por-dentro/enem-o-que-voce-precisa-saber-antes-durante-e-depois-do-exame",
+      "Enem: o que você precisa saber antes, durante e depois do exame — Ministério da Educação"
+    ]
+  ],
+  "complete": true,
+  "crawl_id": null,
+  "domain": "www.gov.br",
+  "exam": "enem",
+  "incomplete_reason": null,
+  "recorded_at": "2026-12-12T19:39:42.508524Z",
+  "source": "operator_tavily",
+  "total_listed": 20
+}

@@ -1,0 +1,428 @@
+{
+  "children": [],
+  "exam": "sat",
+  "links": [
+    [
+      "https://test-ninjas.com/studyhall",
+      "Test Ninjas Study Hall"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/algebra-1",
+      "Algebra 1"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/geometry",
+      "Geometry"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/practice-test/algebra-1",
+      "Algebra 1 practice test"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/exam-review/algebra-1",
+      "Algebra 1 final exam review"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/worksheets/algebra-1",
+      "Algebra 1 worksheets"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/formula-sheet/algebra-1",
+      "Algebra 1 formula sheet"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/learn/slope-intercept-form",
+      "Slope-intercept form"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/learn/variables-on-both-sides",
+      "Solving linear equations"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/learn/substitution",
+      "Systems by substitution"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/learn/domain-and-range",
+      "Domain and range"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/learn/factoring-quadratics",
+      "Factoring quadratics"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/learn/quadratic-formula",
+      "Quadratic formula"
+    ],
+    [
+      "https://test-ninjas.com/pricing/studyhall",
+      "See membership plans"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/practice-test/geometry",
+      "Geometry practice test"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/exam-review/geometry",
+      "Geometry final exam review"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/worksheets/geometry",
+      "Geometry worksheets"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/formula-sheet/geometry",
+      "Geometry formula sheet"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/learn/pythagorean-theorem",
+      "Pythagorean theorem"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/learn/trig-ratios",
+      "SOH CAH TOA"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/learn/similar-triangles",
+      "Similar triangles"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/learn/triangle-congruence",
+      "Triangle congruence"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/learn/two-column-proofs",
+      "Two-column proofs"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/learn/volume",
+      "Volume"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/courses",
+      "Browse all courses"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/parents",
+      "For parents"
+    ],
+    [
+      "https://test-ninjas.com/final-grade-calculator",
+      "Final grade calculator"
+    ],
+    [
+      "https://test-ninjas.com/gpa-calculators",
+      "GPA calculator"
+    ],
+    [
+      "https://test-ninjas.com/high-school-gpa-calculator",
+      "High school GPA calculator"
+    ],
+    [
+      "https://test-ninjas.com/middle-school-gpa-calculator",
+      "Middle school GPA calculator"
+    ],
+    [
+      "https://test-ninjas.com/weighted-gpa-calculator",
+      "Weighted GPA calculator"
+    ],
+    [
+      "https://test-ninjas.com/unweighted-gpa-calculator",
+      "Unweighted GPA calculator"
+    ],
+    [
+      "https://test-ninjas.com/cumulative-gpa-calculator",
+      "Cumulative GPA calculator"
+    ],
+    [
+      "https://test-ninjas.com/percentage-to-gpa-calculator",
+      "Percentage to GPA calculator"
+    ],
+    [
+      "https://test-ninjas.com/gpa-scale",
+      "GPA scale"
+    ],
+    [
+      "https://test-ninjas.com/pricing/studyhall",
+      "Pricing"
+    ],
+    [
+      "https://test-ninjas.com/signin?exam=studyhall",
+      "Log In"
+    ],
+    [
+      "https://test-ninjas.com/pricing/studyhall",
+      "Start free trial →"
+    ],
+    [
+      "https://test-ninjas.com/pricing/studyhall",
+      "Free trial"
+    ],
+    [
+      "https://test-ninjas.com/studyhall",
+      "Study Hall"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/practice-test/algebra-1",
+      "Algebra 1 practice test 20 questions from every unit, scored by unit, with worked answers."
+    ],
+    [
+      "https://test-ninjas.com/studyhall/practice-test/geometry",
+      "Geometry practice test 20 questions from every unit, scored by unit, with worked answers."
+    ],
+    [
+      "https://test-ninjas.com/pricing/studyhall",
+      "Start a free 7-day trial"
+    ],
+    [
+      "https://test-ninjas.com/",
+      "Test Ninjas"
+    ],
+    [
+      "https://test-ninjas.com/sat",
+      "SAT"
+    ],
+    [
+      "https://test-ninjas.com/act",
+      "ACT"
+    ],
+    [
+      "https://test-ninjas.com/psat",
+      "PSAT"
+    ],
+    [
+      "https://test-ninjas.com/preact",
+      "PreACT"
+    ],
+    [
+      "https://test-ninjas.com/ap",
+      "AP"
+    ],
+    [
+      "https://test-ninjas.com/college",
+      "College Admissions"
+    ],
+    [
+      "https://test-ninjas.com/clt",
+      "CLT"
+    ],
+    [
+      "https://test-ninjas.com/amc",
+      "AMC"
+    ],
+    [
+      "https://test-ninjas.com/pricing/highschool",
+      "Pricing"
+    ],
+    [
+      "https://test-ninjas.com/ssat",
+      "SSAT"
+    ],
+    [
+      "https://test-ninjas.com/isee",
+      "ISEE"
+    ],
+    [
+      "https://test-ninjas.com/hspt",
+      "HSPT"
+    ],
+    [
+      "https://test-ninjas.com/tachs",
+      "TACHS"
+    ],
+    [
+      "https://test-ninjas.com/shsat",
+      "SHSAT"
+    ],
+    [
+      "https://test-ninjas.com/pricing/privateschool",
+      "Pricing"
+    ],
+    [
+      "https://test-ninjas.com/gre",
+      "GRE"
+    ],
+    [
+      "https://test-ninjas.com/gmat",
+      "GMAT"
+    ],
+    [
+      "https://test-ninjas.com/lsat",
+      "LSAT"
+    ],
+    [
+      "https://test-ninjas.com/law-school-admissions",
+      "Law School Admissions"
+    ],
+    [
+      "https://test-ninjas.com/mcat",
+      "MCAT"
+    ],
+    [
+      "https://test-ninjas.com/dat",
+      "DAT"
+    ],
+    [
+      "https://test-ninjas.com/toefl",
+      "TOEFL"
+    ],
+    [
+      "https://test-ninjas.com/pricing/graduate",
+      "Pricing"
+    ],
+    [
+      "https://test-ninjas.com/asvab",
+      "ASVAB"
+    ],
+    [
+      "https://test-ninjas.com/pert",
+      "PERT"
+    ],
+    [
+      "https://test-ninjas.com/ged",
+      "GED"
+    ],
+    [
+      "https://test-ninjas.com/hiset",
+      "HiSET"
+    ],
+    [
+      "https://test-ninjas.com/pricing/placement",
+      "Pricing"
+    ],
+    [
+      "https://test-ninjas.com/studyhall",
+      "Overview"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/worksheets",
+      "Printable worksheets"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/exam-review",
+      "Final exam review"
+    ],
+    [
+      "https://test-ninjas.com/studyhall/formula-sheet",
+      "Formula sheets"
+    ],
+    [
+      "https://test-ninjas.com/studyhall-platform",
+      "Class planner"
+    ],
+    [
+      "https://test-ninjas.com/studyhall-platform",
+      "Lesson library"
+    ],
+    [
+      "https://test-ninjas.com/parapro",
+      "ParaPro"
+    ],
+    [
+      "https://test-ninjas.com/praxis/praxis-core-math-practice-test",
+      "Praxis Core Math"
+    ],
+    [
+      "https://test-ninjas.com/praxis/praxis-5003-practice-test",
+      "Praxis Elementary Math"
+    ],
+    [
+      "https://test-ninjas.com/praxis/praxis-practice-tests",
+      "All Praxis tests"
+    ],
+    [
+      "https://test-ninjas.com/california-real-estate",
+      "California real estate"
+    ],
+    [
+      "https://test-ninjas.com/academics-ai",
+      "Using AI to learn"
+    ],
+    [
+      "https://test-ninjas.com/ai-essay-generator",
+      "Essay Coach"
+    ],
+    [
+      "https://test-ninjas.com/ai-content-detector",
+      "AI Detector"
+    ],
+    [
+      "https://test-ninjas.com/ai-humanizer",
+      "Writing Style Editor"
+    ],
+    [
+      "https://test-ninjas.com/ai-homework-solver",
+      "Homework Solver"
+    ],
+    [
+      "https://test-ninjas.com/plagiarism-checker",
+      "Plagiarism Checker"
+    ],
+    [
+      "https://test-ninjas.com/ai-rewriter",
+      "Smart Rewriter"
+    ],
+    [
+      "https://test-ninjas.com/ai-summarizer",
+      "Smart Summarizer"
+    ],
+    [
+      "https://test-ninjas.com/academic-research-agent",
+      "Research Agent"
+    ],
+    [
+      "https://test-ninjas.com/about",
+      "About Us"
+    ],
+    [
+      "https://test-ninjas.com/testimonials",
+      "Testimonials"
+    ],
+    [
+      "https://test-ninjas.com/educators",
+      "Teachers"
+    ],
+    [
+      "https://test-ninjas.com/parents",
+      "Parents"
+    ],
+    [
+      "https://test-ninjas.com/faq",
+      "FAQ"
+    ],
+    [
+      "https://test-ninjas.com/contact",
+      "Contact"
+    ],
+    [
+      "https://test-ninjas.com/promote",
+      "Promote"
+    ],
+    [
+      "https://test-ninjas.com/work-with-us",
+      "Work With Us"
+    ],
+    [
+      "https://test-ninjas.com/privacy",
+      "Privacy Policy"
+    ],
+    [
+      "https://test-ninjas.com/tos",
+      "Terms of Service"
+    ],
+    [
+      "https://www.instagram.com/testninjasofficial",
+      ""
+    ],
+    [
+      "https://www.tiktok.com/@testninjasofficial",
+      ""
+    ]
+  ],
+  "outcome": "ok",
+  "rank": null,
+  "recorded_at": "2026-12-15T16:12:03.503274Z",
+  "source": "e1_label",
+  "status": 200,
+  "url": "https://test-ninjas.com/studyhall/practice-test"
+}
