@@ -236,7 +236,9 @@ def test_the_command_prints_the_table_and_writes_a_report(
         env={"CRAWLER_EVAL_DUMPS": str(tmp_path / "dumps")},
         now=lambda: T0,
     )
-    assert code == 0 and "E1 discovery recall" in capsys.readouterr().out
+    printed = capsys.readouterr()
+    assert code == 0 and "E1 discovery recall" in printed.out
+    assert "e1 replay 1 of 1" in printed.err and "e1: finished" in printed.err
     assert len(list((tmp_path / "results").rglob("e1.json"))) == 1
 
 

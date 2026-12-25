@@ -37,8 +37,15 @@ from crawler.cli import (
     describe,
 )
 from crawler.config import RunConfig, new_run_id
-from crawler.contracts import CheckResult, ProbeResult, Provider, UrlInput
+from crawler.contracts import (
+    CheckResult,
+    ProbeResult,
+    Provider,
+    UrlInput,
+    redact_url,
+)
 from crawler.evals.recall.isolate import EVAL_DSN_ENV, EvalBusy, isolated_eval
+from crawler.evals.recall.progress import Progress, log, run_log
 from crawler.lexicon import load_lexicon
 from crawler.netsafe import SafeClient
 from crawler.probe import RobotsCache, probe_url
@@ -46,7 +53,7 @@ from crawler.runstate import Database, RunState, Services
 from crawler.sample import sample_content
 from crawler.slots import HostSlots
 from crawler.tracing import open_trace
-from pipeline.store import SchemaOutOfDate
+from pipeline.store import OwnerLogin, SchemaOutOfDate
 
 LIVE_SET = Path(__file__).with_name("live_set.yaml")
 PRECISION_TARGET = 0.90
@@ -83,38 +90,46 @@ def score(rows: Sequence[tuple[str, str]]) -> dict[str, float | int | None]:
     }
 
 
+async def _verdict(
+    url: str, state: RunState, services: Services, robots: RobotsCache
+) -> tuple[str, object]:
+    """``passed`` or ``failed`` for one URL, and the reason when it failed."""
+    state.seen.add(url)  # the labelled set is the maintainer's own list
+    args = UrlInput(url=url)
+    probe = await probe_url(args, state, services, robots)
+    if not isinstance(probe, ProbeResult) or probe.reachable is not CheckResult.PASSED:
+        return "failed", getattr(probe, "reason", None) or getattr(probe, "error", None)
+    result = await sample_content(args, state, services, robots)
+    if not hasattr(result, "mcq"):
+        return "failed", getattr(result, "error", None)
+    ok = (
+        getattr(result, "downloadable", None) is CheckResult.PASSED
+        and getattr(result, "mcq", None) is CheckResult.PASSED
+    )
+    return "passed" if ok else "failed", getattr(result, "reason", None)
+
+
 async def _evaluate(
     items: Sequence[Labelled], state: RunState, services: Services
 ) -> list[dict[str, object]]:
     robots = RobotsCache(services.safety)
     rows: list[dict[str, object]] = []
-    for item in items:
-        verdict, reason = "failed", None
-        state.seen.add(item.url)  # the labelled set is the maintainer's own list
-        probe = await probe_url(UrlInput(url=item.url), state, services, robots)
-        if isinstance(probe, ProbeResult) and probe.reachable is CheckResult.PASSED:
-            result = await sample_content(
-                UrlInput(url=item.url), state, services, robots
+    progress = Progress()
+    progress.phase("live eval", len(items))
+    async with progress.heartbeat():
+        for item in items:
+            with progress.unit(redact_url(item.url)) as unit:
+                got, reason = await _verdict(item.url, state, services, robots)
+                unit.outcome = f"{got}, expected {item.expected}"
+            rows.append(
+                {
+                    "url": item.url,
+                    "expected": item.expected,
+                    "got": got,
+                    "reason": None if reason is None else str(reason),
+                }
             )
-            if hasattr(result, "mcq"):
-                ok = (
-                    getattr(result, "downloadable", None) is CheckResult.PASSED
-                    and getattr(result, "mcq", None) is CheckResult.PASSED
-                )
-                verdict = "passed" if ok else "failed"
-                reason = getattr(result, "reason", None)
-            else:
-                reason = getattr(result, "error", None)
-        else:
-            reason = getattr(probe, "reason", None) or getattr(probe, "error", None)
-        rows.append(
-            {
-                "url": item.url,
-                "expected": item.expected,
-                "got": verdict,
-                "reason": None if reason is None else str(reason),
-            }
-        )
+    log.info("live eval: finished, %s", progress.status())
     return rows
 
 
@@ -130,6 +145,9 @@ def main(
     except EvalBusy as error:
         print(f"crawler.evals.live: {error}; nothing was touched", file=sys.stderr)
         return EXIT_BUSY
+    except OwnerLogin as error:
+        print(f"crawler.evals.live: {error}", file=sys.stderr)
+        return EXIT_USAGE
     except SchemaOutOfDate as error:
         print(f"crawler.evals.live: {error}", file=sys.stderr)
         return EXIT_FAILED
@@ -194,7 +212,8 @@ def _main(
                 return await _evaluate(items, state, services)
 
         try:
-            rows = asyncio.run(go())
+            with run_log(out_dir / run_id / "eval.log"):
+                rows = asyncio.run(go())
         finally:
             tracing.shutdown()
     metrics = score([(str(r["expected"]), str(r["got"])) for r in rows])

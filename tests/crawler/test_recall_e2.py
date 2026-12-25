@@ -134,5 +134,7 @@ def test_two_runs_agree_and_the_command_writes_a_report(
     assert "blocked" in table(first)
     env = {"CRAWLER_EVAL_DUMPS": str(root)}
     assert main(["eval", "e2"], env=env, now=lambda: T0) == 0
-    assert "E2 browse yield" in capsys.readouterr().out
+    printed = capsys.readouterr()
+    assert "E2 browse yield" in printed.out
+    assert "e2 replay 1 of 1" in printed.err and "e2: finished" in printed.err
     assert len(list((tmp_path / "results").rglob("e2.json"))) == 1

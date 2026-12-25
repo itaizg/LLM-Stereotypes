@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from crawler.contracts import normalise_url
+from crawler.evals.recall.progress import Progress, log, run_log
 from crawler.evals.recall.recordings import (
     E1Count,
     E1FilterMiss,
@@ -328,6 +329,12 @@ def table(result: EvalResult) -> str:
 def handle_e1(args: Any, env: Any, now: datetime) -> int:
     from crawler.evals.recall.cli import dumps_root, emit
 
-    result = run_e1(dumps_root(env), allow_unlabelled=args.allow_unlabelled, now=now)
+    root = dumps_root(env)
+    with run_log(None):
+        progress = Progress()
+        progress.phase("e1 replay", 1)
+        with progress.unit(str(root)):
+            result = run_e1(root, allow_unlabelled=args.allow_unlabelled, now=now)
+        log.info("e1: finished, %s", progress.status())
     emit(args, "e1", result.model_dump(mode="json"), table(result), now)
     return 0
