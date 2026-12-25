@@ -48,8 +48,8 @@ behind it: what an injected query could still do depends on who runs it.
 
 `pipeline/grants.sql` is the whole list of rights, set again by every `migrate`. Only
 `migrate` changes the schema: any other command that finds it missing or old stops and
-says to run it. A run on a login that could still drop tables prints a warning and goes
-on.
+says to run it. A pipeline or crawler command whose `PIPELINE_DSN` could still drop tables
+stops with exit code 2 before it reads or writes anything.
 
 `pipeline_app` can still delete and change rows, because the pipeline does.
 

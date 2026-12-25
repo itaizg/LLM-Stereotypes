@@ -52,11 +52,6 @@ MAX_SLOT_AHEAD_S = 600.0
 EVAL_SCHEMA = "crawler_eval"
 EVAL_LOCK = "crawler_eval"
 
-OWNER_LOGIN_WARNING = (
-    "PIPELINE_DSN can create and drop tables; use the pipeline_app login instead "
-    "(docs/security.md, database logins)"
-)
-
 # One fixed advisory-lock key for the whole pipeline (research R16).
 _LOCK_KEY = 0x706970656C696E65  # "pipeline" in ASCII; fits a signed bigint
 
@@ -81,6 +76,10 @@ def redact(message: str, dsn: str) -> str:
     for secret in re.findall(r"password=(\S+)", dsn):
         cleaned = cleaned.replace(secret, "***")
     return cleaned
+
+
+class OwnerLogin(Exception):
+    """A run was started on a login that could still drop tables."""
 
 
 class SchemaOutOfDate(Exception):
@@ -142,6 +141,25 @@ def connect(dsn: str, *, autocommit: bool = True) -> Store:
         return Store(psycopg.connect(dsn, autocommit=autocommit))
     except psycopg.Error as error:
         raise ConnectionFailed(redact(str(error), dsn)) from None
+
+
+def connect_app(dsn: str) -> Store:
+    """Open the session of a normal run, refusing a login that could drop tables.
+
+    The limited login is the layer behind parameterized queries, so a run without it
+    stops instead of going on with one layer (constitution, Security layers).
+    """
+    db = connect(dsn)
+    try:
+        if can_change_schema(db):
+            raise OwnerLogin(
+                "PIPELINE_DSN can create and drop tables; use the pipeline_app login "
+                "instead (docs/security.md, database logins)"
+            )
+    except BaseException:
+        db.close()
+        raise
+    return db
 
 
 def in_schema(dsn: str, schema: str) -> str:

@@ -37,6 +37,7 @@ def run(
     """Run one command against the synthetic dataset, with the database unreachable."""
     monkeypatch.delenv("PIPELINE_DSN", raising=False)
     monkeypatch.setattr(cli, "connect", _no_connection)
+    monkeypatch.setattr(cli, "connect_app", _no_connection)
 
     def go(*argv: str) -> tuple[int, str, str]:
         code = cli.main(

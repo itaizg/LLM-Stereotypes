@@ -16,6 +16,7 @@ from typing import LiteralString, cast
 
 import psycopg
 import pytest
+from app_login import app_login
 from crawler_fakes import FakeReserve, FakeResolver, ReplayWeb, VirtualClock
 from probe_store import ProbeStore, probe
 from psycopg import sql
@@ -72,6 +73,13 @@ def crawler_dsn(test_dsn: str) -> Generator[str]:
             admin.execute(
                 sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema))
             )
+
+
+@pytest.fixture
+def app_dsn(crawler_dsn: str) -> Generator[str]:
+    """The same schema on the row-only login, which is what commands accept."""
+    with app_login(crawler_dsn) as dsn:
+        yield dsn
 
 
 @pytest.fixture

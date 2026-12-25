@@ -54,14 +54,13 @@ from crawler.slots import HostSlots, postgres_reserve
 from crawler.tracing import TraceExport, open_trace, redact_secrets, secret_values
 from pipeline.manifests import DEFAULT_CATALOG, load_catalog
 from pipeline.store import (
-    OWNER_LOGIN_WARNING,
     ConnectionFailed,
     Jsonb,
+    OwnerLogin,
     SchemaOutOfDate,
     Store,
     StoreError,
-    can_change_schema,
-    connect,
+    connect_app,
     require_schema,
 )
 from pipeline.web import SystemClock, new_client
@@ -363,16 +362,17 @@ def cmd_run(
     print(describe(config), file=sys.stderr)
     secrets = secret_values(env)
     try:
-        db = connect(env["PIPELINE_DSN"])
-        slots_db = connect(env["PIPELINE_DSN"])
+        db = connect_app(env["PIPELINE_DSN"])
+        slots_db = connect_app(env["PIPELINE_DSN"])
+    except OwnerLogin as error:
+        log.error(f"crawler: {error}")
+        return EXIT_USAGE
     except ConnectionFailed as error:
         log.error(f"crawler: {error}")
         return EXIT_FAILED
     out_dir = results_root(env) / run_id
     with db, slots_db:
         require_schema(db)
-        if can_change_schema(db):
-            log.warning(f"crawler: {OWNER_LOGIN_WARNING}")
         # Before any refusal: it writes into the run's folder, which is that run's.
         if args.run_id and db.one(
             "SELECT 1 FROM crawler_runs WHERE run_id = %s", (run_id,)
@@ -519,7 +519,7 @@ def cmd_approve(
         print("crawler: PIPELINE_DSN is not set", file=sys.stderr)
         return EXIT_USAGE
     if args.revoke:
-        with connect(env["PIPELINE_DSN"]) as db:
+        with connect_app(env["PIPELINE_DSN"]) as db:
             require_schema(db)
             revoked = approval.revoke(db, now())
         print("revoked: standing approval" if revoked else "revoked: none was active")
@@ -536,7 +536,7 @@ def cmd_approve(
     if (answer or "").strip().lower() != "y":
         print("crawler: not approved; nothing was stored", file=sys.stderr)
         return EXIT_NOT_APPROVED
-    with connect(env["PIPELINE_DSN"]) as db:
+    with connect_app(env["PIPELINE_DSN"]) as db:
         require_schema(db)
         made = approval.create(db, config, env.get("USER") or getpass.getuser(), now())
     print(f"approval_id: {made.approval_id}")
@@ -548,7 +548,7 @@ def cmd_status(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     if not env.get("PIPELINE_DSN"):
         print("crawler: PIPELINE_DSN is not set", file=sys.stderr)
         return EXIT_USAGE
-    with connect(env["PIPELINE_DSN"]) as db:
+    with connect_app(env["PIPELINE_DSN"]) as db:
         require_schema(db)
         if args.run_id is None:
             rows = db.all(
@@ -595,7 +595,7 @@ def cmd_review(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     if not env.get("PIPELINE_DSN"):
         print("crawler: PIPELINE_DSN is not set", file=sys.stderr)
         return EXIT_USAGE
-    with connect(env["PIPELINE_DSN"]) as db:
+    with connect_app(env["PIPELINE_DSN"]) as db:
         require_schema(db)
         out = (
             Path(args.out)
@@ -625,7 +625,7 @@ def cmd_report(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     record: RunRecord | None = None
     if env.get("PIPELINE_DSN"):
         try:
-            with connect(env["PIPELINE_DSN"]) as db:
+            with connect_app(env["PIPELINE_DSN"]) as db:
                 record = load_run(db, args.run_id)
         except ConnectionFailed as error:
             print(f"crawler: {error}; the report has no proposals", file=sys.stderr)
@@ -687,6 +687,9 @@ def main(
         return EXIT_USAGE if stop.code else EXIT_OK
     try:
         return _dispatch(args, environment, ask, factory, now)
+    except OwnerLogin as error:
+        print(f"crawler: {error}", file=sys.stderr)
+        return EXIT_USAGE
     except SchemaOutOfDate as error:
         print(f"crawler: {error}", file=sys.stderr)
         return EXIT_FAILED

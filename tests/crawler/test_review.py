@@ -175,22 +175,18 @@ def test_the_policy_allows_only_the_pages_own_code(seeded: ProbeStore) -> None:
 
 def test_the_cli_writes_the_page_and_refuses_unknown_runs(
     seeded: ProbeStore,
-    crawler_dsn: str,
+    app_dsn: str,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     out = tmp_path / "review.html"
     assert (
-        cli.main(
-            ["review", RUN_ID, "--out", str(out)], env={"PIPELINE_DSN": crawler_dsn}
-        )
+        cli.main(["review", RUN_ID, "--out", str(out)], env={"PIPELINE_DSN": app_dsn})
         == 0
     )
     assert "groups=12" in capsys.readouterr().out and out.exists()
     assert (
-        cli.main(
-            ["review", "cr_20000101T000000_0000"], env={"PIPELINE_DSN": crawler_dsn}
-        )
+        cli.main(["review", "cr_20000101T000000_0000"], env={"PIPELINE_DSN": app_dsn})
         == 2
     )
     with pytest.raises(LookupError):
