@@ -117,6 +117,14 @@ class RobotsCache:
             return rules
         return rules.can_fetch(USER_AGENT, url)
 
+    async def sitemaps(self, safe: SafeClient, origin: str) -> list[str]:
+        """The ``Sitemap:`` lines of ``origin``'s robots.txt, from the same one read."""
+        rules = self._rules.get(origin)
+        if rules is None:
+            rules = await self._read(safe, origin)
+            self._rules[origin] = rules
+        return [] if isinstance(rules, bool) else list(rules.site_maps() or [])
+
     def checker(self, safe: SafeClient) -> Callable[[str], Awaitable[bool]]:
         """The per-hop ``allow`` hook for ``SafeClient.get``."""
 
