@@ -507,15 +507,15 @@ def linked_exam_file(page: Page, lexicon: Lexicon) -> str | None:
 
 
 def sample_cap(probe: ProbeResult) -> int:
-    """The byte cap for this URL: the PDF cap when the probe saw a PDF.
+    """The byte cap for this URL: the PDF cap when it is, or may be, a PDF.
 
-    A PDF is recognised by its declared type, or by a ``.pdf`` path when the server sent
-    no useful type. Anything else gets the page cap; a PDF served as HTML is still read
-    and then fails the type check as before.
+    A server that sends no useful type leaves the question open (a download script such
+    as ``abm.php?f=...`` has no ``.pdf`` path either), so that gets the PDF cap too: a
+    PDF cut at the page cap cannot be opened. Anything declared as another type gets
+    the page cap; a PDF served as HTML is still read and then fails the type check.
     """
     declared = (probe.content_type or "").split(";", 1)[0].strip().lower()
-    path = urlsplit(probe.final_url).path.lower()
-    if "pdf" in declared or (declared in GENERIC_TYPES and path.endswith(".pdf")):
+    if "pdf" in declared or declared in GENERIC_TYPES:
         return SAMPLE_MAX_PDF_BYTES
     return SAMPLE_MAX_BYTES
 

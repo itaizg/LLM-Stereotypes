@@ -145,6 +145,47 @@ def test_every_run_writes_a_report_and_it_can_be_rebuilt(
     assert cli.main(["report", "cr_20990101T000000_ffff"], env=env) == 2
 
 
+def test_a_refusal_never_overwrites_an_earlier_runs_files(
+    env: dict[str, str], results: Path
+) -> None:
+    assert run(env) == 0
+    [summary] = results.glob("cr_*/summary.json")
+    first = summary.read_text()
+    again = cli.main(
+        ["run", "--run-id", summary.parent.name],
+        env=env,
+        ask=lambda _: "n",
+        factory=factory(),
+        now=lambda: NOW,
+    )
+    assert again == 2 and summary.read_text() == first
+
+
+def test_a_report_is_written_when_its_database_rows_cannot_be_read(
+    env: dict[str, str], results: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import psycopg
+
+    def broken(conn: Any, run_id: str) -> Any:
+        raise psycopg.errors.UndefinedTable("no table")
+
+    monkeypatch.setattr(cli, "load_run", broken)
+    assert run(env) == 0
+    [report] = results.glob("cr_*/report.html")
+    assert (report.parent / "summary.json").exists()
+    report.unlink()
+    assert cli.main(["report", report.parent.name], env=env) == 0
+    assert report.exists()
+
+
+def test_report_refuses_a_run_id_that_is_a_path(
+    env: dict[str, str], results: Path
+) -> None:
+    (results / "summary.json").write_text("{}")
+    assert cli.main(["report", "../" + results.name], env=env) == 2
+    assert not (results / "report.html").exists()
+
+
 def test_repeated_refusals_exit_five(env: dict[str, str]) -> None:
     assert run(env, mode="refuse") == 5
     assert runs(env["PIPELINE_DSN"])[0][0] == "escalated"

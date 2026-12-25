@@ -69,7 +69,8 @@ class Outcome:
 def gold_files(ledger: Path, blob_root: Path) -> list[GoldFile]:
     """Approved paper and key PDFs that exist in the local blob store.
 
-    The latest review of a source wins, as in the pipeline. A file whose blob is missing
+    The latest review of a source wins, as in the pipeline, and a reopened one no longer
+    counts until it is reviewed again. A file whose blob is missing
     is skipped, not failed: the eval measures the checker, not the fetch.
     """
     urls: dict[str, str] = {}
@@ -85,6 +86,8 @@ def gold_files(ledger: Path, blob_root: Path) -> list[GoldFile]:
                 fetches[source] = row
             elif row["kind"] == "review":
                 reviews[source] = row
+            elif row["kind"] == "review_reopened":
+                reviews.pop(source, None)  # the approval no longer stands
     gold: list[GoldFile] = []
     for source, review in reviews.items():
         role = review.get("role")

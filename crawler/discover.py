@@ -61,7 +61,16 @@ class Listing:
 
 
 def _on_site(url: str, domain: str) -> bool:
-    host = (urlsplit(url).hostname or "").lower()
+    """A web URL on ``domain`` or a subdomain, at the default port. Sites write these
+    URLs, so one that does not parse is simply not on the site."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    if parts.scheme not in {"http", "https"} or port not in {None, 80, 443}:
+        return False
+    host = (parts.hostname or "").lower()
     return host == domain or host.endswith(f".{domain}")
 
 
@@ -69,7 +78,7 @@ def _unique(urls: list[str], domain: str) -> tuple[str, ...]:
     """Normalised, de-duplicated, same-site URLs in first-seen order."""
     seen: dict[str, None] = {}
     for url in urls:
-        if urlsplit(url).scheme in {"http", "https"} and _on_site(url, domain):
+        if _on_site(url, domain):
             seen.setdefault(normalise_url(url), None)
     return tuple(seen)
 
@@ -86,14 +95,21 @@ class _Stop(Exception):
 
 
 def _unzip(body: bytes, limit: int) -> bytes:
-    """Decompress gzip, refusing to expand past ``limit`` bytes (a zip bomb)."""
-    inflater = zlib.decompressobj(wbits=31)
-    try:
-        data = inflater.decompress(body, limit)
-    except zlib.error:
-        raise _Stop("bad_gzip") from None
-    if inflater.unconsumed_tail:
-        raise _Stop("size_limit")
+    """Decompress every gzip member, refusing to expand past ``limit`` bytes in all (a
+    zip bomb) and refusing a file cut short: its missing URLs would go unnoticed."""
+    data = b""
+    while body.startswith(GZIP_MAGIC):
+        inflater = zlib.decompressobj(wbits=31)
+        try:
+            # One byte over the limit, so a file of exactly ``limit`` bytes still ends.
+            data += inflater.decompress(body, limit - len(data) + 1)
+        except zlib.error:
+            raise _Stop("bad_gzip") from None
+        if len(data) > limit:
+            raise _Stop("size_limit")
+        if not inflater.eof:
+            raise _Stop("bad_gzip")
+        body = inflater.unused_data
     return data
 
 
@@ -229,6 +245,9 @@ async def latest_crawl(safe: SafeClient) -> Crawl | None:
         )
         crawls = json.loads(response.body)
         first = crawls[0]
+        api = urlsplit(str(first["cdx-api"]))
+        if (api.scheme, api.netloc) != ("https", urlsplit(COLLINFO_URL).netloc):
+            return None  # queries go to Common Crawl's index and nowhere else
         return Crawl(str(first["id"]), str(first["cdx-api"]))
     except (Refused, ValueError, KeyError, IndexError, TypeError):
         return None

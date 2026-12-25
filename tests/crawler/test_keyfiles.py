@@ -58,6 +58,17 @@ def test_sibling_key_needs_same_site_and_exact_name() -> None:
     assert sibling_key(KEY, files) is None
 
 
+def test_same_named_keys_in_several_folders_pair_only_within_a_folder() -> None:
+    other = KEY.replace("/pdfs/", "/2026/")
+    files: dict[str, tuple[str, ...]] = {
+        other: ("2027", "mock", "korean"),
+        KEY: ("2027", "mock", "korean"),
+    }
+    assert sibling_key(PAPER, files) == KEY
+    assert sibling_key(PAPER.replace("/pdfs/", "/2026/"), files) == other
+    assert sibling_key(PAPER.replace("/pdfs/", "/2025/"), files) is None
+
+
 def test_proposal_key_status_uses_keys_sampled_after_the_paper() -> None:
     """The paper was sampled as not_found; its key arrived later in the same run."""
     state = make_state()
