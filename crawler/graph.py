@@ -264,9 +264,9 @@ class Crawler:
         tools: dict[str, Tool] | None = None,
     ) -> None:
         self.state = state
-        self.services = services
         self.model = model
         self.tools = tools if tools is not None else build_tools(state, services)
+        self._tracing = services.tracing
         self._inflight = asyncio.Semaphore(state.config.concurrency)
 
     # --- nodes --------------------------------------------------------------------
@@ -275,7 +275,7 @@ class Crawler:
         state = self.state
         if state.stopped:
             return {**graph, "pending": None, "done": True}
-        if state.iterations_used >= state.config.budget.max_iterations:
+        if state.turns_spent:
             state.stop_limit = StopLimit.ITERATIONS
             return {**graph, "pending": None, "done": True}
         model_spec = state.config.agent_model
@@ -285,7 +285,7 @@ class Crawler:
         if not await state.reserve_cost(worst):
             return {**graph, "pending": None, "done": True}
         state.iterations_used += 1
-        tracing = self.services.tracing
+        tracing = self._tracing
         with tracing.span("agent.step", iteration=state.iterations_used) as span:
             try:
                 reply = await self.model.ainvoke(graph["messages"])
@@ -317,7 +317,7 @@ class Crawler:
             return self._fail("agent", graph)
         if (reply.response_metadata or {}).get("stop_reason") == "refusal":
             return self._fail("agent", graph)
-        state.failures["agent"] = 0
+        state.record_success("agent")
         if not reply.tool_calls:
             return {**graph, "pending": None, "done": True}
         return {
@@ -328,8 +328,7 @@ class Crawler:
 
     def _fail(self, name: str, graph: GraphState) -> GraphState:
         state = self.state
-        state.failures[name] = state.failures.get(name, 0) + 1
-        if state.failures[name] >= state.config.budget.max_consecutive_failures:
+        if state.record_failure(name):
             state.escalated_tool = name
             return {**graph, "pending": None, "done": True}
         return {**graph, "pending": None, "done": False}
@@ -351,14 +350,14 @@ class Crawler:
                 error=ToolErrorCode.BAD_INPUT, retryable=False, detail=detail
             )
         async with self._inflight:
-            with self.services.tracing.span(f"tool.{name}") as span:
+            with self._tracing.span(f"tool.{name}") as span:
                 try:
                     result = await asyncio.wait_for(tool.run(args), tool.timeout_s)
                 except TimeoutError:
                     result = ToolError(error=ToolErrorCode.TIMEOUT, retryable=True)
                 except Exception as error:
                     span.set_attribute(
-                        "error", self.services.tracing.redact(type(error).__name__)
+                        "error", self._tracing.redact(type(error).__name__)
                     )
                     result = ToolError(error=ToolErrorCode.STORE_ERROR, retryable=True)
                 outcome = str(result.error) if isinstance(result, ToolError) else "ok"
@@ -366,7 +365,7 @@ class Crawler:
                 for key, value in tool_span_attributes(args, result).items():
                     span.set_attribute(key, value)
                 if isinstance(result, ToolError) and result.error not in NOT_FAILURES:
-                    self.services.tracing.mark_failed(span, outcome)
+                    self._tracing.mark_failed(span, outcome)
         return name, result
 
     async def tools_node(self, graph: GraphState) -> GraphState:
@@ -374,7 +373,7 @@ class Crawler:
         reply = graph["pending"]
         if reply is None:
             return {**graph, "done": True}
-        limit = state.config.budget.max_tool_calls_per_iteration
+        limit = state.budget.max_tool_calls_per_iteration
         calls = list(reply.tool_calls)
         results = await asyncio.gather(
             *(self._call(dict(call), index < limit) for index, call in enumerate(calls))
@@ -383,11 +382,10 @@ class Crawler:
             if isinstance(result, ToolError):
                 if result.error in NOT_FAILURES:
                     continue
-                state.failures[name] = state.failures.get(name, 0) + 1
-                if state.failures[name] >= state.config.budget.max_consecutive_failures:
+                if state.record_failure(name):
                     state.escalated_tool = state.escalated_tool or name
             else:
-                state.failures[name] = 0
+                state.record_success(name)
         searched = any(name == "web_search" for name, _ in results)
         if searched:
             self.end_task()
@@ -403,10 +401,7 @@ class Crawler:
                 for call, (name, result) in zip(calls, results, strict=True)
             ]
             messages = self.trim([*graph["messages"], *tool_messages])
-        if (
-            state.iterations_used >= state.config.budget.max_iterations
-            and not state.stopped
-        ):
+        if state.turns_spent and not state.stopped:
             # The last allowed turn's tools have run; another call would exceed it.
             state.stop_limit = StopLimit.ITERATIONS
         return {"messages": messages, "pending": None, "done": state.stopped}
@@ -476,10 +471,7 @@ class Crawler:
         sampled = set(state.samples)
         written = set(state.written)
         lines = [
-            f"Run so far: {state.queries_used}/{state.config.budget.max_queries} "
-            f"searches, "
-            f"${state.cost_usd:.2f}/${state.config.budget.max_cost_usd:.2f} spent, "
-            f"{state.iterations_used}/{state.config.budget.max_iterations} turns, "
+            f"Run so far: {state.usage()}, "
             f"{len(found)} URLs found, {len(probed)} probed, {len(sampled)} sampled, "
             f"{len(written)} proposals written.",
         ]
@@ -558,9 +550,9 @@ class Crawler:
             "pending": None,
             "done": False,
         }
-        limit = 2 * state.config.budget.max_iterations + 1
-        with self.services.tracing.span("crawler.run") as root:
-            self.services.tracing.mark_root(root)
+        limit = 2 * state.budget.max_iterations + 1
+        with self._tracing.span("crawler.run") as root:
+            self._tracing.mark_root(root)
             await self.compile().ainvoke(initial, config={"recursion_limit": limit})
         self.end_task()
         return state
