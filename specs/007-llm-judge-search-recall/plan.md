@@ -36,20 +36,28 @@ A review page extends the existing local labelling page. The judge serves spec 0
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-| Rule | Status | How |
+| Rule | Status | Evidence |
 |---|---|---|
-| I. Typed, ty clean | Pass | All new modules typed. Model replies are `Any` only until parsed into the `ModelAnswer` contract (R6). |
-| II. ruff only | Pass | No new tool. Ruff runs on the changed files only. |
-| III. pytest, no network or keys | Pass | Fake classifiers, recorded pages, fake `SafeClient`. Stats tested against hand counts and an injected difference. |
-| IV. KISS, YAGNI, DRY | Pass | One client function for both providers. Backoff moved from `judge_draft`, not copied. Paired contrast reused from `harness.stats`. The page and its security reused from `label_web`. No debate arm (spec). |
-| V. Structure | Pass | Modules by concern: items, pages, classify, combine, benchmark, record, cli. Classifiers sit behind one `Classifier` protocol, so fakes and real providers are interchangeable. `crawler` imports `harness.stats`; `harness` never imports `crawler`. This is the first `crawler`→`harness` import: the constitution grants `crawler`→`pipeline` and forbids only the reverse, so it is recorded here as a deliberate decision (T001 checks that numpy and scipy are in the `crawler` extra). |
-| Quality gates (pre-commit, CI `crawler` job) | Pass | Tests join `tests/crawler`; coverage stays ≥ 85% for `crawler`. |
-| Agentic: contracts | Pass | Pydantic contracts for judged items, verdicts, answers, the report and `JudgeRecord`. |
-| Agentic: handoff ticket, tracing, tool limit, max iterations | N/A, justified | The judge is a batch classifier, not an agent: no tools, no graph (research R12). It keeps a bounded run (retries, stop after 3 overloaded batches), a per-request log and contracts. |
-| Agentic: HITL before spending | Pass | Plan printed, terminal approval, refuses without a TTY (FR-011). |
-| Agentic: untrusted input | Pass | Pages are fetched only for URLs in the recordings, through `netsafe`, with robots and terms respected. Text goes through `sanitise_for_model`; flagged text is not sent (R4). |
-| Scientific integrity | Pass | Paired CIs, Holm across the four contrasts, "not distinguishable from noise" wording, and no numbers before a run. Reference labels are named as AI-made, not ground truth (spec Assumptions). |
-| Secrets | Pass | Both keys from env, never logged. The plan line names the variables, not their values. |
+| I. Typed, ty clean | Pass | The ty hook in `.pre-commit-config.yaml`, which CI runs. |
+| II. ruff only | Pass | The ruff hooks in `.pre-commit-config.yaml`, which CI runs. |
+| III. pytest, no network or keys | Pass | CI's `crawler` job has no keys; the tests use fake classifiers and recorded pages (`tests/crawler/judge_fixtures.py`). Statistics against hand counts and an injected difference: `tests/crawler/test_judge_benchmark.py`. |
+| IV. KISS, YAGNI, DRY | Review only | One client serves both providers. The paired contrast is reused from `harness.stats`. |
+| V. Single responsibility | Review only | No tool measures it. Items, pages, classify, combine, benchmark and cli are separate modules. |
+| V. Open/closed, convention over configuration | Not applicable | Both rules are about harness suites and backends, which this feature does not touch. |
+| V. Liskov | Pass | `tests/crawler/test_judge_cli.py` runs whole benchmarks with fake classifiers behind the `Classifier` protocol |
+| V. Interface segregation | Review only | No tool measures it. |
+| V. Dependency inversion | Pass | `tests/test_store_boundary.py`: only the store uses the database driver. The benchmark depends on the `Classifier` protocol, not on a provider. |
+| V. Law of Demeter | Pass | `tests/test_law_of_demeter.py` checks every module of `crawler/`. It cannot see a chain split over two variables, which is for review. |
+| V. Coupling | Pass, in part | `tests/crawler/test_crawler_guard.py`: no other package imports `crawler/`. Import cycles: not checked. This feature adds the first `crawler` to `harness` import, a deliberate decision: the constitution grants `crawler` to `pipeline` and forbids only the reverse |
+| Quality gates (pre-commit, CI `crawler` job) | Pass | `.github/workflows/ci.yml`; coverage through its `coverage gate` job. |
+| Agentic: contracts | Pass | `tests/crawler/test_judge_items.py`, `test_judge_classify.py`, `test_judge_benchmark.py`. `JudgeRecord`: `test_recall_recordings.py`; the command that writes it is not built. |
+| Agentic: handoff ticket, tracing, tool limit, max iterations | Not applicable | The judge is a batch classifier, not an agent: no tools, no graph (research R12). Its bounded run: `tests/crawler/test_judge_classify.py` (`test_the_run_stops_after_three_overloaded_batches_and_counts_the_rest`). |
+| Agentic: HITL before spending | Pass | `tests/crawler/test_judge_cli.py` (`test_the_plan_is_printed_and_approval_asked_before_anything_is_sent`, `test_no_terminal_means_no_approval_and_nothing_is_sent`). |
+| Two layers of defense | Pass | Page text that reaches the models, and their replies, have a row in `docs/security.md`. Page requests go through the address, robots.txt and type checks listed there: `tests/crawler/test_judge_pages.py`. |
+| Program execution | Pass | The judge starts no program of its own. PDFs go through the crawler's fixed child process: `tests/crawler/test_guard_layers.py`. |
+| Logs for evaluation scripts | Pass | `tests/crawler/test_judge_cli.py` (`test_progress_is_logged_to_the_console_and_to_run_log`). |
+| Scientific integrity | Pass | `tests/crawler/test_judge_benchmark.py` (`test_holm_is_taken_across_the_four_contrasts_with_the_harness_function`, `test_a_difference_within_noise_is_worded_so_in_the_markdown_too`). |
+| Secrets | Pass | `tests/crawler/test_judge_cli.py` (`test_keys_never_reach_a_file_or_the_output`). |
 
 **Post-design re-check (after Phase 1)**: still passes. The design added no dependency, no new tool, and no state outside `labels.yaml` and `results/`.
 

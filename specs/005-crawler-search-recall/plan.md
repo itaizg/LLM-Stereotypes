@@ -120,26 +120,37 @@ enforced before parsing.
 
 *GATE: must pass before Phase 0 research. Re-checked after Phase 1 design (below).*
 
-| Rule | Status | How the design meets it |
+| Rule | Status | Evidence |
 |---|---|---|
-| I. Typed code, ty | Pass | The new modules are fully annotated. Recordings, CDX rows and sitemap entries are parsed into Pydantic models at the boundary. |
-| II. ruff | Pass | No configuration change. |
-| III. Tests, GPU-free, no network | Pass | E1–E3 replay read committed files only. E0 and the live commands are evals, run by hand. Their code is tested with fakes and synthetic files. Deterministic: a virtual clock, sorted inputs, a scripted policy, and the real classifier's cached predictions in E0 offline. |
-| IV. KISS / YAGNI / DRY | Pass | No new dependency. One relevance rule serves suggestion, discovery and hop (R6). One harvest function serves E2 and the crawler (R4). E3 reuses `run_replay`. E0 extends the uncommitted `evals/structure.py` prototype, if it has landed, instead of sitting beside it. Discovery is a mode of an existing tool, not a new tool. |
-| V. Structure | Pass | `crawler/evals/recall/` depends on `crawler/`, never the reverse. `harness/` and `pipeline/` are untouched. E0 reads the pipeline ledger as data, the way the structure eval already does, with no import of pipeline internals beyond what it uses today. |
-| Quality gates | Pass | E1–E3 run in the existing `crawler` job. No new job, so no constitution amendment. |
-| Eval-driven development | Pass | The task order puts E0, the recordings, E1–E3 and the baseline before any behaviour change (spec SC-001). |
-| ≥85% coverage | Pass | New code is under `crawler/`, which already counts. |
-| Contracts and units | Pass | `UrlsInput`, `CheckEntry` and `CheckBatch`, `WebSearchInput.site`, `SearchHit.source`, and recordings and metrics models, with unit-named fields. |
-| 3–5 tools; limits; idempotent | Pass | **4 tools** (from 5). `check_urls` caps at 20 URLs per call with per-URL limits, and its output fits the 4,000-character limit. Site mode caps its operator queries and Common Crawl requests per call and per run. Idempotent per normalised URL, across overlapping calls. |
-| Max iterations, escalation, HITL | Pass | Budgets are unchanged. The live eval commands spend money, so each needs budget approval. |
-| Untrusted input | Pass | Site discovery stays on the chosen domain, and every candidate is validated live. Sitemap XML is size-capped before parsing, and the PDF and HTML rules are unchanged. Hop targets are links of a fetched page. Titles are sanitised before any model sees them. |
-| Memory | Pass | Eval commands use `NullMemory`, and real runs' memory is untouched (R16). |
-| Tracing by run_id | Pass | A span per discovery method. Child spans per URL in `check_urls`, with a `fetches` count. |
-| Secrets | Pass | Keys come from env only. The Common Crawl index needs no key. Recordings never hold headers, and recorded URLs drop secret query parameters and userinfo. |
-| Scientific integrity | Pass | The baseline and every reported number come from executed eval runs. E1, E0 and SC-004a thresholds are provisional until the baseline is measured. |
+| I. Typed code, ty | Pass | The ty hook in `.pre-commit-config.yaml`, which CI runs. |
+| II. ruff | Pass | The ruff hooks in `.pre-commit-config.yaml`, which CI runs. |
+| III. Tests, GPU-free, no network | Pass | CI's `crawler` job has no keys. E1 and E2 replay recordings: `tests/crawler/test_recall_e1.py`, `test_recall_e2.py`. That no test opens a connection is not checked by a tool. |
+| IV. KISS / YAGNI / DRY | Review only | One relevance rule serves suggestion and discovery (R6); one harvest function serves E2 and the crawler (R4). |
+| V. Single responsibility | Review only | No tool measures it. Discovery, harvesting, recording and each eval are separate modules. |
+| V. Open/closed, convention over configuration | Not applicable | Both rules are about harness suites and backends, which this feature does not touch. |
+| V. Liskov | Pass | The evals run against fake clients, resolvers and classifiers in place of the real ones: `tests/crawler/test_recall_dump.py`, `test_recall_e0_harness.py` |
+| V. Interface segregation | Review only | No tool measures it. |
+| V. Dependency inversion | Pass | `tests/test_store_boundary.py`: only the store uses the database driver. The web client and the classifier are passed in. |
+| V. Law of Demeter | Pass | `tests/test_law_of_demeter.py` checks every module of `crawler/`. It cannot see a chain split over two variables, which is for review. |
+| V. Coupling | Pass, in part | `tests/crawler/test_crawler_guard.py`: no other package imports `crawler/`. Import cycles: not checked |
+| Quality gates | Pass | The `crawler` job in `.github/workflows/ci.yml` runs these tests. |
+| Eval-driven development | Not checked | E3 and the baseline are not built, so no behaviour change has been gated by them yet (spec SC-001). |
+| ≥85% coverage | Pass | CI's `coverage gate` job; `crawler` is in `[tool.coverage.run] source`. |
+| Contracts and units | Pass, in part | Recordings and metrics: `tests/crawler/test_recall_recordings.py`. `UrlsInput`, `CheckEntry` and `CheckBatch` are not built. |
+| 3–5 tools; limits; idempotent | Not checked | `check_urls`, which takes the crawler from 5 tools to 4, is not built. |
+| Max iterations, escalation | Pass | `tests/crawler/test_graph.py` (`test_the_iteration_limit_stops_the_run`, `test_five_consecutive_failures_escalate`). |
+| HITL before spending | Pass | `tests/crawler/test_recall_dump.py` (`test_the_cli_exits_3_when_nobody_can_approve`). |
+| Two layers of defense | Pass | Sitemaps, Common Crawl, hub pages, the labelling page, the edited list and file paths each have a row in `docs/security.md`, with both controls and their tests. |
+| Program execution | Pass | `tests/crawler/test_recall_hubs.py` (`test_the_command_ignores_the_editor_settings_and_starts_no_program`). |
+| Untrusted input | Pass, in part | `tests/crawler/test_discover.py`: discovery stays on the chosen site. The one-hop rule inside a run is not built. |
+| Memory | Pass | `tests/crawler/test_eval_isolation.py` (`test_run_state_ignores_seen_and_remembers_nothing`). |
+| Tracing by run_id | Not checked | The spans for site discovery and `check_urls` are not built. |
+| Secrets | Pass | `tests/crawler/test_recall_recordings.py` (`test_no_recording_can_hold_a_credential`), `test_no_question_text.py` (`test_dumps_have_no_secret_urls`). |
+| Logs for evaluation scripts | Pass | `tests/crawler/test_recall_progress.py`, `test_recall_dump.py` (`test_the_command_writes_its_plan_and_the_approval_result_to_a_log_file`), `test_recall_e1.py`, `test_recall_e2.py`. |
+| Scientific integrity | Review only | E1's miss rate has its interval in `tests/crawler/test_recall_e1.py`. E0's rates have none yet, so they do not meet the rule that every reported number carries one. |
 
-No violations, so Complexity Tracking is empty.
+One open violation: E0 reports rates without confidence intervals. Rows marked "Not
+checked" wait for the part that is not built, and are checked when it lands.
 
 ## Project Structure
 
