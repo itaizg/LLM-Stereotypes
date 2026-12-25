@@ -25,6 +25,8 @@ import yaml
 
 from crawler.cli import (
     DEFAULT_FACTORY,
+    EXIT_BUSY,
+    EXIT_FAILED,
     EXIT_NOT_APPROVED,
     EXIT_OK,
     EXIT_USAGE,
@@ -36,14 +38,15 @@ from crawler.cli import (
 )
 from crawler.config import RunConfig, new_run_id
 from crawler.contracts import CheckResult, ProbeResult, Provider, UrlInput
+from crawler.evals.recall.isolate import EVAL_DSN_ENV, EvalBusy, isolated_eval
 from crawler.lexicon import load_lexicon
 from crawler.netsafe import SafeClient
 from crawler.probe import RobotsCache, probe_url
 from crawler.runstate import Database, RunState, Services
 from crawler.sample import sample_content
-from crawler.slots import HostSlots, postgres_reserve
+from crawler.slots import HostSlots
 from crawler.tracing import open_trace
-from pipeline.store import apply_schema, connect
+from pipeline.store import SchemaOutOfDate
 
 LIVE_SET = Path(__file__).with_name("live_set.yaml")
 PRECISION_TARGET = 0.90
@@ -122,6 +125,23 @@ def main(
     ask: Callable[[str], str | None] = _ask_tty,
     factory: Factory = DEFAULT_FACTORY,
 ) -> int:
+    try:
+        return _main(argv, env=env, ask=ask, factory=factory)
+    except EvalBusy as error:
+        print(f"crawler.evals.live: {error}; nothing was touched", file=sys.stderr)
+        return EXIT_BUSY
+    except SchemaOutOfDate as error:
+        print(f"crawler.evals.live: {error}", file=sys.stderr)
+        return EXIT_FAILED
+
+
+def _main(
+    argv: Sequence[str] | None,
+    *,
+    env: Mapping[str, str] | None,
+    ask: Callable[[str], str | None],
+    factory: Factory,
+) -> int:
     environment = os.environ if env is None else env
     parser = argparse.ArgumentParser(prog="python -m crawler.evals.live")
     parser.add_argument("--set", default=str(LIVE_SET))
@@ -130,7 +150,7 @@ def main(
     config = RunConfig(run_id=run_id, refresh=True)
     try:
         items = load_live_set(Path(args.set))
-        for name in ("PIPELINE_DSN", "ANTHROPIC_API_KEY"):
+        for name in (EVAL_DSN_ENV, "ANTHROPIC_API_KEY"):
             if not environment.get(name):
                 raise UsageError(f"{name} is not set")
     except (UsageError, ValueError, OSError) as error:
@@ -143,11 +163,7 @@ def main(
         )
         return EXIT_NOT_APPROVED
     out_dir = RESULTS / "evals"
-    with (
-        connect(environment["PIPELINE_DSN"]) as conn,
-        connect(environment["PIPELINE_DSN"]) as slot_conn,
-    ):
-        apply_schema(conn)
+    with isolated_eval(environment[EVAL_DSN_ENV]) as store:
         state = RunState(config=config, memory=factory.memory(environment))
         tracing = open_trace(run_id, out_dir / run_id, environment)
 
@@ -161,7 +177,7 @@ def main(
                         client,
                         factory.resolver(),
                         HostSlots(
-                            postgres_reserve(slot_conn),
+                            store.reserve,
                             factory.clock(),
                             config.host_interval_s,
                             config.concurrency,
@@ -169,7 +185,7 @@ def main(
                     ),
                     lexicon=load_lexicon(),
                     tracing=tracing,
-                    db=Database(conn),
+                    db=Database(store.db),
                     search_client=search,
                     search_keys={Provider.TAVILY: ""},
                     classifier=factory.classifier(config, environment),

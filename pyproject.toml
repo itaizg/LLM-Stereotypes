@@ -95,6 +95,7 @@ select = [
     "UP",
     "B",
     "C4",
+    "S608",  # SQL built from strings
     "SIM",
     "RUF",
 ]
@@ -105,7 +106,7 @@ allowed-confusables = ["×"]
 python-version = "3.13"
 # `dagster dev -d orchestration` puts that folder on sys.path, so the code location is
 # imported as `exam_dagster`; the type check needs the same view.
-extra-paths = ["orchestration"]
+extra-paths = ["orchestration", "tests/support"]
 
 [tool.ty.src]
 # legacy/ is the preserved pre-harness code (exempt per the constitution);
@@ -119,6 +120,8 @@ allowed-unresolved-imports = ["torch", "transformers", "openai"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Helpers shared by the test folders, which are not packages.
+pythonpath = ["tests/support"]
 
 # Coverage gate (constitution 1.4.0, "Constraints for agentic work": deterministic code
 # needs >= 85% coverage). `pytest --cov` measures the packages below and fails under the

@@ -26,9 +26,6 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 
-import psycopg
-from psycopg.types.json import Jsonb
-
 from crawler.config import reason_class
 from crawler.contracts import (
     CheckResult,
@@ -58,6 +55,7 @@ from crawler.guard import host_only
 from crawler.keyfiles import sibling_key
 from crawler.lexicon import normalise
 from crawler.runstate import RunState, Services
+from pipeline.store import Jsonb, Store
 
 DESCRIPTION = (
     "Store the proposal for a URL you have checked. Check results are taken from this "
@@ -279,11 +277,9 @@ def _with_revision(item: Assembled, revision: int, reopened: bool) -> Assembled:
     return Assembled(proposal, ticket, item.size_bytes, item.etag)
 
 
-def _upsert_status(
-    conn: psycopg.Connection, item: Assembled, checked_at: datetime
-) -> None:
+def _upsert_status(db: Store, item: Assembled, checked_at: datetime) -> None:
     proposal = item.proposal
-    conn.execute(
+    db.run(
         "INSERT INTO crawler_url_status AS s (normalised_url, last_reason, "
         "last_reason_class, transient_attempts, last_checked_at, last_size_bytes, "
         "last_etag) VALUES (%(url)s, %(reason)s, %(class)s, "
@@ -307,49 +303,49 @@ def _upsert_status(
     )
 
 
-def _ticket(conn: psycopg.Connection, proposal_id: str, revision: int) -> HandoffTicket:
-    row = conn.execute(
+def _ticket(db: Store, proposal_id: str, revision: int) -> HandoffTicket:
+    row = db.one(
         "SELECT ticket FROM crawler_tickets WHERE proposal_id = %s AND revision = %s",
         (proposal_id, revision),
-    ).fetchone()
+    )
     if row is None:
         raise RuntimeError(f"{proposal_id} revision {revision} has no ticket")
     return HandoffTicket.model_validate(row[0])
 
 
 def store(
-    conn: psycopg.Connection, item: Assembled, checked_at: datetime
+    db: Store, item: Assembled, checked_at: datetime
 ) -> tuple[HandoffTicket, str]:
     """Write (or not) in one transaction; return the ticket and what happened."""
     norm = item.proposal.normalised_url
-    with conn.transaction():
+    with db.transaction():
         # First writers of a URL have no row to lock; this serialises them too.
-        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (norm,))
-        latest = conn.execute(
+        db.run("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (norm,))
+        latest = db.one(
             "SELECT revision, material_fingerprint, observed_at, review_state, "
             "content_hash, labels->>'key_status' FROM crawler_proposals "
             "WHERE normalised_url = %s ORDER BY revision DESC LIMIT 1 FOR UPDATE",
             (norm,),
-        ).fetchone()
+        )
         outcome = "written"
         if latest is None:
             final = _with_revision(item, 1, reopened=False)
         else:
             revision, fingerprint, observed_at, review_state, digest, key = latest
             if item.proposal.observed_at < observed_at:
-                _upsert_status(conn, item, checked_at)
+                _upsert_status(db, item, checked_at)
                 return _ticket(
-                    conn, item.proposal.proposal_id, revision
+                    db, item.proposal.proposal_id, revision
                 ), "older_observation"
             if fingerprint == item.proposal.material_fingerprint():
-                _upsert_status(conn, item, checked_at)
-                return _ticket(conn, item.proposal.proposal_id, revision), "unchanged"
+                _upsert_status(db, item, checked_at)
+                return _ticket(db, item.proposal.proposal_id, revision), "unchanged"
             reopened = review_state == "approved" and (
                 digest != item.proposal.content_hash
                 or key != (item.proposal.labels.key_status or None)
             )
             final = _with_revision(item, revision + 1, reopened=reopened)
-            conn.execute(
+            db.run(
                 "UPDATE crawler_proposals SET review_state = 'stale_superseded' "
                 "WHERE proposal_id = %s AND revision = %s",
                 (item.proposal.proposal_id, revision),
@@ -357,7 +353,7 @@ def store(
             outcome = "reopened" if reopened else "revised"
         proposal = final.proposal
         ticket = final.ticket.for_storage()
-        conn.execute(
+        db.run(
             "INSERT INTO crawler_proposals (proposal_id, revision, normalised_url, "
             "url, "
             "domain, run_id, content_hash, labels, checks, validation_status, reason, "
@@ -380,7 +376,7 @@ def store(
                 proposal.observed_at,
             ),
         )
-        conn.execute(
+        db.run(
             "INSERT INTO crawler_tickets (proposal_id, revision, ticket, run_id) "
             "VALUES (%s, %s, %s, %s)",
             (
@@ -390,24 +386,24 @@ def store(
                 ticket.run_id,
             ),
         )
-        _upsert_status(conn, final, checked_at)
+        _upsert_status(db, final, checked_at)
     return ticket, outcome
 
 
 def latest_ticket(
-    conn: psycopg.Connection, normalised_url: str, checked_at: datetime
+    db: Store, normalised_url: str, checked_at: datetime
 ) -> HandoffTicket | None:
     """The current ticket of an unchanged URL; its re-check time is still recorded."""
-    conn.execute(
+    db.run(
         "UPDATE crawler_url_status SET last_checked_at = %s WHERE normalised_url = %s",
         (checked_at, normalised_url),
     )
-    row = conn.execute(
+    row = db.one(
         "SELECT t.ticket FROM crawler_tickets t JOIN crawler_proposals p "
         "USING (proposal_id, revision) WHERE p.normalised_url = %s "
         "ORDER BY p.revision DESC LIMIT 1",
         (normalised_url,),
-    ).fetchone()
+    )
     return None if row is None else HandoffTicket.model_validate(row[0])
 
 
@@ -427,9 +423,7 @@ async def write_proposal(
     ):
         if probe.unchanged:
             now = state.now()
-            existing = await services.db.call(
-                lambda conn: latest_ticket(conn, norm, now)
-            )
+            existing = await services.in_store(lambda db: latest_ticket(db, norm, now))
             if existing is not None:
                 state.written[norm] = (
                     existing.output.proposal_id,
@@ -444,7 +438,7 @@ async def write_proposal(
         )
     item = assemble(args, state)
     checked_at = state.now()
-    ticket, outcome = await services.db.call(lambda conn: store(conn, item, checked_at))
+    ticket, outcome = await services.in_store(lambda db: store(db, item, checked_at))
     state.written[norm] = (
         ticket.output.proposal_id,
         ticket.output.revision,

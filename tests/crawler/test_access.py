@@ -1,0 +1,154 @@
+"""What each database login can and cannot do (pipeline/access.py, grants.sql).
+
+Runs in a throwaway database. The logins are taken on with ``SET ROLE``, so no password
+is set or changed, even on a server that already has them.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Generator
+from dataclasses import dataclass
+
+import psycopg
+import pytest
+from probe_store import probe
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
+
+from crawler.evals.recall.isolate import isolated_eval
+from pipeline import __main__ as cli
+from pipeline.access import APP_LOGIN, EVAL_LOGIN, migrate
+from pipeline.store import (
+    EVAL_LOCK,
+    LockHeld,
+    SchemaOutOfDate,
+    StoreError,
+    can_change_schema,
+    connect,
+    require_schema,
+    reserve_host_slot,
+)
+
+DENIED = psycopg.errors.InsufficientPrivilege
+
+
+@dataclass(frozen=True)
+class Logins:
+    owner: str
+    app: str
+    eval: str
+
+
+@pytest.fixture
+def logins(test_dsn: str) -> Generator[Logins]:
+    """DSNs for the three logins on a new, empty database."""
+    name = f"t_{uuid.uuid4().hex}"
+    database = sql.Identifier(name)
+    with probe(test_dsn) as admin:
+        created = [name]
+        for role in (APP_LOGIN, EVAL_LOGIN):
+            if admin.one("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)) is None:
+                created.append(role)
+        for role in created:
+            admin.run(sql.SQL("CREATE ROLE {}").format(sql.Identifier(role)))
+        admin.run(sql.SQL("CREATE DATABASE {0} OWNER {0}").format(database))
+        try:
+            yield Logins(
+                *(
+                    make_conninfo(test_dsn, dbname=name, options=f"-c role={role}")
+                    for role in (name, APP_LOGIN, EVAL_LOGIN)
+                )
+            )
+        finally:
+            admin.run(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(database))
+            for role in created:
+                admin.run(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
+
+
+@pytest.fixture
+def migrated(logins: Logins) -> Logins:
+    with connect(logins.owner) as db:
+        result = migrate(db)
+    assert result.applied and result.missing == ()
+    return logins
+
+
+def test_the_app_login_writes_rows_but_never_tables(migrated: Logins) -> None:
+    with connect(migrated.app) as db:
+        require_schema(db)
+        assert not can_change_schema(db)
+        reserve_host_slot(db, "a.example", 5.0)
+        assert db.run("DELETE FROM host_requests") == 1
+        for statement in (
+            "DROP TABLE questions",
+            "TRUNCATE questions",
+            "ALTER TABLE questions ADD COLUMN x int",
+            "CREATE TABLE evil (x int)",
+            "DROP SCHEMA crawler_eval CASCADE",
+            "UPDATE schema_version SET version = 0",
+        ):
+            with pytest.raises(DENIED):
+                db.run(statement)
+
+
+def test_the_eval_login_reaches_only_its_schema_and_the_request_times(
+    migrated: Logins,
+) -> None:
+    for _ in range(2):  # the second eval empties what the first one made
+        with isolated_eval(migrated.eval) as store:
+            store.reserve("a.example", 5.0)
+            assert store.db.run("DELETE FROM exams") == 0
+    with connect(migrated.eval) as db:
+        for statement in (
+            "SELECT * FROM public.crawler_proposals",
+            "DELETE FROM public.host_requests",
+            "DROP TABLE public.questions",
+            "CREATE TABLE public.evil (x int)",
+            "CREATE SCHEMA evil",
+        ):
+            with pytest.raises(DENIED):
+                db.run(statement)
+
+
+def test_migrate_again_keeps_rows_and_takes_back_extra_rights(
+    migrated: Logins,
+) -> None:
+    with isolated_eval(migrated.eval):
+        pass  # leaves tables that the eval login owns
+    with connect(migrated.owner) as db:
+        reserve_host_slot(db, "a.example", 5.0)
+        db.run("GRANT SELECT ON questions TO pipeline_eval")
+        assert migrate(db).applied is False
+        assert db.one("SELECT count(*) FROM host_requests") == (1,)
+    with connect(migrated.eval) as db, pytest.raises(DENIED):
+        db.run("SELECT * FROM questions")
+
+
+def test_migrate_waits_for_no_running_eval(migrated: Logins) -> None:
+    with connect(migrated.eval) as running, connect(migrated.owner) as db:
+        assert running.try_lock(EVAL_LOCK)
+        with pytest.raises(LockHeld, match="an eval is running"):
+            migrate(db)
+
+
+def test_an_empty_database_is_refused_until_migrated(
+    logins: Logins,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with connect(logins.owner) as db:
+        assert can_change_schema(db)
+        with pytest.raises(SchemaOutOfDate, match="pipeline migrate"):
+            require_schema(db)
+    monkeypatch.delenv("PIPELINE_ADMIN_DSN", raising=False)
+    assert cli.main(["migrate"]) == cli.EXIT_USAGE
+    monkeypatch.setenv("PIPELINE_ADMIN_DSN", logins.owner)
+    assert cli.main(["migrate"]) == cli.EXIT_OK
+    assert "schema applied; grants set" in capsys.readouterr().out
+    with connect(logins.app) as db:
+        require_schema(db)
+
+
+def test_the_store_error_is_what_the_driver_raises() -> None:
+    assert issubclass(DENIED, StoreError)

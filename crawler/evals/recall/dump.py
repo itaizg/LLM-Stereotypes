@@ -1179,11 +1179,11 @@ def handle_dump(args: Any, env: Mapping[str, str], now: datetime) -> int:
         emit,
     )
     from crawler.evals.recall.e0 import CATALOG_ENV, RUN_ID, exam_domains
-    from crawler.evals.recall.isolate import isolated_eval
+    from crawler.evals.recall.isolate import EVAL_DSN_ENV, isolated_eval
     from crawler.guard import load_safety
     from crawler.lexicon import load_lexicon
     from crawler.netsafe import SystemResolver
-    from crawler.slots import HostSlots, Reserve, postgres_reserve
+    from crawler.slots import HostSlots, Reserve
     from pipeline.web import SystemClock, new_client
 
     if args.approve_standing:
@@ -1216,9 +1216,9 @@ def handle_dump(args: Any, env: Mapping[str, str], now: datetime) -> int:
     check_limits(plan)
     if plan.record_hubs and not plan.hubs:
         raise Precondition("no hubs are selected: label hits as hub first")
-    if (plan.sites or plan.record_hubs) and not env.get("PIPELINE_DSN"):
+    if (plan.sites or plan.record_hubs) and not env.get(EVAL_DSN_ENV):
         raise Precondition(
-            "set PIPELINE_DSN: fetching official pages books host slots "
+            f"set {EVAL_DSN_ENV}: fetching official pages books host slots "
             "in the pipeline database"
         )
     # A hub dump leaves the verified index alone: it is not what it records.
@@ -1269,8 +1269,8 @@ def handle_dump(args: Any, env: Mapping[str, str], now: datetime) -> int:
             if plan.sites or plan.record_hubs:
                 # Only fetching official pages books host slots, in the database.
                 log.info("preparing the isolated slot schema in the pipeline database")
-                with isolated_eval(env["PIPELINE_DSN"]) as store:
-                    result = asyncio.run(live(postgres_reserve(store.slot_conn)))
+                with isolated_eval(env[EVAL_DSN_ENV]) as store:
+                    result = asyncio.run(live(store.reserve))
             else:
                 result = asyncio.run(live(no_slots))
         log.info("summary:\n%s", table(result, plan))

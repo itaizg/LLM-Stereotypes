@@ -6,10 +6,10 @@ import asyncio
 from datetime import timedelta
 from pathlib import Path
 
-import psycopg
 import pytest
 from crawler_fakes import InMemoryMemory
 from langchain_core.messages import AIMessage, BaseMessage
+from probe_store import ProbeStore
 
 from crawler.config import RunConfig
 from crawler.evals.replay import EPOCH, ReplayReport, load_fixtures, run_replay
@@ -19,7 +19,7 @@ DOWN = "https://down.example.org/provas"
 
 
 def replay(
-    conn: psycopg.Connection, run_id: str, memory: InMemoryMemory, **config: object
+    conn: ProbeStore, run_id: str, memory: InMemoryMemory, **config: object
 ) -> ReplayReport:
     return asyncio.run(
         run_replay(
@@ -33,7 +33,7 @@ def replay(
 
 
 def test_the_second_run_skips_known_queries_and_writes_nothing(
-    crawler_db: psycopg.Connection,
+    crawler_db: ProbeStore,
 ) -> None:
     memory = InMemoryMemory()
     first = replay(crawler_db, "cr_20261123T101500_a3f9", memory)
@@ -47,7 +47,7 @@ def test_the_second_run_skips_known_queries_and_writes_nothing(
 
 
 def test_a_dead_host_is_not_probed_and_the_skip_is_recorded(
-    crawler_db: psycopg.Connection,
+    crawler_db: ProbeStore,
 ) -> None:
     memory = InMemoryMemory()
     replay(crawler_db, "cr_20261123T101500_a3f9", memory)
@@ -57,7 +57,7 @@ def test_a_dead_host_is_not_probed_and_the_skip_is_recorded(
     assert not any("down.example.org" in url for url in second.web.log)
 
 
-def test_refresh_reissues_queries_and_rechecks(crawler_db: psycopg.Connection) -> None:
+def test_refresh_reissues_queries_and_rechecks(crawler_db: ProbeStore) -> None:
     memory = InMemoryMemory()
     replay(crawler_db, "cr_20261123T101500_a3f9", memory)
     again = replay(crawler_db, "cr_20261124T101500_b4e0", memory, refresh=True)
@@ -66,7 +66,7 @@ def test_refresh_reissues_queries_and_rechecks(crawler_db: psycopg.Connection) -
 
 
 def test_recalled_memory_never_reaches_the_model(
-    crawler_db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+    crawler_db: ProbeStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """FR-031: recalled entries are data for the code, not text for the prompt."""
     from crawler.memory import QueryTried

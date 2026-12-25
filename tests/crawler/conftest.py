@@ -17,10 +17,12 @@ from typing import LiteralString, cast
 import psycopg
 import pytest
 from crawler_fakes import FakeReserve, FakeResolver, ReplayWeb, VirtualClock
+from probe_store import ProbeStore, probe
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from crawler.slots import HostSlots
+from pipeline.access import EVAL_SCHEMA_SQL
 from pipeline.store import SCHEMA_SQL
 
 
@@ -62,7 +64,7 @@ def crawler_dsn(test_dsn: str) -> Generator[str]:
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
     dsn = make_conninfo(test_dsn, options=f"-c search_path={schema}")
     try:
-        with psycopg.connect(dsn, autocommit=True) as conn:
+        with probe(dsn) as conn:
             conn.execute(cast("LiteralString", SCHEMA_SQL.read_text(encoding="utf-8")))
         yield dsn
     finally:
@@ -73,6 +75,15 @@ def crawler_dsn(test_dsn: str) -> Generator[str]:
 
 
 @pytest.fixture
-def crawler_db(crawler_dsn: str) -> Generator[psycopg.Connection]:
-    with psycopg.connect(crawler_dsn, autocommit=True) as conn:
+def eval_schema(crawler_dsn: str) -> Generator[None]:
+    """The scratch schema ``pipeline migrate`` makes, which evals need."""
+    with probe(crawler_dsn) as admin:
+        admin.run(cast("LiteralString", EVAL_SCHEMA_SQL.read_text(encoding="utf-8")))
+        yield
+        admin.run("DROP SCHEMA IF EXISTS crawler_eval CASCADE")
+
+
+@pytest.fixture
+def crawler_db(crawler_dsn: str) -> Generator[ProbeStore]:
+    with probe(crawler_dsn) as conn:
         yield conn

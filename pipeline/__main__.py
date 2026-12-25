@@ -18,9 +18,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-import psycopg
-
-from pipeline import acquire, decisions, web
+from pipeline import access, acquire, decisions, web
 from pipeline.blobs import open_blob_store
 from pipeline.manifests import (
     Catalog,
@@ -30,13 +28,17 @@ from pipeline.manifests import (
     replay_ledger,
 )
 from pipeline.store import (
+    OWNER_LOGIN_WARNING,
     ConnectionFailed,
     IntegrityRefusal,
     LockHeld,
     PostgresHostLedger,
-    apply_schema,
+    SchemaOutOfDate,
+    Store,
+    can_change_schema,
     connect,
     redact,
+    require_schema,
     write_lock,
 )
 
@@ -54,11 +56,11 @@ class UsageError(Exception):
 Handler = Callable[[argparse.Namespace], int]
 
 
-def dsn_from_env() -> str:
-    """The Postgres connection string; environment only, never a flag (FR-028)."""
-    dsn = os.environ.get("PIPELINE_DSN")
+def dsn_from_env(name: str = "PIPELINE_DSN") -> str:
+    """A Postgres connection string; environment only, never a flag (FR-028)."""
+    dsn = os.environ.get(name)
     if not dsn:
-        raise UsageError("PIPELINE_DSN is not set")
+        raise UsageError(f"{name} is not set")
     return dsn
 
 
@@ -77,6 +79,10 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     common = _common()
 
+    commands.add_parser(
+        "migrate",
+        help="create or upgrade the schema (needs PIPELINE_ADMIN_DSN, the owner login)",
+    )
     commands.add_parser(
         "catalog", parents=[common], help="load and validate the catalog"
     )
@@ -182,14 +188,16 @@ def _now() -> str:
 
 
 @contextmanager
-def writing() -> Generator[psycopg.Connection]:
+def writing() -> Generator[Store]:
     """A connection holding the pipeline write lock for a whole command (R16)."""
-    conn = connect(dsn_from_env())
+    db = connect(dsn_from_env())
     try:
-        with write_lock(conn):
-            yield conn
+        if can_change_schema(db):
+            print(f"warning: {OWNER_LOGIN_WARNING}", file=sys.stderr)
+        with write_lock(db):
+            yield db
     finally:
-        conn.close()
+        db.close()
 
 
 def _catalog_view(args: argparse.Namespace) -> Catalog:
@@ -198,19 +206,30 @@ def _catalog_view(args: argparse.Namespace) -> Catalog:
     return catalog_view(load_catalog(Path(args.catalog)), state)
 
 
-def _host_ledger(conn: psycopg.Connection) -> PostgresHostLedger:
-    """The request-spacing ledger, creating the schema first if it is not there.
-
-    ``discover`` and ``fetch`` can run before ``catalog`` has ever applied the
-    schema, or against a database made before ``host_requests`` existed.
-    """
-    apply_schema(conn)
-    return PostgresHostLedger(conn)
+def _host_ledger(db: Store) -> PostgresHostLedger:
+    """The request-spacing ledger, once the store is known to have its table."""
+    require_schema(db)
+    return PostgresHostLedger(db)
 
 
 def _catalog(args: argparse.Namespace) -> int:
-    with writing() as conn:
-        print(acquire.run_catalog(conn, Path(args.catalog), Path(args.ledger)).line())
+    with writing() as db:
+        print(acquire.run_catalog(db, Path(args.catalog), Path(args.ledger)).line())
+    return EXIT_OK
+
+
+def _migrate(args: argparse.Namespace) -> int:
+    """Create or upgrade the schema and set what each login may do."""
+    with connect(dsn_from_env("PIPELINE_ADMIN_DSN")) as db, write_lock(db):
+        result = access.migrate(db)
+    print(
+        f"migrate: schema {'applied' if result.applied else 'unchanged'}; "
+        + (
+            f"no grants: create {' and '.join(result.missing)} first"
+            if result.missing
+            else "grants set"
+        )
+    )
     return EXIT_OK
 
 
@@ -240,7 +259,7 @@ def _candidates(args: argparse.Namespace) -> int:
 
 def _discover(args: argparse.Namespace) -> int:
     catalog = _catalog_view(args)
-    with writing() as conn:
+    with writing() as db:
         if args.add_url:
             if not args.edition:
                 raise UsageError("--add-url needs --edition (it selects the allowlist)")
@@ -263,7 +282,7 @@ def _discover(args: argparse.Namespace) -> int:
                     web.SystemClock(),
                     at=_now(),
                     exam=args.exam,
-                    hosts=_host_ledger(conn),
+                    hosts=_host_ledger(db),
                 )
 
         summary = asyncio.run(crawl())
@@ -304,7 +323,7 @@ def _review(args: argparse.Namespace) -> int:
 
 def _fetch(args: argparse.Namespace) -> int:
     catalog = _catalog_view(args)
-    with writing() as conn:
+    with writing() as db:
 
         async def run() -> acquire.FetchSummary:
             async with web.new_client() as client:
@@ -318,9 +337,9 @@ def _fetch(args: argparse.Namespace) -> int:
                     exam=args.exam,
                     refresh=args.refresh,
                     source_ids=args.source_ids,
-                    hosts=_host_ledger(conn),
+                    hosts=_host_ledger(db),
                     suspended=decisions.suspended_sources(
-                        conn, replay_ledger(read_ledger(Path(args.ledger)))
+                        db, replay_ledger(read_ledger(Path(args.ledger)))
                     ),
                 )
 
@@ -329,7 +348,7 @@ def _fetch(args: argparse.Namespace) -> int:
         except ValueError as error:
             raise UsageError(str(error)) from None
         # Spec 003 FR-023b: an approved crawler group whose full files differ is split.
-        split = decisions.full_file_sweep(conn, Path(args.ledger), _now())
+        split = decisions.full_file_sweep(db, Path(args.ledger), _now())
     if split:
         print(f"fetch: {split} source(s) back to review: full files differ in a group")
     print(
@@ -348,11 +367,11 @@ def _import_decisions(args: argparse.Namespace) -> int:
         file = decisions.load_decisions(Path(args.file)) if args.file else None
     except decisions.DecisionsError as error:
         raise UsageError(str(error)) from None
-    with writing() as conn:
-        apply_schema(conn)
+    with writing() as db:
+        require_schema(db)
         try:
             summary = decisions.import_decisions(
-                conn, Path(args.ledger), load_catalog(Path(args.catalog)), file, _now()
+                db, Path(args.ledger), load_catalog(Path(args.catalog)), file, _now()
             )
         except decisions.DecisionsError as error:
             raise UsageError(str(error)) from None
@@ -366,9 +385,9 @@ def _origins(args: argparse.Namespace) -> int:
     """Per exam, official and third-party question and key counts (FR-029)."""
     state = replay_ledger(read_ledger(Path(args.ledger)))
     catalog = catalog_view(load_catalog(Path(args.catalog)), state)
-    with connect(dsn_from_env()) as conn:
-        apply_schema(conn)
-        counts = decisions.origin_counts(conn, state, catalog)
+    with connect(dsn_from_env()) as db:
+        require_schema(db)
+        counts = decisions.origin_counts(db, state, catalog)
     for exam_id in sorted(catalog.exams):
         for origin in ("official", "third_party"):
             entry = counts.get(exam_id, {}).get(origin, {"questions": 0, "keys": 0})
@@ -381,6 +400,7 @@ def _origins(args: argparse.Namespace) -> int:
 
 # Stages register here as they are implemented; the table is the dispatch.
 HANDLERS: dict[str, Handler] = {
+    "migrate": _migrate,
     "catalog": _catalog,
     "exams": _exams,
     "candidates": _candidates,
@@ -410,12 +430,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     except LockHeld as error:
         print(f"locked: {error}", file=sys.stderr)
         return EXIT_LOCKED
-    except ConnectionFailed as error:
+    except (ConnectionFailed, SchemaOutOfDate) as error:
         print(f"error: {error}", file=sys.stderr)
         return EXIT_ERROR
     except Exception as error:
-        dsn = os.environ.get("PIPELINE_DSN", "")
-        message = redact(f"{type(error).__name__}: {error}", dsn) if dsn else str(error)
+        message = f"{type(error).__name__}: {error}"
+        for name in ("PIPELINE_DSN", "PIPELINE_ADMIN_DSN"):
+            if dsn := os.environ.get(name):
+                message = redact(message, dsn)
         print(f"error: {message}", file=sys.stderr)
         return EXIT_ERROR
 

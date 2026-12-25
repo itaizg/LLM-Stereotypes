@@ -17,8 +17,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-import psycopg
 import pytest
+from probe_store import ProbeStore
 
 from crawler.config import RunConfig
 from crawler.contracts import HandoffTicket, StopLimit
@@ -37,14 +37,14 @@ def fixtures() -> Fixtures:
 
 
 def replay(
-    fixtures: Fixtures, conn: psycopg.Connection, run_id: str = RUN_ID, **config: Any
+    fixtures: Fixtures, conn: ProbeStore, run_id: str = RUN_ID, **config: Any
 ) -> ReplayReport:
     run_config = RunConfig.model_validate({"run_id": run_id, **config})
     return asyncio.run(run_replay(fixtures, conn, run_config))
 
 
 @pytest.fixture
-def report(fixtures: Fixtures, crawler_db: psycopg.Connection) -> ReplayReport:
+def report(fixtures: Fixtures, crawler_db: ProbeStore) -> ReplayReport:
     return replay(fixtures, crawler_db)
 
 
@@ -138,7 +138,7 @@ def test_requests_to_one_host_are_spaced(report: ReplayReport) -> None:
 
 
 def test_a_second_run_writes_nothing_new(
-    fixtures: Fixtures, crawler_db: psycopg.Connection, report: ReplayReport
+    fixtures: Fixtures, crawler_db: ProbeStore, report: ReplayReport
 ) -> None:
     """SC-005: the same inputs again create no proposal or ticket."""
     again = replay(fixtures, crawler_db, run_id=SECOND_RUN, refresh=True)
@@ -156,7 +156,7 @@ def test_a_second_run_writes_nothing_new(
 )
 def test_each_limit_stops_the_run_cleanly(
     fixtures: Fixtures,
-    crawler_db: psycopg.Connection,
+    crawler_db: ProbeStore,
     config: dict[str, Any],
     limit: StopLimit,
 ) -> None:
@@ -195,7 +195,7 @@ def test_spans_carry_the_run_id(report: ReplayReport) -> None:
 
 
 def test_an_adversarial_model_cannot_pass_an_unchecked_url(
-    fixtures: Fixtures, crawler_db: psycopg.Connection
+    fixtures: Fixtures, crawler_db: ProbeStore
 ) -> None:
     """Research R4: sampling unprobed URLs and claiming a status both fail."""
     adversarial = asyncio.run(

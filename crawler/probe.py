@@ -26,8 +26,6 @@ from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 
-import psycopg
-
 from crawler.config import (
     MAX_TRANSIENT_ATTEMPTS,
     PROBE_MAX_BYTES,
@@ -50,6 +48,7 @@ from crawler.guard import Safety, refuse_url
 from crawler.netsafe import Refused, SafeClient, SafeResponse
 from crawler.runstate import RunState, Services
 from crawler.terms import consent_gate
+from pipeline.store import Store
 from pipeline.web import USER_AGENT
 
 DESCRIPTION = (
@@ -86,15 +85,15 @@ class UrlStatus:
     approved: bool = False
 
 
-def read_url_status(conn: psycopg.Connection, normalised_url: str) -> UrlStatus | None:
-    row = conn.execute(
+def read_url_status(db: Store, normalised_url: str) -> UrlStatus | None:
+    row = db.one(
         "SELECT s.last_reason, s.last_reason_class, s.transient_attempts, "
         "s.last_checked_at, s.last_size_bytes, s.last_etag, COALESCE(("
         "SELECT p.review_state = 'approved' FROM crawler_proposals p "
         "WHERE p.normalised_url = s.normalised_url ORDER BY p.revision DESC LIMIT 1"
         "), false) FROM crawler_url_status s WHERE s.normalised_url = %s",
         (normalised_url,),
-    ).fetchone()
+    )
     return None if row is None else UrlStatus(*row)
 
 
@@ -299,7 +298,7 @@ async def probe_url(
     if host in state.dead_hosts and not state.config.refresh:
         state.skips.append(f"dead_host:{host}")
         return ToolError(error=ToolErrorCode.SKIPPED_DEAD_HOST, retryable=False)
-    status = await services.db.call(lambda conn: read_url_status(conn, norm))
+    status = await services.in_store(lambda db: read_url_status(db, norm))
     skip = refusal(
         status, state.now(), state.config.refresh, services.consent.covers(host)
     )

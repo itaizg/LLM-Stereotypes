@@ -44,6 +44,7 @@ def test_precision_and_recall() -> None:
     assert score([("failed", "failed")])["precision"] is None
 
 
+@pytest.mark.usefixtures("eval_schema")
 def test_the_live_eval_needs_approval_and_writes_its_report(
     crawler_dsn: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -80,7 +81,7 @@ def test_the_live_eval_needs_approval_and_writes_its_report(
         "  - {url: 'https://b.test/', expected: failed}\n",
         encoding="utf-8",
     )
-    env = {"PIPELINE_DSN": crawler_dsn, "ANTHROPIC_API_KEY": "k"}
+    env = {"PIPELINE_EVAL_DSN": crawler_dsn, "ANTHROPIC_API_KEY": "k"}
     args = ["--set", str(labelled)]
     assert live.main(args, env=env, ask=lambda _: "n", factory=factory) == 3
     assert live.main(args, env={}, ask=lambda _: "y", factory=factory) == 2
