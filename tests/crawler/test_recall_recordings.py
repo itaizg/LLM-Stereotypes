@@ -241,6 +241,19 @@ def test_redact_url(url: str, clean: str, redacted: bool) -> None:
     assert rec.has_secret(clean) is False
 
 
+@pytest.mark.parametrize(
+    "param", ["auth_token", "client_secret", "access_key", "api-key", "secretKey"]
+)
+def test_credential_names_are_dropped(param: str) -> None:
+    clean = rec.redact_url(f"https://h.example/a?{param}=S&id=1")
+    assert clean == ("https://h.example/a?id=1", True)
+
+
+def test_a_url_with_a_parameter_in_its_fragment_is_refused() -> None:
+    with pytest.raises(ValueError, match="redact it first"):
+        DumpHit(url="https://h.example/a.pdf#access_token=S", title="t", rank=1)
+
+
 SIGNED = "https://h.example/a.pdf?X-Amz-Signature=1"
 
 
