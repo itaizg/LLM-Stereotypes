@@ -95,8 +95,9 @@ class ManifestMismatch(RecordingError):
 # --- redaction and safe names --------------------------------------------------------
 
 _SECRET_PARAM = re.compile(
-    r"^(token|access_token|id_token|refresh_token|auth|key|apikey|api_key|sig|"
-    r"signature|secret|password|passwd|session|sessionid|sid|code|credential|jwt|"
+    r"^((access|auth|id|refresh|api|session)[_-]?token|token|auth|"
+    r"(api|access|secret|private)[_-]?key|key|(client[_-]?)?secret|sig|"
+    r"signature|password|passwd|session|sessionid|sid|code|credential|jwt|"
     r"expires|policy|key-pair-id|x-amz-.*|x-goog-.*)$",
     re.IGNORECASE,
 )
@@ -134,7 +135,7 @@ def has_secret(url: str) -> bool:
 
 
 def _no_secret(url: str) -> str:
-    if has_secret(url):
+    if has_secret(url) or "=" in urlsplit(url).fragment:
         raise ValueError("a recorded URL holds a credential: redact it first")
     return url
 

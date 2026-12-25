@@ -45,6 +45,7 @@ from crawler.contracts import (
     domain_of,
     normalise_url,
 )
+from crawler.evals.recall.progress import Progress, log, run_log
 from crawler.evals.recall.recordings import (
     E0Group,
     E0Metrics,
@@ -306,6 +307,21 @@ class CachedClassifier:
         return found
 
 
+def _passing_api_errors() -> tuple[type[Exception], ...]:
+    """Provider errors that say nothing about the next file (timeout, 429, 5xx).
+
+    A bad key or an unpaid account is not here: it would fail every file, so it stops
+    the run.
+    """
+    import anthropic
+
+    return (
+        anthropic.APIConnectionError,
+        anthropic.RateLimitError,
+        anthropic.InternalServerError,
+    )
+
+
 class RecordingClassifier:
     """Calls the real classifier and stores each prediction (``--online``).
 
@@ -333,9 +349,10 @@ class RecordingClassifier:
             return kept
         try:
             labels = await self.real.classify(title, url, text)
-        except ClassifierError as error:
+        except (ClassifierError, *_passing_api_errors()) as error:
             self.missing.add(sha)
             self.failures[sha] = str(error)
+            log.warning("no prediction for %s: %s", redact_url(url)[0], error)
             return _empty_labels()
         self.cache.put(sha, labels)
         self.cache.save()
@@ -497,12 +514,18 @@ async def run_e0(
     transport = httpx.MockTransport(blob_handler(chosen, blob_root))
     language_detector = detector or LinguaDetector()
     verdicts: dict[tuple[str, str], Verdict] = {}
-    for file in chosen:
-        # Checked here, not while serving: the fetch code may turn an error into a miss.
-        read_blob(blob_root, file.sha256)
-        verdicts[(file.url, file.sha256)] = await judge(
-            file, transport, classifier, language_detector
-        )
+    progress = Progress()
+    progress.phase("E0 files", len(chosen))
+    async with progress.heartbeat():
+        for file in chosen:
+            label = f"{file.exam} {file.role} {redact_url(file.url)[0]}"
+            with progress.unit(label) as unit:
+                # Checked here, not while serving: the fetch code may turn an error
+                # into a miss.
+                read_blob(blob_root, file.sha256)
+                verdict = await judge(file, transport, classifier, language_detector)
+                verdicts[(file.url, file.sha256)] = verdict
+                unit.outcome = verdict.reason
     missing = set(getattr(classifier, "missing", set()))
     excluded = [f.url for f in chosen if f.sha256 in missing]
     kept = [f for f in chosen if f.sha256 not in missing]
@@ -612,6 +635,7 @@ def _paper_extras(
     language: list[int],
     keys: list[int],
 ) -> None:
+    keys[0] += 1  # every paper counts, read or not (data-model.md)
     sample = verdict.sample
     if sample is None:
         return
@@ -620,7 +644,6 @@ def _paper_extras(
         language[1] += int(
             sample.language.split("-")[0] == file.expected_language.split("-")[0]
         )
-    keys[0] += 1
     # ``likely`` only says the site has an answer-key page: nothing was located.
     keys[1] += int(sample.key_status in (KeyStatus.LINKED_FILE, KeyStatus.INLINE))
 
@@ -712,7 +735,8 @@ def handle_e0(args: Any, env: Any, now: datetime) -> int:
         print(
             f"E0 --online: up to {len(gold)} classifier calls with "
             f"{config.classifier_model.model}, at most ${worst:.2f} "
-            "(each call is capped by classifier_max_cost_usd)."
+            "(each call is capped by classifier_max_cost_usd).",
+            file=sys.stderr,  # stdout holds the result alone, for ``--json``
         )
         answer = args.ask("Approve this spend? [y/N] ")
         if (answer or "").strip().lower() not in {"y", "yes"}:
@@ -738,7 +762,7 @@ def handle_e0(args: Any, env: Any, now: datetime) -> int:
                 f"no classifier cache at {cache.path}: run `crawler eval e0 --online`"
             )
         clf, mode = CachedClassifier(cache, by_url), "cached"
-    with lock:
+    with lock, run_log(None):
         cache.load()  # another run may have saved while this one waited
         run = asyncio.run(
             run_e0(
