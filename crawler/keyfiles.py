@@ -59,13 +59,23 @@ def sibling_key(url: str, key_files: dict[str, tuple[str, ...]]) -> str | None:
 
     ``2027-suneung-korean.pdf`` matches ``2027-suneung-korean_answer.pdf``. The match
     is exact, not fuzzy: a wrong pairing would send the reviewer to the wrong key,
-    while a missed one only leaves the status at ``likely``.
+    while a missed one only leaves the status at ``likely``. When several keys share the
+    name, the one in the paper's own folder is taken, and otherwise none.
     """
     tokens = name_tokens(url)
     if not tokens:
         return None
     site = domain_of(url)
-    for key_url, stripped in key_files.items():
-        if stripped == tokens and key_url != url and domain_of(key_url) == site:
-            return key_url
-    return None
+    matches = [
+        key_url
+        for key_url, stripped in key_files.items()
+        if stripped == tokens and key_url != url and domain_of(key_url) == site
+    ]
+    if len(matches) > 1:  # the same name in several folders: only our own folder's key
+        folder = _folder(url)
+        matches = [m for m in matches if _folder(m) == folder]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _folder(url: str) -> str:
+    return urlsplit(url).path.rpartition("/")[0]

@@ -218,15 +218,28 @@ def normalise_url(url: str) -> str:
 
 # Query parameters whose value is a credential (signed URLs, API keys, tokens).
 _SENSITIVE_PARAM = re.compile(
-    r"^(token|access_token|id_token|refresh_token|api_?key|key|sig|signature|auth|"
-    r"password|passwd|secret|credential|x-amz-.*|x-goog-.*)$",
+    r"^((access|auth|id|refresh|api|session)[_-]?token|token|"
+    r"(api|access|secret|private)[_-]?key|key|(client[_-]?)?secret|"
+    r"sig|signature|auth|password|passwd|credential|x-amz-.*|x-goog-.*)$",
     re.IGNORECASE,
 )
 _URL_IN_TEXT = re.compile(r"https?://[^\s\"'<>\\)\]]+", re.IGNORECASE)
 
 
+def _mask_params(params: str) -> str:
+    """``a=1&token=x`` with the value of every credential-looking name masked."""
+    return "&".join(
+        f"{quote(name, safe='-._~')}=***" if _SENSITIVE_PARAM.match(name) else raw
+        for raw, name in (
+            (pair, unquote(pair.partition("=")[0]))
+            for pair in params.split("&")
+            if pair
+        )
+    )
+
+
 def redact_url(url: str) -> str:
-    """The URL with userinfo removed and credential-looking query values masked.
+    """The URL with userinfo removed and credential-looking parameters masked.
 
     Applied wherever a URL leaves the local Postgres for a person or a third party
     (trace content, review text). The stored URL stays intact: the downloader needs it.
@@ -242,15 +255,10 @@ def redact_url(url: str) -> str:
     netloc = host if ":" not in host else f"[{host}]"
     if port is not None:
         netloc = f"{netloc}:{port}"
-    query = "&".join(
-        f"{quote(name, safe='-._~')}=***" if _SENSITIVE_PARAM.match(name) else raw
-        for raw, name in (
-            (pair, unquote(pair.partition("=")[0]))
-            for pair in parts.query.split("&")
-            if pair
-        )
-    )
-    return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
+    query, fragment = _mask_params(parts.query), parts.fragment
+    if "=" in fragment:  # an OAuth redirect puts its token here
+        fragment = _mask_params(fragment)
+    return urlunsplit((parts.scheme, netloc, parts.path, query, fragment))
 
 
 def redact_urls_in_text(text: str) -> str:
