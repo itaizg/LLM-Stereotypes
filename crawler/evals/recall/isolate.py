@@ -11,7 +11,8 @@ host must be spaced against real runs' requests, or the eval could push a real r
 a site's politeness interval.
 
 The database enforces this too: the eval login (``PIPELINE_EVAL_DSN``) has no rights on
-real tables other than that one (pipeline/grants.sql).
+real tables other than that one (pipeline/grants.sql). A login that could drop tables is
+refused, because on it that second layer would be missing.
 """
 
 from __future__ import annotations
@@ -27,9 +28,11 @@ from crawler.runstate import RunState
 from pipeline.store import (
     EVAL_LOCK,
     EVAL_SCHEMA,
+    OwnerLogin,
     SchemaOutOfDate,
     Store,
     apply_schema,
+    can_change_schema,
     connect,
     empty_schema,
     has_schema,
@@ -74,6 +77,11 @@ def isolated_eval(dsn: str) -> Generator[IsolatedStore]:
     does. Raises ``EvalBusy`` before any write when another eval holds the lock.
     """
     with connect(dsn) as lock_db:  # closing the session releases the advisory lock
+        if can_change_schema(lock_db):
+            raise OwnerLogin(
+                f"{EVAL_DSN_ENV} can create and drop tables; use the "
+                "pipeline_eval login instead (docs/security.md, database logins)"
+            )
         if not lock_db.try_lock(EVAL_LOCK):
             raise EvalBusy("another eval is running")
         if not has_schema(lock_db, EVAL_SCHEMA):
