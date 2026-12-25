@@ -23,11 +23,13 @@ import asyncio
 import hashlib
 import json
 import math
+import os
 import re
 import time
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -189,10 +191,14 @@ class Classifier(Protocol):
 
 def retry_after(headers: httpx.Headers, default: float) -> float:
     """The server's ``Retry-After`` in seconds, kept within bounds, else ``default``."""
+    said = headers.get("retry-after", "")
     try:
-        value = float(headers.get("retry-after", ""))
+        value = float(said)
     except ValueError:
-        return default
+        try:  # the header may also be an HTTP date
+            value = parsedate_to_datetime(said).timestamp() - time.time()
+        except ValueError:
+            return default
     return min(max(value, 0.0), RETRY_AFTER_MAX_S)
 
 
@@ -751,7 +757,8 @@ class RunStore:
     """``verdicts.jsonl``, ``requests.jsonl`` and ``plan.json`` of one run directory.
 
     Appended per finished batch. When an item has several rows (a retry after a resume),
-    the last one wins.
+    the last one wins. A last line without its newline is a write that was cut short: it
+    is not read, and the next append removes it.
     """
 
     def __init__(self, directory: Path) -> None:
@@ -762,8 +769,22 @@ class RunStore:
 
     def _append(self, path: Path, lines: Iterable[str]) -> None:
         self.directory.mkdir(parents=True, exist_ok=True)
+        if path.is_file():
+            whole = path.read_bytes()
+            kept = whole.rfind(b"\n") + 1
+            if kept < len(whole):
+                os.truncate(path, kept)
         with path.open("a", encoding="utf-8") as handle:
             handle.writelines(f"{line}\n" for line in lines)
+
+    @staticmethod
+    def _rows(path: Path) -> list[str]:
+        """The complete lines of a journal."""
+        if not path.is_file():
+            return []
+        whole = path.read_bytes()
+        text = whole[: whole.rfind(b"\n") + 1].decode("utf-8")
+        return [line for line in text.split("\n") if line.strip()]
 
     def append_verdicts(self, verdicts: Iterable[Verdict]) -> None:
         self._append(self.verdicts_path, (v.model_dump_json() for v in verdicts))
@@ -777,21 +798,14 @@ class RunStore:
         self.plan_path.write_text(text + "\n", encoding="utf-8")
 
     def load_verdicts(self) -> list[Verdict]:
-        if not self.verdicts_path.is_file():
-            return []
         return [
-            Verdict.model_validate_json(line)
-            for line in self.verdicts_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
+            Verdict.model_validate_json(line) for line in self._rows(self.verdicts_path)
         ]
 
     def load_requests(self) -> list[RequestRecord]:
-        if not self.requests_path.is_file():
-            return []
         return [
             RequestRecord.model_validate_json(line)
-            for line in self.requests_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
+            for line in self._rows(self.requests_path)
         ]
 
     def latest(self) -> dict[tuple[ClassifierName, int, str, str], Verdict]:

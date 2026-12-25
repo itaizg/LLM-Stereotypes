@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
 from pathlib import Path
 from typing import Any
 
@@ -680,6 +682,27 @@ async def test_a_resume_sends_only_the_items_without_a_label(tmp_path: Path) -> 
     assert second.asked == 4
     assert store.answered("a", 1) == {i.key for i in everything}
     assert len(store.latest()) == 6  # the last row of each item wins
+
+
+@sync
+async def test_a_line_cut_short_is_dropped_and_the_journal_goes_on(
+    tmp_path: Path,
+) -> None:
+    store = RunStore(tmp_path)
+    await run_classifier(
+        FakeClassifier("a"), one_item_batches(2), store, heartbeat_s=60
+    )
+    whole = store.verdicts_path.read_bytes()
+    store.verdicts_path.write_bytes(whole[:-20])
+    kept = store.load_verdicts()
+    assert len(kept) == 1
+    store.append_verdicts(kept)
+    assert store.load_verdicts() == [*kept, *kept]
+
+
+def test_retry_after_may_be_a_date() -> None:
+    soon = format_datetime(datetime.now(UTC) + timedelta(seconds=60), usegmt=True)
+    assert 50 < retry_after(httpx.Headers({"retry-after": soon}), 5.0) <= 60
 
 
 @sync
