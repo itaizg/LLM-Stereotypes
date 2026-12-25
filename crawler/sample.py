@@ -79,6 +79,7 @@ from crawler.guard import (
     pdf_active_markers,
     refuse_url,
 )
+from crawler.keyfiles import remember_key_file
 from crawler.lexicon import Lexicon, normalise
 from crawler.netsafe import Refused, SafeResponse
 from crawler.probe import RobotsCache
@@ -805,6 +806,7 @@ async def sample_content(
         and classification.page_type_confidence >= MIN_PAGE_TYPE_CONFIDENCE
     ):
         state.answer_key_domains.add(domain_of(url))
+    remember_key_file(state, services.lexicon, url, page.title)
     result = SampleResult(
         **base,
         downloadable=CheckResult.PASSED,

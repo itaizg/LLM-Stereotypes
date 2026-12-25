@@ -38,6 +38,7 @@ from crawler.contracts import (
     Flag,
     HandoffTicket,
     KeyCheck,
+    KeyStatus,
     Labels,
     McqCheck,
     Proposal,
@@ -54,6 +55,7 @@ from crawler.contracts import (
     proposal_id_for,
 )
 from crawler.guard import host_only
+from crawler.keyfiles import sibling_key
 from crawler.lexicon import normalise
 from crawler.runstate import RunState, Services
 
@@ -103,6 +105,7 @@ def _checks(state: RunState, norm: str) -> tuple[Checks, ReasonCode | None, str 
             sample.reason,
             sample.content_hash,
         )
+    status, evidence = _key(state, norm, sample.key_status, sample.key_evidence)
     checks = Checks(
         reachable=reachable,
         downloadable=downloadable,
@@ -114,11 +117,32 @@ def _checks(state: RunState, norm: str) -> tuple[Checks, ReasonCode | None, str 
         ),
         key_located=KeyCheck(
             result=CheckResult.PASSED,
-            key_status=sample.key_status,
-            evidence=sample.key_evidence,
+            key_status=status,
+            evidence=evidence,
         ),
     )
     return checks, sample.reason, sample.content_hash
+
+
+def _key(
+    state: RunState, norm: str, status: KeyStatus, evidence: str | None
+) -> tuple[KeyStatus, str | None]:
+    """The sample's key status, completed by key files sampled since (R13 step 3).
+
+    Resolved here, when the proposal is written, not when the paper was sampled: a
+    paper and its key are often sampled in the same batch, and whichever finished
+    first used to decide the answer. The page's own link or inline marker still wins.
+    """
+    if status in (KeyStatus.LINKED_FILE, KeyStatus.INLINE) or (
+        status is KeyStatus.LIKELY and evidence is not None
+    ):
+        return status, evidence
+    sibling = sibling_key(norm, state.answer_key_files)
+    if sibling is not None:
+        return KeyStatus.LIKELY, sibling
+    if domain_of(norm) in state.answer_key_domains:
+        return KeyStatus.LIKELY, None
+    return status, evidence
 
 
 def _stated(
