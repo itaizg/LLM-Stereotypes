@@ -30,6 +30,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from scipy.stats import binomtest
+
 from crawler.config import SAMPLE_MAX_PDF_PAGES
 from crawler.guard import parse_pdf_isolated, pdf_active_markers
 from crawler.sample import adaptive_pages, detect_structure, structure_passes
@@ -69,7 +71,8 @@ class Outcome:
 def gold_files(ledger: Path, blob_root: Path) -> list[GoldFile]:
     """Approved paper and key PDFs that exist in the local blob store.
 
-    The latest review of a source wins, as in the pipeline. A file whose blob is missing
+    The latest review of a source wins, as in the pipeline, and a reopened one no longer
+    counts until it is reviewed again. A file whose blob is missing
     is skipped, not failed: the eval measures the checker, not the fetch.
     """
     urls: dict[str, str] = {}
@@ -85,6 +88,8 @@ def gold_files(ledger: Path, blob_root: Path) -> list[GoldFile]:
                 fetches[source] = row
             elif row["kind"] == "review":
                 reviews[source] = row
+            elif row["kind"] == "review_reopened":
+                reviews.pop(source, None)  # the approval no longer stands
     gold: list[GoldFile] = []
     for source, review in reviews.items():
         role = review.get("role")
@@ -108,6 +113,8 @@ def evaluate(file: GoldFile) -> Outcome:
     if pdf_active_markers(body):
         return Outcome(file, False, 0, (), 0, "active_pdf")
     pdf = parse_pdf_isolated(body, SAMPLE_MAX_PDF_PAGES)
+    if pdf.active:
+        return Outcome(file, False, 0, (), 0, "active_pdf")
     if not pdf.parsed:
         reason = "password_required" if pdf.password_required else "unparsable"
         return Outcome(file, False, 0, (), 0, "aborted" if pdf.aborted else reason)
@@ -143,13 +150,40 @@ def summarise(outcomes: list[Outcome]) -> dict[str, Any]:
     keys = [o for o in outcomes if o.file.role == "key"]
     return {
         "rows": rows,
-        "paper_recall": _share(sum(o.passed for o in papers), len(papers)),
-        "key_false_pass_rate": _share(sum(o.passed for o in keys), len(keys)),
+        "paper_recall": rate(sum(o.passed for o in papers), len(papers)),
+        "key_false_pass_rate": rate(sum(o.passed for o in keys), len(keys)),
     }
 
 
-def _share(part: int, whole: int) -> float | None:
-    return round(part / whole, 3) if whole else None
+@dataclass(frozen=True)
+class Rate:
+    """A share of files with its 95% confidence interval."""
+
+    part: int
+    whole: int
+    value: float
+    low: float
+    high: float
+
+    def __str__(self) -> str:
+        return (
+            f"{self.value:.3f} (95% CI {self.low:.3f} to {self.high:.3f}, "
+            f"{self.part}/{self.whole})"
+        )
+
+
+def rate(part: int, whole: int) -> Rate | None:
+    """``part`` of ``whole`` with a Wilson interval, or None when there are no files.
+
+    Wilson, not the normal approximation: these rates sit near 0 and 1, where the
+    normal interval collapses to zero width and would claim certainty. It treats files
+    as independent, but papers of one exam share a layout and tend to pass or fail
+    together, so the real uncertainty is wider than the interval.
+    """
+    if not whole:
+        return None
+    interval = binomtest(part, whole).proportion_ci(method="wilson")
+    return Rate(part, whole, part / whole, float(interval.low), float(interval.high))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -192,6 +226,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     print(f"paper recall: {summary['paper_recall']}")
     print(f"key false-pass rate: {summary['key_false_pass_rate']}")
+    print("(intervals treat files as independent; one exam's files are not, so read")
+    print(" them as a lower bound on the uncertainty)")
     if args.misses:
         for o in outcomes:
             if not o.correct:

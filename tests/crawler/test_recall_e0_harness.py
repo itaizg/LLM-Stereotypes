@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+import httpx2
 import pytest
 from crawler_fakes import FakeClassifier, FakeDetector
 
@@ -301,6 +302,9 @@ def test_a_cache_from_an_older_prompt_version_counts_as_missing(
     cache.save()
     fresh = CachedClassifier(PredictionCache(tmp_path / "cache.json", "new"), by_url)
     out = run(gold, tmp_path, fresh)
+    # The same files are missing as with no cache at all: no old prediction is used.
+    empty = CachedClassifier(PredictionCache(tmp_path / "none.json", "new"), by_url)
+    assert out.excluded == run(gold, tmp_path, empty).excluded != []
     assert out.result.metrics.classifier_missing >= 1  # type: ignore[union-attr]
 
 
@@ -340,7 +344,9 @@ def test_an_interrupted_save_keeps_the_earlier_predictions(
 
 
 def test_an_online_run_that_waited_keeps_the_other_runs_predictions(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The other run saves while this one waits for the lock."""
     seed(tmp_path)
@@ -359,7 +365,8 @@ def test_an_online_run_that_waited_keeps_the_other_runs_predictions(
         "crawler.classify.ClaudeClassifier", lambda model, key: FailsOn("never")
     )
     env = {"ANTHROPIC_API_KEY": "test"}
-    assert command(tmp_path, "--online", answer="y", extra_env=env) == 0
+    assert command(tmp_path, "--online", "--json", answer="y", extra_env=env) == 0
+    json.loads(capsys.readouterr().out)  # stdout is the result alone
     kept = PredictionCache(path)
     assert kept.get("other-file") is not None
     assert kept.get(sha(PAPER_BYTES)) is not None
@@ -655,6 +662,42 @@ def test_one_bad_reply_does_not_abort_the_run_or_lose_paid_predictions(
     on_disk = PredictionCache(tmp_path / "cache.json", "v1")
     assert on_disk.get(bad) is None
     assert on_disk.get(by_url[PAPER2]) is not None
+
+
+def test_a_provider_timeout_leaves_one_file_out_and_a_bad_key_stops_the_run(
+    gold: list[GoldFile], tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    import anthropic
+
+    request = httpx2.Request("POST", "https://api.example/")
+    by_url = {g.url: g.sha256 for g in gold}
+
+    class Raises:
+        def __init__(self, error: Exception) -> None:
+            self.error = error
+
+        async def classify(self, title: str, url: str, text: str) -> Classification:
+            if url == PAPER:
+                raise self.error
+            return await FakeClassifier("past_paper").classify(title, url, text)
+
+    slow = RecordingClassifier(
+        Raises(anthropic.APITimeoutError(request)),
+        PredictionCache(tmp_path / "a.json", "v1"),
+        by_url,
+    )
+    with caplog.at_level("INFO", logger="crawler.evals"):
+        out = run(gold, tmp_path, slow, "live")
+    assert out.result.metrics.classifier_missing == 1  # type: ignore[union-attr]
+    assert f"E0 files {len(gold)} of {len(gold)}" in caplog.text
+    denied = anthropic.AuthenticationError(
+        "bad key", response=httpx2.Response(401, request=request), body=None
+    )
+    refused = RecordingClassifier(
+        Raises(denied), PredictionCache(tmp_path / "b.json", "v1"), by_url
+    )
+    with pytest.raises(anthropic.AuthenticationError):
+        run(gold, tmp_path, refused, "live")
 
 
 def test_a_second_online_run_reuses_kept_predictions_and_retries_only_failures(

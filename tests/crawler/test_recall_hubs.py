@@ -13,8 +13,9 @@ from crawler.evals.recall.label import (
     HUBS_PER_EXAM,
     LANDING_HUB,
     PAPER_HUB,
-    edit_expected,
+    export_expected,
     hub_status,
+    import_expected,
     select_hubs,
 )
 from crawler.evals.recall.recordings import (
@@ -88,6 +89,16 @@ def test_a_hub_found_only_by_a_site_list_comes_after_ranked_hubs() -> None:
     assert [(h.url, h.rank) for h in chosen] == [(HUBS[7], 5), (SITE_ONLY, None)]
 
 
+def test_a_hub_known_only_from_the_rejected_sample_is_left_out() -> None:
+    rec = build()
+    domain = "satsuite.collegeboard.org"
+    missed = f"https://{domain}/downloads"
+    put(rec, site("sat", domain, "sitemap", [SITE_ONLY], rejected=[missed]))
+    rec.labels = [label("sat", SITE_ONLY, "hub"), label("sat", missed, "hub")]
+    chosen = [h.url for h in select_hubs(rec) if h.source == "e1_label"]
+    assert chosen == [SITE_ONLY]
+
+
 def test_hubs_without_a_recording_are_listed() -> None:
     rec = build()
     rec.hubs = {PAPER_HUB: recorded(PAPER_HUB, "anchor")}
@@ -109,48 +120,89 @@ def tree(tmp_path: Path) -> tuple[Path, Recordings]:
     return root, load_tree(root)
 
 
+def edit(path: Path, files: list[dict[str, object]]) -> None:
+    """Change the paper hub's files, as a person would, keeping the base line."""
+    base, _, body = path.read_text().partition("\n")
+    data = yaml.safe_load(body)
+    data[PAPER_HUB] = files
+    path.write_text(f"{base}\n{yaml.safe_dump(data)}")
+
+
 def test_a_valid_edit_is_saved_and_the_manifest_stays_valid(tmp_path: Path) -> None:
     root, rec = tree(tmp_path)
-    seen: list[dict[str, object]] = []
-
-    def editor(path: Path) -> int:
-        data = yaml.safe_load(path.read_text())
-        seen.append(data)
-        data[PAPER_HUB] = [{"url": "https://a/sat-1.pdf", "role": "paper", "hop": 0}]
-        path.write_text(yaml.safe_dump(data))
-        return 0
-
-    saved = edit_expected(root, rec, editor)
+    copy = tmp_path / "hubs.yaml"
+    export_expected(root, rec, copy)
+    # the export has every recorded hub, and keeps the gone hub's expectations
+    assert set(yaml.safe_load(copy.read_text())) == {
+        PAPER_HUB,
+        HUBS[3],
+        HUBS[4],
+        "https://gone.example/",
+    }
+    edit(copy, [{"url": "https://a/sat-1.pdf", "role": "paper", "hop": 0}])
+    saved = import_expected(root, rec, copy)
     assert saved is not None and saved[PAPER_HUB][0].url == "https://a/sat-1.pdf"
-    # the template had every recorded hub, and kept the gone hub's expectations
-    assert set(seen[0]) == {PAPER_HUB, HUBS[3], HUBS[4], "https://gone.example/"}
     reloaded = load_tree(root)
     assert reloaded.expected[PAPER_HUB] == saved[PAPER_HUB]
     assert reloaded.expected["https://gone.example/"][0].url == "https://a/b.pdf"
+    assert "# base:" not in (root / "expected.yaml").read_text()
 
 
 def test_an_unchanged_file_is_not_written(tmp_path: Path) -> None:
     root, rec = tree(tmp_path)
     before = (root / "expected.yaml").read_bytes()
-    assert edit_expected(root, rec, lambda path: 0) is None
+    export_expected(root, rec, tmp_path / "hubs.yaml")
+    assert import_expected(root, rec, tmp_path / "hubs.yaml") is None
     assert (root / "expected.yaml").read_bytes() == before
 
 
-def test_an_invalid_edit_is_refused_and_the_copy_kept(tmp_path: Path) -> None:
+def test_an_edit_does_not_overwrite_one_saved_meanwhile(tmp_path: Path) -> None:
+    root, rec = tree(tmp_path)
+    first, second = tmp_path / "first.yaml", tmp_path / "second.yaml"
+    for path in (first, second):
+        export_expected(root, rec, path)
+        edit(path, [{"url": f"https://a/{path.stem}.pdf", "role": "paper"}])
+    import_expected(root, rec, first)
+    with pytest.raises(RecordingError, match="changed after"):
+        import_expected(root, load_tree(root), second)
+    assert load_tree(root).expected[PAPER_HUB][0].url == "https://a/first.pdf"
+    assert "second" in second.read_text()
+
+
+def test_an_export_never_overwrites_a_file(tmp_path: Path) -> None:
+    root, rec = tree(tmp_path)
+    copy = tmp_path / "hubs.yaml"
+    copy.write_text("an edit in progress")
+    with pytest.raises(RecordingError, match="exists"):
+        export_expected(root, rec, copy)
+    assert copy.read_text() == "an edit in progress"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        f"{PAPER_HUB}:\n  - {{url: https://a/x.pdf, role: answers}}\n",  # bad role
+        "a: [unclosed\n",  # not YAML
+        "!!python/object/apply:os.system ['true']\n",  # a tag that would run code
+    ],
+)
+def test_an_invalid_edit_is_refused(tmp_path: Path, body: str) -> None:
     root, rec = tree(tmp_path)
     before = (root / "expected.yaml").read_bytes()
-    copies: list[Path] = []
-
-    def editor(path: Path) -> int:
-        copies.append(path)
-        path.write_text(f"{PAPER_HUB}:\n  - {{url: https://a/x.pdf, role: answers}}\n")
-        return 0
-
-    with pytest.raises(RecordingError, match="kept at"):
-        edit_expected(root, rec, editor)
+    copy = tmp_path / "hubs.yaml"
+    export_expected(root, rec, copy)
+    copy.write_text(copy.read_text().partition("\n")[0] + "\n" + body)
+    with pytest.raises(RecordingError):
+        import_expected(root, rec, copy)
     assert (root / "expected.yaml").read_bytes() == before
-    assert copies[0].exists()
-    copies[0].unlink()
+
+
+def test_a_file_that_is_not_an_export_is_refused(tmp_path: Path) -> None:
+    root, rec = tree(tmp_path)
+    copy = tmp_path / "other.yaml"
+    copy.write_text("{}\n")
+    with pytest.raises(RecordingError, match="--export"):
+        import_expected(root, rec, copy)
 
 
 def test_the_command_lists_missing_hubs_with_the_dump_command(
@@ -158,17 +210,23 @@ def test_the_command_lists_missing_hubs_with_the_dump_command(
 ) -> None:
     root = tmp_path / "dumps"
     write(root, build())
-    env = {"CRAWLER_EVAL_DUMPS": str(root), "EDITOR": "", "VISUAL": ""}
+    env = {"CRAWLER_EVAL_DUMPS": str(root)}
     assert main(["eval", "hubs"], env=env, now=lambda: T0) == 0
     out = capsys.readouterr().out
     assert "MISSING" in out and "crawler eval dump --only hubs" in out
 
 
-def test_the_command_needs_an_editor_for_recorded_hubs(
+def test_the_command_ignores_the_editor_settings_and_starts_no_program(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root, _ = tree(tmp_path)
-    monkeypatch.delenv("EDITOR", raising=False)
-    monkeypatch.delenv("VISUAL", raising=False)
-    env = {"CRAWLER_EVAL_DUMPS": str(root)}
-    assert main(["eval", "hubs"], env=env, now=lambda: T0) == 7
+    ran = tmp_path / "ran"
+    program = f"touch {ran}"
+    monkeypatch.setenv("EDITOR", program)
+    monkeypatch.setenv("VISUAL", program)
+    env = {"CRAWLER_EVAL_DUMPS": str(root), "EDITOR": program, "VISUAL": program}
+    copy = str(tmp_path / "hubs.yaml")
+    for extra in ([], ["--export", copy], ["--import", copy]):
+        assert main(["eval", "hubs", *extra], env=env, now=lambda: T0) == 0
+    assert main(["eval", "hubs", "--export", copy], env=env, now=lambda: T0) == 7
+    assert not ran.exists()

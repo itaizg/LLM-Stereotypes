@@ -45,7 +45,10 @@ def suggest_label(
 
 
 def recorded_hits(rec: Recordings) -> list[Hit]:
-    """Every search hit and site candidate, once per (exam, URL), in a stable order."""
+    """Every URL a person labels, once per (exam, URL), in a stable order.
+
+    Search hits, site candidates, and the sample of URLs the relevance rule rejected.
+    """
     exam_of = {q.id: q.exam for q in rec.queries.queries}
     found: dict[tuple[str, str], Hit] = {}
     for dump in rec.searches.values():
@@ -55,7 +58,7 @@ def recorded_hits(rec: Recordings) -> list[Hit]:
                 (exam, normalise_url(hit.url)), Hit(exam, hit.url, hit.title)
             )
     for site in rec.sites.values():
-        for url, title in site.candidates:
+        for url, title in (*site.candidates, *site.rejected_sample):
             found.setdefault(
                 (site.exam, normalise_url(url)), Hit(site.exam, url, title or "")
             )

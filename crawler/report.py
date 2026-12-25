@@ -27,7 +27,7 @@ from typing import Any
 
 import psycopg
 
-from crawler.contracts import ReasonCode
+from crawler.contracts import ReasonCode, redact_url
 from crawler.graph import NOT_FAILURES
 from crawler.review import _e, _is_inert_flag, _link, _sha256
 
@@ -335,6 +335,8 @@ def _proposals(proposals: Sequence[Proposal]) -> str:
             ReasonCode.UNSAFE_SOURCE,
             ReasonCode.PROMPT_INJECTION_SUSPECTED,
         )
+        # A report is passed around: a signed URL is shown masked, never linked.
+        clickable = clickable and "=***" not in redact_url(p.url)
         mcq = p.checks.get("mcq") or {}
         key = p.checks.get("key_located") or {}
         status = (

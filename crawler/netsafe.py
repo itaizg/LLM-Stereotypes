@@ -152,12 +152,16 @@ class SafeClient:
         self,
         url: str,
         *,
-        max_bytes: int,
+        max_bytes: int | None,
         timeout_s: float,
         headers: dict[str, str] | None = None,
         allow: Callable[[str], Awaitable[bool]] | None = None,
     ) -> SafeResponse:
-        """GET ``url``; ``allow`` (robots.txt) is asked before every hop is sent."""
+        """GET ``url``; ``allow`` (robots.txt) is asked before every hop is sent.
+
+        ``max_bytes=None`` reads the whole body, for a caller that needs all of it (the
+        hub recorder). ``timeout_s`` still ends the read, as a ``Refused``.
+        """
         start = self._monotonic()
         current = url
         observed_at: datetime | None = None
@@ -197,7 +201,7 @@ class SafeClient:
         self,
         url: str,
         address: str,
-        max_bytes: int,
+        max_bytes: int | None,
         timeout_s: float,
         headers: dict[str, str] | None,
     ) -> tuple[int, httpx.Headers, bytes, bool]:
@@ -224,7 +228,7 @@ class SafeClient:
                     async for chunk in response.aiter_bytes():
                         chunks.append(chunk)
                         size += len(chunk)
-                        if size > max_bytes:
+                        if max_bytes is not None and size > max_bytes:
                             truncated = True
                             break
                     body = b"".join(chunks)[:max_bytes]

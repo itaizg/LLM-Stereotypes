@@ -18,6 +18,7 @@ from crawler.discover import (
     read_commoncrawl,
     read_sitemaps,
 )
+from crawler.guard import load_safety
 from crawler.netsafe import SafeClient
 from crawler.probe import RobotsCache
 from crawler.slots import HostSlots
@@ -99,6 +100,48 @@ async def test_a_second_index_level_is_not_followed_and_is_reported(
     listing = await read_sitemaps(safe, RobotsCache(), DOMAIN)
     assert (listing.complete, listing.reason) == (False, "nested_index")
     assert f"{ORIGIN}/deep.xml" not in web.log
+
+
+@sync
+async def test_odd_ports_and_urls_that_do_not_parse_are_skipped(
+    web: Web, safe: SafeClient
+) -> None:
+    lines = (f"{ORIGIN}:8443/x.xml", "https://[bad/x.xml", f"{ORIGIN}/s.xml")
+    robots = "".join(f"Sitemap: {line}\n" for line in lines)
+    web.add(f"{ORIGIN}/robots.txt", robots.encode())
+    web.add(
+        f"{ORIGIN}/s.xml",
+        urlset(f"{ORIGIN}/a.pdf", "https://[bad/b.pdf", f"{ORIGIN}:99999/c.pdf"),
+    )
+    listing = await read_sitemaps(safe, RobotsCache(), DOMAIN)
+    assert (listing.urls, listing.complete) == ((f"{ORIGIN}/a.pdf",), True)
+    assert not any("8443" in url for url in web.log)
+
+
+@sync
+async def test_a_gzip_sitemap_is_read_to_its_end_or_reported(
+    web: Web, safe: SafeClient
+) -> None:
+    whole = urlset(f"{ORIGIN}/a.pdf", f"{ORIGIN}/b.pdf")
+    web.add(f"{ORIGIN}/robots.txt", f"Sitemap: {ORIGIN}/s.xml.gz\n".encode())
+    two_members = gzip.compress(whole[:60]) + gzip.compress(whole[60:])
+    web.add(f"{ORIGIN}/s.xml.gz", two_members)
+    assert len((await read_sitemaps(safe, RobotsCache(), DOMAIN)).urls) == 2
+    web.add(f"{ORIGIN}/s.xml.gz", gzip.compress(whole)[:-8])
+    listing = await read_sitemaps(safe, RobotsCache(), DOMAIN)
+    assert (listing.complete, listing.reason) == (False, "bad_gzip")
+
+
+@sync
+async def test_the_index_address_must_be_common_crawls_own(
+    web: Web, safe: SafeClient
+) -> None:
+    for api in ("https://evil.example/index", CDX.replace("https", "http")):
+        web.add(
+            "https://index.commoncrawl.org/collinfo.json",
+            json.dumps([{"id": "CC-MAIN-2026-40", "cdx-api": api}]).encode(),
+        )
+        assert await latest_crawl(safe) is None
 
 
 @sync
@@ -334,3 +377,23 @@ async def test_the_newest_crawl_is_read_from_collinfo(
 async def test_an_unusable_crawl_list_is_none(web: Web, safe: SafeClient) -> None:
     web.add("https://index.commoncrawl.org/collinfo.json", b"not json")
     assert await latest_crawl(safe) is None
+
+
+@sync
+async def test_a_blocklisted_site_gets_no_robots_or_sitemap_request(
+    web: Web, safe: SafeClient
+) -> None:
+    listing = await read_sitemaps(safe, RobotsCache(load_safety()), "pornhub.com")
+    assert (listing.complete, listing.reason) == (False, "refused: unsafe_source")
+    assert web.log == []
+
+
+@sync
+async def test_a_robots_txt_redirect_to_a_blocklisted_host_is_not_followed(
+    web: Web, safe: SafeClient
+) -> None:
+    target = "https://pornhub.com/robots.txt"
+    web.add(f"{ORIGIN}/robots.txt", status=302, location=target)
+    listing = await read_sitemaps(safe, RobotsCache(load_safety()), DOMAIN)
+    assert listing.reason == "refused: unsafe_source"
+    assert web.log == [f"{ORIGIN}/robots.txt"]

@@ -140,7 +140,12 @@ def test_a_pdf_larger_than_the_page_cap_is_read_whole(web: ReplayWeb) -> None:
 
 @pytest.mark.parametrize(
     ("url", "content_type"),
-    [(URL, "application/pdf"), (URL + ".pdf", "application/octet-stream")],
+    [
+        (URL, "application/pdf"),
+        (URL + ".pdf", "application/octet-stream"),
+        (URL + "/abm.php?f=1", "application/octet-stream"),
+        (URL, ""),
+    ],
 )
 def test_the_pdf_cap_applies_to_what_the_probe_saw(url: str, content_type: str) -> None:
     from crawler.config import SAMPLE_MAX_BYTES, SAMPLE_MAX_PDF_BYTES

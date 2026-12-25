@@ -8,13 +8,20 @@ import pytest
 from recall_fixtures import DOMAIN, T0, label, put, queries, search, site, url, write
 
 from crawler.cli import main
-from crawler.evals.recall.e1 import UnconfirmedLabels, compute_e1, run_e1, table
+from crawler.evals.recall.e1 import (
+    UnconfirmedLabels,
+    compute_e1,
+    run_e1,
+    table,
+)
 from crawler.evals.recall.recordings import (
+    E1Metrics,
     ExpectedFile,
     HubRecording,
     Recordings,
     VerifiedIndexEntry,
 )
+from crawler.evals.structure import rate
 
 A, B, D, E, G, H, L, J, K = (url(n) for n in "abdeghijk")
 C = url("c", "other.example")  # not an official host
@@ -240,3 +247,39 @@ def test_the_command_exits_7_when_hits_are_unlabelled(
     write(tmp_path / "dumps", build(labelled=False))
     env = {"CRAWLER_EVAL_DUMPS": str(tmp_path / "dumps")}
     assert main(["eval", "e1"], env=env, now=lambda: T0) == 7
+
+
+def test_sampled_rejects_measure_what_the_relevance_rule_misses() -> None:
+    rec = build()
+    rejects = [url(f"form-{n}") for n in range(10)]
+    put(rec, site("sat", DOMAIN, "sitemap", [A, D, G, H], rejected=rejects))
+    before = compute_e1(build())
+    with pytest.raises(UnconfirmedLabels):  # a person must label the sample too
+        compute_e1(rec)
+    rec.labels += [
+        label("sat", u, "exam_file" if n < 2 else "irrelevant")
+        for n, u in enumerate(rejects)
+    ]
+    metrics = compute_e1(rec)
+    row = next(r for r in metrics.filter_misses if r.source == "sitemap")
+    assert (row.rejected, row.labelled, row.missed, row.miss_rate) == (10, 10, 2, 0.2)
+    assert row.ci_low == pytest.approx(0.0567, abs=1e-3)  # Wilson, 2 of 10
+    assert row.ci_high == pytest.approx(0.5098, abs=1e-3)
+    # A sampled reject was thrown away, so no method gets credit for finding it.
+    assert metrics.methods == before.methods
+    assert metrics.all_methods == before.all_methods
+
+
+def test_a_list_recorded_before_the_sample_says_not_measured(tmp_path: Path) -> None:
+    write(tmp_path, build())
+    result = run_e1(tmp_path, allow_unlabelled=False, now=T0)
+    assert isinstance(result.metrics, E1Metrics)
+    assert all(r.rejected is None for r in result.metrics.filter_misses)
+    assert "not measured (recorded before rejected URLs were sampled)" in table(result)
+
+
+def test_an_interval_at_zero_misses_does_not_claim_certainty() -> None:
+    share = rate(0, 30)
+    assert share is not None
+    assert share.low == pytest.approx(0.0, abs=1e-12)
+    assert share.high == pytest.approx(0.1135, abs=1e-3)

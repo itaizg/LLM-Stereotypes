@@ -9,12 +9,16 @@ the caller allows it, stops the eval, because a number built on guesses is not a
 Why per (exam, domain): sitemaps and the Common Crawl index enumerate one site, so the
 methods are comparable only on the same site. The domains are the ones the dump recorded
 site lists for, which are the catalog's official domains.
+
+The site lists hold only URLs that pass the relevance rule, so the counts per method say
+nothing about files the rule rejects. ``filter_misses`` measures those separately, from
+a labelled random sample of each list's rejected URLs. They never count as found.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -22,6 +26,7 @@ from typing import Any
 from crawler.contracts import normalise_url
 from crawler.evals.recall.recordings import (
     E1Count,
+    E1FilterMiss,
     E1Method,
     E1Metrics,
     EvalResult,
@@ -34,6 +39,7 @@ from crawler.evals.recall.recordings import (
     recordings_version,
 )
 from crawler.evals.recall.suggest import on_domain, recorded_hits
+from crawler.evals.structure import rate
 
 PROVIDER_MAX = {"tavily": 20, "brave": 40}
 RELEVANT = frozenset({"exam_file", "hub"})
@@ -51,6 +57,7 @@ SITE_METHOD: dict[SiteSource, SearchMethod] = {
     "sitemap": "sitemap",
     "commoncrawl": "commoncrawl",
 }
+METHOD_ORDER = {source: rank for rank, source in enumerate(SITE_METHOD)}
 Relevant = Callable[[str, str], bool]
 
 
@@ -129,7 +136,57 @@ def compute_e1(rec: Recordings, *, allow_unlabelled: bool = False) -> E1Metrics:
         suggestion_correction_rate=corrections / len(in_use) if in_use else None,
         methods=methods,
         all_methods=all_methods,
+        filter_misses=_filter_misses(rec, confirmed),
         labels_complete=not unlabelled,
+    )
+
+
+def _filter_misses(
+    rec: Recordings, confirmed: Mapping[tuple[str, str], str]
+) -> tuple[E1FilterMiss, ...]:
+    """Per site list: how many sampled rejects a person says were relevant after all.
+
+    Per list and not pooled, because each list gives the same sample size whatever its
+    length, so a plain pool would weigh a short list like a long one.
+    """
+    rows: list[E1FilterMiss] = []
+    for site in sorted(
+        rec.sites.values(), key=lambda s: (s.exam, s.domain, METHOD_ORDER[s.source])
+    ):
+        labels = [
+            confirmed.get((site.exam, normalise_url(url)))
+            for url, _ in site.rejected_sample
+        ]
+        labelled = sum(1 for x in labels if x is not None)
+        missed = sum(1 for x in labels if x in RELEVANT)
+        share = rate(missed, labelled)
+        rows.append(
+            E1FilterMiss(
+                exam=site.exam,
+                domain=site.domain,
+                source=site.source,
+                rejected=site.rejected_listed,
+                labelled=labelled,
+                missed=missed,
+                miss_rate=share.value if share else None,
+                ci_low=share.low if share else None,
+                ci_high=share.high if share else None,
+            )
+        )
+    return tuple(rows)
+
+
+def _miss_line(row: E1FilterMiss) -> str:
+    head = f"  {row.exam} {row.domain} {row.source}: "
+    if row.rejected is None:
+        return head + "not measured (recorded before rejected URLs were sampled)"
+    if row.rejected == 0:
+        return head + "nothing rejected"
+    if row.miss_rate is None or row.ci_low is None or row.ci_high is None:
+        return head + f"{row.rejected} rejected, no confirmed label in the sample"
+    return head + (
+        f"{row.missed} of {row.labelled} sampled were relevant = {row.miss_rate:.1%} "
+        f"[95% CI {row.ci_low:.1%}, {row.ci_high:.1%}], {row.rejected} rejected"
     )
 
 
@@ -255,6 +312,9 @@ def table(result: EvalResult) -> str:
                 f"{r.verified_found}{note}"
             )
     lines += [f"  all methods {k} = {v}" for k, v in m.all_methods.items()]
+    if m.filter_misses:
+        lines += ["", "relevance rule: exam files and hubs among the URLs it rejected"]
+        lines += [_miss_line(row) for row in m.filter_misses]
     rate = m.suggestion_correction_rate
     lines += [
         "",

@@ -73,6 +73,7 @@ def site(
     *,
     complete: bool = True,
     reason: str | None = None,
+    rejected: list[str] | None = None,
 ) -> SiteCandidateList:
     return SiteCandidateList(
         exam=exam,
@@ -84,6 +85,8 @@ def site(
         incomplete_reason=reason,
         crawl_id="CC-MAIN-2026-40" if source == "commoncrawl" else None,
         candidates=tuple((u, None) for u in urls),
+        rejected_listed=None if rejected is None else len(rejected),
+        rejected_sample=tuple((u, None) for u in rejected or ()),
     )
 
 

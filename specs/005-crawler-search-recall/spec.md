@@ -305,7 +305,8 @@ regression on the others.
   never a shortened list, and each list keeps its total count. A list the method could
   not finish (a size limit, a request limit, a back-off) MUST be marked incomplete, and
   E1 MUST report it as incomplete, not as complete recall. These candidates are labelled
-  like search hits (FR-003, FR-003a).
+  like search hits (FR-003, FR-003a). Each list also keeps the number of URLs the rule
+  rejected and a random sample of them, labelled the same way.
 - **FR-004**: The search-recall eval (E1) MUST report the relevant hits in the top 40 for
   each query × provider pair, and totals for each exam and each provider. For each query
   it MUST also report the combined count: both providers' top 40 merged, with duplicate
@@ -314,7 +315,9 @@ regression on the others.
   method (plain query per provider, operator query, sitemap, Common Crawl index), by all
   of them together, and the unique gain of each method, including Brave's second results
   page. Where a person has verified files for the exam, E1 MUST also report the share of
-  them each method found.
+  them each method found. E1 MUST also report, per site list, the share of the sampled
+  rejected URLs that a person labelled relevant, with its 95% interval, because the
+  other counts cannot see a file that the relevance rule rejects.
 - **FR-004b**: The validator eval (E0) MUST run the whole validation path (today the probe
   and `sample_content` steps, merged into one tool by this feature) on files
   whose role a person has verified: the exam pipeline's approved papers, keys and index
@@ -334,6 +337,8 @@ regression on the others.
 - **FR-005**: The project MUST hold a hub set. Each hub records its outbound links,
   anchor text, status code and the exam files a person expects from it. The expected
   files are kept apart from the recorded page, and a refresh MUST NOT change them.
+  A hub page is read whole, with no size limit; one that does not finish in time is
+  recorded as unreachable, never as a partial page.
 - **FR-005a**: The hub set MUST be drawn from E1's confirmed `hub` labels: up to 5 hubs
   per catalog exam, taken by best rank across queries and providers. The two College
   Board pages (the paper practice-test page and the practice-tests landing page) are

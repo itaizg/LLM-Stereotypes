@@ -12,10 +12,7 @@ never against an older copy (recordings rules 4 and 6). A label file's hash is p
 
 from __future__ import annotations
 
-import os
-import shlex
-import subprocess
-import tempfile
+import hashlib
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -247,8 +244,15 @@ def select_hubs(rec: Recordings) -> list[SelectedHub]:
 
     A hub found only by a site list has no search rank; it comes after the ranked ones,
     by URL, so the choice is stable. An anchor never takes one of an exam's 5 places.
-    Blocked hubs are not filtered here: they stay in the set and E2 reports them.
+    Blocked hubs are not filtered here: they stay in the set and E2 reports them. A hub
+    known only from the sample of rejected URLs is left out: the crawler would never
+    reach it, so its links say nothing about the crawler's harvest.
     """
+    sampled: set[tuple[str, str]] = set()
+    listed: set[tuple[str, str]] = set()
+    for site in rec.sites.values():
+        sampled |= {(site.exam, normalise_url(u)) for u, _ in site.rejected_sample}
+        listed |= {(site.exam, normalise_url(u)) for u, _ in site.candidates}
     anchors = {(exam, normalise_url(url)) for exam, url in ANCHOR_HUBS}
     chosen = [SelectedHub(exam, url, "anchor", None) for exam, url in ANCHOR_HUBS]
     ranks = best_ranks(rec)
@@ -256,6 +260,8 @@ def select_hubs(rec: Recordings) -> list[SelectedHub]:
     for label in rec.labels:
         key = (label.exam, label.url)
         if not label.confirmed or label.label != "hub" or key in anchors:
+            continue
+        if key in sampled and key not in listed and key not in ranks:
             continue
         hub = SelectedHub(label.exam, label.url, "e1_label", ranks.get(key))
         by_exam.setdefault(label.exam, []).append(hub)
@@ -321,49 +327,65 @@ def parse_expected(text: str) -> dict[str, list[ExpectedFile]]:
     return out
 
 
-def edit_expected(
-    root: Path, rec: Recordings, editor: Callable[[Path], int]
-) -> dict[str, list[ExpectedFile]] | None:
-    """Open the expectations in an editor; save them under the lock when they validate.
+BASE_MARK = "# base: "
 
-    The edit happens on a copy, without the lock, so a long edit never blocks a dump.
-    A copy that does not validate is kept and named in the error, so no work is lost.
-    Returns ``None`` when the person left the file unchanged.
+
+def _base_line(root: Path) -> str:
+    """Names the file an export started from, so an import can spot a later save."""
+    path = root / EXPECTED
+    digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "none"
+    return f"{BASE_MARK}{digest}\n"
+
+
+def export_expected(root: Path, rec: Recordings, target: Path) -> None:
+    """Write the expectations to ``target`` for a person to edit in any way they like.
+
+    The crawler never starts an editor: which programs run is decided in the code, not
+    by a setting of the machine it runs on. An existing file is never overwritten,
+    because it may hold an edit that is not imported yet.
     """
-    status = hub_status(rec)
-    before = expected_template(rec.expected, status.recorded)
-    with tempfile.NamedTemporaryFile(
-        "w", suffix=".yaml", prefix="expected-", delete=False, encoding="utf-8"
-    ) as handle:
-        handle.write(before)
-        copy = Path(handle.name)
-    if editor(copy) != 0:
-        raise RecordingError(f"the editor failed; your copy is {copy}")
-    after = copy.read_text(encoding="utf-8")
-    if after == before:
-        copy.unlink()
-        return None
+    text = _base_line(root) + expected_template(rec.expected, hub_status(rec).recorded)
     try:
-        expected = parse_expected(after)
-    except (RecordingError, ValueError) as error:
-        raise RecordingError(f"{error}; your edited copy is kept at {copy}") from error
+        with target.open("x", encoding="utf-8") as handle:
+            handle.write(text)
+    except FileExistsError:
+        raise RecordingError(f"{target} exists; it was not overwritten") from None
+    except OSError as error:
+        raise RecordingError(f"cannot write {target}: {error.strerror}") from None
+
+
+def import_expected(
+    root: Path, rec: Recordings, source: Path
+) -> dict[str, list[ExpectedFile]] | None:
+    """Validate an edited export and save it under the lock; ``source`` is only read.
+
+    Returns ``None`` when nothing was changed. Refused when ``expected.yaml`` was saved
+    after the export, so one person's edit never silently replaces another's.
+    """
+    try:
+        text = source.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise RecordingError(f"cannot read {source}: {error}") from None
+    base, _, body = text.partition("\n")
+    if not base.startswith(BASE_MARK):
+        raise RecordingError(
+            f"{source} does not start with its '{BASE_MARK.strip()}' line: "
+            "edit a file written by `crawler eval hubs --export`"
+        )
+    try:
+        expected = parse_expected(body)
+    except (ValueError, yaml.YAMLError) as error:
+        raise RecordingError(f"{source}: {error}") from error
     with dumps_lock(root, notify=[WAIT_MESSAGE]):
-        replace_recording(root, EXPECTED, after)
-    copy.unlink()
+        if base.strip() != _base_line(root).strip():
+            raise RecordingError(
+                f"{EXPECTED} was changed after {source} was exported: "
+                "export again and repeat your edit there"
+            )
+        if body == expected_template(rec.expected, hub_status(rec).recorded):
+            return None
+        replace_recording(root, EXPECTED, body)
     return expected
-
-
-def run_editor(env: Mapping[str, str]) -> Callable[[Path], int]:
-    command = env.get("VISUAL") or env.get("EDITOR")
-    if not command:
-        from crawler.evals.recall.cli import Precondition
-
-        raise Precondition("set $EDITOR (or $VISUAL) to edit expected.yaml")
-
-    def edit(path: Path) -> int:
-        return subprocess.call([*shlex.split(command), str(path)])
-
-    return edit
 
 
 def handle_hubs(args: Any, env: Any, now: datetime) -> int:
@@ -384,12 +406,19 @@ def handle_hubs(args: Any, env: Any, now: datetime) -> int:
             f"{len(status.missing)} hubs have no recording yet; record them with:\n"
             "  uv run --extra crawler --extra pipeline crawler eval dump --only hubs"
         )
-    if not status.recorded:
-        return 0
-    saved = edit_expected(root, rec, run_editor({**os.environ, **env}))
-    print(
-        "expected.yaml unchanged"
-        if saved is None
-        else (f"saved expected files for {sum(1 for v in saved.values() if v)} hubs")
-    )
+    if args.export_file:
+        export_expected(root, rec, args.export_file)
+        print(
+            f"wrote {args.export_file}; edit it, then save it with:\n"
+            f"  crawler eval hubs --import {args.export_file}"
+        )
+    elif args.import_file:
+        saved = import_expected(root, rec, args.import_file)
+        print(
+            "expected.yaml unchanged"
+            if saved is None
+            else f"saved expected files for {sum(1 for v in saved.values() if v)} hubs"
+        )
+    elif status.recorded:
+        print("to fill in the expected files: crawler eval hubs --export FILE")
     return 0

@@ -109,6 +109,7 @@ def test_crawled_strings_are_text_and_unsafe_urls_never_links() -> None:
             proposal(hostile, "not_mcq_structure"),
             proposal("http://127.0.0.1:8080/admin", "http_4xx"),
             proposal("https://ok.example/active.pdf", "active_pdf"),
+            proposal("https://ok.example/f.pdf?sig=S3CRET", None),
         ),
         [CALL],
         Steps(),
@@ -117,6 +118,7 @@ def test_crawled_strings_are_text_and_unsafe_urls_never_links() -> None:
     assert 'href="http://127.0.0.1' not in page
     assert 'href="https://ok.example/active.pdf"' not in page
     assert "<code>https://ok.example/active.pdf</code>" in page
+    assert "S3CRET" not in page and "f.pdf?sig=***" in page
 
 
 def test_the_csp_allows_only_the_pages_own_style() -> None:
