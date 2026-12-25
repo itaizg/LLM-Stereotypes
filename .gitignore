@@ -211,5 +211,12 @@ orchestration/n8n/.env
 
 # Search-recall evals (spec 005): lock file, staging dirs and run output stay local.
 crawler/evals/dumps/.lock
+# The recordings are data and live in DATA_BUCKET (docs/data-storage.md). Git keeps their
+# hashes, the query set that drives a dump, and the baseline numbers.
+crawler/evals/dumps/*
+!crawler/evals/dumps/MANIFEST.json
+!crawler/evals/dumps/README.md
+!crawler/evals/dumps/queries.yaml
+!crawler/evals/dumps/baseline.json
 crawler/evals/.dumps-staging-*/
 results/crawler/evals/

@@ -11,7 +11,8 @@ writes holds the pipeline write lock for its whole run, and only one runs at a t
 |----------|---------|-------|
 | `PIPELINE_DSN` | all DB stages | Postgres connection string; never printed (redacted in errors) |
 | `PIPELINE_BLOB_ROOT` | all | `s3://bucket/prefix` or a local path; default `./.pipeline-data` (gitignored) |
-| `AWS_*` | S3 blob root | standard boto3 credential chain |
+| `DATA_BUCKET` | `data`, `discover`, `fetch` | `s3://bucket/prefix`; when set, every file written to a local blob root is also written there |
+| `AWS_*` | S3 blob root, `DATA_BUCKET` | standard boto3 credential chain |
 | `ANTHROPIC_API_KEY` | `translate` | only when MT calls are needed; a rebuild uses cached responses and needs no key |
 | `PIPELINE_TEST_DSN` | tests | local Postgres for tests |
 
@@ -27,6 +28,7 @@ edition. Without them, the stage runs on everything in sorted `edition_id` order
 |---------|-------|--------|-------|
 | `catalog` | catalog.yaml, ledger | `exams`, `exam_editions`, `sources`, `artifacts`, `exam_checks` | Validates first (66 cells, evidence, keys published) and writes nothing if validation fails. Also applies `schema.sql` if a table is missing (`discover` and `fetch` do the same before they read `host_requests`). |
 | `exams` | catalog.yaml | stdout only; no lock, no database | One exam id per line, sorted, then `exams: count=N`. `--exam` and `--edition` are a usage error (exit 2); an unloadable catalog exits 3. Added for orchestration ([spec 002](../../002-airflow-orchestration/contracts/pipeline-cli-additions.md) P1); its `--snapshot V` form arrives with `export`. |
+| `data push [--only KIND]` / `data pull` | blob root, crawler recordings, `results/crawler`; `MANIFEST.json` | the bucket / the crawler recordings; no lock, no database | See `docs/data-storage.md`. Refuses (exit 3) recordings that differ from `MANIFEST.json`, and a missing `DATA_BUCKET`. |
 | `candidates [--exam X]` | ledger, catalog.yaml | stdout only; no lock, no database | One line `candidate <source_id> exam=<exam_id> domain=<domain>` per pending candidate (no `review` event yet), sorted by `(exam_id, source_id)`, then `candidates: pending=N`. A candidate appears under every exam whose `domains` list its domain; one whose domain no exam lists any more (removed while it was pending) appears under `exam=-` in the unfiltered listing only. A read that catches a concurrent append is retried briefly before it fails. No URL path or page text is printed. An exam not in the catalog is a usage error (exit 2). Added for orchestration (spec 002 P2). |
 | `discover` | catalog seeds | ledger (`candidate` events), blobs (seed pages) | `--add-url URL --edition E` records a `manual` candidate. Off-allowlist links are recorded as `rejected`. Spaces its requests with `fetch` through `host_requests`. |
 | `review CANDIDATE_ID --approve --edition E --role ROLE [--published DATE]` / `--reject --reason TEXT` | ledger | ledger (`review` event) | The only way to approve. Shows the URL, domain, and found-on page before writing. A review identical to the source's latest one (same decision, edition, role, date, reason) appends nothing (FR-019). An official English version uses `--role english` on the original edition. |
