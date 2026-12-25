@@ -395,11 +395,19 @@ def _origins(args: argparse.Namespace) -> int:
 
 def _data(args: argparse.Namespace) -> int:
     """Move data between this checkout and the bucket; no lock and no database."""
+    with bucket.log_to_stderr():
+        return _move_data(args)
+
+
+def _move_data(args: argparse.Namespace) -> int:
     location = bucket.bucket_location(os.environ)
     recordings = open_blob_store(f"{location}/recordings")
     if args.data_command == "pull":
+        bucket.log.info("data pull: recordings from %s to %s", location, args.dumps)
         print(bucket.pull_recordings(args.dumps, recordings).line("downloaded"))
         return EXIT_OK
+    kinds = [args.only] if args.only else ["recordings", "results", "exams"]
+    bucket.log.info("data push: %s to %s", ", ".join(kinds), location)
     remote = open_blob_store(location)
     root = bucket.local_root(os.environ)
     fetched = bucket.fetched_hashes(replay_ledger(read_ledger(Path(args.ledger))))
@@ -408,9 +416,8 @@ def _data(args: argparse.Namespace) -> int:
         "results": lambda: bucket.push_local_files(root, args.results, remote),
         "exams": lambda: bucket.push_exam_files(root, remote, fetched),
     }
-    for name, push in pushes.items():
-        if args.only in (None, name):
-            print(push().line("uploaded"), flush=True)
+    for kind in kinds:
+        print(pushes[kind]().line("uploaded"), flush=True)
     return EXIT_OK
 
 

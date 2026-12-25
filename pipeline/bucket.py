@@ -19,10 +19,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping
-from concurrent.futures import ThreadPoolExecutor
+import sys
+import time
+from collections.abc import Callable, Generator, Mapping
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -39,12 +43,20 @@ BUCKET_ENV = "DATA_BUCKET"
 DUMPS_DIR = Path("crawler/evals/dumps")
 RESULTS_DIR = Path("results/crawler")
 WORKERS = 8
+HEARTBEAT_S = 30.0
+MAX_FAILURES = 10  # one bad file should not stop a push; a wrong key should
+
+log = logging.getLogger(__name__)
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 class BucketError(Exception):
     """The local data and its record disagree, or no bucket is configured."""
+
+
+class TransferError(Exception):
+    """Some files did not move; running the command again retries only those."""
 
 
 @dataclass(frozen=True)
@@ -105,14 +117,78 @@ def local_root(env: Mapping[str, str]) -> Path:
     return Path(root)
 
 
-def _count(name: str, moved: Iterable[bool]) -> SyncCount:
-    results = list(moved)
-    return SyncCount(name, sum(results), len(results) - sum(results))
+@contextmanager
+def log_to_stderr() -> Generator[None]:
+    """Show this module's log on stderr, so stdout holds only the result lines.
+
+    There is no log file: a file beside the recordings would break their manifest.
+    """
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    old_level = log.level
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
+    try:
+        yield
+    finally:
+        log.setLevel(old_level)
+        log.removeHandler(handler)
 
 
-def _in_parallel[T](work: Callable[[T], bool], items: Iterable[T]) -> list[bool]:
-    with ThreadPoolExecutor(WORKERS) as pool:
-        return list(pool.map(work, items))
+def _transfer(
+    name: str, verb: str, work: Callable[[str], bool], items: list[str]
+) -> SyncCount:
+    """Move ``items`` in parallel and log each one, so silence always means a hang.
+
+    ``work`` returns whether it moved the item or found it in place. A failure is
+    logged and the rest go on, until ``MAX_FAILURES`` say the cause is not one file.
+    """
+    began = time.monotonic()
+    total, moved, present, failed = len(items), 0, 0, 0
+    log.info("%s: starting, %d file(s), %d at a time", name, total, WORKERS)
+
+    def timed(item: str) -> tuple[bool, float]:
+        started = time.monotonic()
+        return work(item), time.monotonic() - started
+
+    pool = ThreadPoolExecutor(WORKERS)
+    try:
+        labels: dict[Future[tuple[bool, float]], str] = {
+            pool.submit(timed, item): item for item in items
+        }
+        pending = set(labels)
+        while pending and failed < MAX_FAILURES:
+            done, pending = wait(pending, HEARTBEAT_S, FIRST_COMPLETED)
+            if not done:
+                count = moved + present + failed
+                log.info("%s: still working, %d of %d done", name, count, total)
+            for future in done:
+                n = moved + present + failed + 1
+                if error := future.exception():
+                    failed += 1
+                    reason = f"{type(error).__name__}: {error}"
+                    log.error(
+                        "%s %d of %d  %s  FAILED %s",
+                        name, n, total, labels[future], reason,
+                    )  # fmt: skip
+                    continue
+                was_moved, seconds = future.result()
+                moved += was_moved
+                present += not was_moved
+                outcome = verb if was_moved else "already there"
+                log.info(
+                    "%s %d of %d  %s  %s  %.1fs",
+                    name, n, total, labels[future], outcome, seconds,
+                )  # fmt: skip
+    finally:
+        pool.shutdown(cancel_futures=True)  # also makes Ctrl-C stop the queue
+    count = SyncCount(name, moved, present)
+    not_tried = total - moved - present - failed
+    summary = f"{count.line(verb)} failed={failed} not_tried={not_tried}"
+    log.info("%s in %.1fs", summary, time.monotonic() - began)
+    if failed:
+        raise TransferError(f"{summary}; the log above says why. Run it again to retry")
+    return count
 
 
 def fetched_hashes(state: LedgerState) -> set[str]:
@@ -143,7 +219,7 @@ def push_exam_files(blob_root: Path, remote: BlobStore, fetched: set[str]) -> Sy
         return True
 
     names = sorted(p.name for p in raw.iterdir() if _SHA256.fullmatch(p.name))
-    count = _count("exam files", _in_parallel(push, names))
+    count = _transfer("exam files", "uploaded", push, names)
     lost = sorted(s for s in fetched - set(names) if not remote.exists(s))
     if lost:
         raise BucketError(
@@ -182,15 +258,15 @@ def push_recordings(dumps: Path, remote: BlobStore) -> SyncCount:
             f"nothing was uploaded: {', '.join(wrong[:5])}"
         )
 
-    def push(item: tuple[str, str]) -> bool:
-        name, sha256 = item
+    def push(name: str) -> bool:
+        sha256 = files[name]
         if remote.exists(sha256):
             return False
         if remote.put((dumps / name).read_bytes()) != sha256:
             raise BucketError(f"{name} changed during the push; run it again")
         return True
 
-    return _count("recordings", _in_parallel(push, files.items()))
+    return _transfer("recordings", "uploaded", push, sorted(files))
 
 
 def pull_recordings(dumps: Path, remote: BlobStore) -> SyncCount:
@@ -216,17 +292,16 @@ def pull_recordings(dumps: Path, remote: BlobStore) -> SyncCount:
 
     local = LocalBlobStore(dumps)
 
-    def pull(item: tuple[str, str]) -> bool:
-        name, sha256 = item
+    def pull(name: str) -> bool:
         if (dumps / name).exists():
             return False
         try:
-            local.put_named(name, remote.get(sha256))  # atomic, never overwrites
+            local.put_named(name, remote.get(files[name]))  # atomic, never overwrites
         except BlobExistsError:
             return False  # another pull, or a person, wrote it meanwhile
         return True
 
-    return _count("recordings", _in_parallel(pull, files.items()))
+    return _transfer("recordings", "downloaded", pull, sorted(files))
 
 
 def push_local_files(blob_root: Path, results: Path, remote: BlobStore) -> SyncCount:
@@ -238,9 +313,8 @@ def push_local_files(blob_root: Path, results: Path, remote: BlobStore) -> SyncC
     }
     found |= {f"local/blob-root/{p.name}": p for p in blob_root.glob("*.json")}
 
-    def push(item: tuple[str, Path]) -> bool:
-        name, path = item
-        remote.put_named(name, path.read_bytes(), overwrite=True)
+    def push(name: str) -> bool:
+        remote.put_named(name, found[name].read_bytes(), overwrite=True)
         return True
 
-    return _count("run results", _in_parallel(push, sorted(found.items())))
+    return _transfer("run results", "uploaded", push, sorted(found))

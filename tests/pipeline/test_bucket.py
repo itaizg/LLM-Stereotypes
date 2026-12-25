@@ -8,14 +8,21 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import time
 from pathlib import Path
 
 import pytest
 
 from pipeline import __main__ as cli
 from pipeline import bucket
-from pipeline.blobs import BlobCorruptionError, LocalBlobStore
-from pipeline.bucket import BucketError, MirroredBlobStore, SyncCount
+from pipeline.blobs import LocalBlobStore
+from pipeline.bucket import (
+    BucketError,
+    MirroredBlobStore,
+    SyncCount,
+    TransferError,
+)
 
 FILES = {"labels.yaml": b"- synthetic\n", "hubs/sat/a.example-1.json": b"{}\n"}
 
@@ -92,6 +99,19 @@ class TestRecordings:
         assert (dumps / "labels.yaml").read_bytes() == b"- a label nobody pushed\n"
         assert not (dumps / "hubs/sat/a.example-1.json").exists()
 
+    def test_an_altered_file_in_the_bucket_is_not_downloaded(
+        self, dumps: Path, remote: LocalBlobStore, tmp_path: Path
+    ) -> None:
+        bucket.push_recordings(dumps, remote)
+        stored = tmp_path / "bucket" / "raw" / sha(FILES["labels.yaml"])
+        stored.write_bytes(b"- altered\n")
+        clone = fresh_checkout(dumps, tmp_path)
+        with pytest.raises(
+            TransferError, match="downloaded=1 already_there=0 failed=1"
+        ):
+            bucket.pull_recordings(clone, remote)
+        assert not (clone / "labels.yaml").exists()
+
     def test_pull_does_not_follow_a_link_out_of_the_tree(
         self, dumps: Path, remote: LocalBlobStore, tmp_path: Path
     ) -> None:
@@ -131,9 +151,11 @@ class TestExamFiles:
     ) -> None:
         digest = LocalBlobStore(tmp_path / "blobs").put(b"paper")
         (tmp_path / "blobs" / "raw" / digest).write_bytes(b"damaged")
-        with pytest.raises(BlobCorruptionError):
+        good = LocalBlobStore(tmp_path / "blobs").put(b"another paper")
+        with pytest.raises(TransferError, match="uploaded=1 already_there=0 failed=1"):
             bucket.push_exam_files(tmp_path / "blobs", remote, set())
         assert not remote.exists(digest)
+        assert remote.exists(good)  # one bad file does not stop the others
 
     def test_a_file_the_ledger_lists_but_nobody_has_is_reported(
         self, remote: LocalBlobStore, tmp_path: Path
@@ -164,6 +186,87 @@ def test_run_results_are_replaced_by_the_newest_copy(
         assert bucket.push_local_files(blobs, results, remote).moved == 2
     assert remote.get_named("local/results/crawler/cr_1/trace.jsonl") == b"second"
     assert remote.get_named("local/blob-root/e0-classifier.json") == b"{}"
+
+
+class TestLog:
+    """The constitution's logging rule: a watcher can tell progress from a hang."""
+
+    def test_plan_each_file_with_its_count_and_a_summary(
+        self,
+        dumps: Path,
+        remote: LocalBlobStore,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        remote.put(FILES["labels.yaml"])
+        with caplog.at_level(logging.INFO, logger=bucket.log.name):
+            bucket.push_recordings(dumps, remote)
+        first, *files, last = caplog.messages
+        assert first.startswith("recordings: starting, 2 file(s)")
+        assert [f.split("  ")[0] for f in files] == [
+            "recordings 1 of 2",
+            "recordings 2 of 2",
+        ]
+        assert {tuple(f.split("  ")[1:3]) for f in files} == {
+            ("labels.yaml", "already there"),
+            ("hubs/sat/a.example-1.json", "uploaded"),
+        }
+        assert all(f.endswith("s") for f in files)  # the elapsed time
+        assert last.startswith("recordings: uploaded=1 already_there=1 failed=0")
+
+    def test_a_failure_is_logged_with_its_reason(
+        self,
+        remote: LocalBlobStore,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        digest = LocalBlobStore(tmp_path / "blobs").put(b"paper")
+        (tmp_path / "blobs" / "raw" / digest).write_bytes(b"damaged")
+        with pytest.raises(TransferError):
+            bucket.push_exam_files(tmp_path / "blobs", remote, set())
+        (line,) = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert f"{digest}  FAILED BlobCorruptionError" in line
+
+    def test_a_slow_file_still_gets_a_line(
+        self,
+        dumps: Path,
+        remote: LocalBlobStore,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        assert bucket.HEARTBEAT_S <= 30
+        monkeypatch.setattr(bucket, "HEARTBEAT_S", 0.01)
+
+        def slow(sha256: str) -> bool:
+            time.sleep(0.2)
+            return True
+
+        monkeypatch.setattr(remote, "exists", slow)
+        with caplog.at_level(logging.INFO, logger=bucket.log.name):
+            bucket.push_recordings(dumps, remote)
+        assert "recordings: still working, 0 of 2 done" in caplog.messages
+
+    def test_many_failures_stop_the_push(
+        self,
+        remote: LocalBlobStore,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A wrong key fails every file; trying a thousand of them helps nobody."""
+        monkeypatch.setattr(bucket, "WORKERS", 1)
+        local = LocalBlobStore(tmp_path / "blobs")
+        for n in range(200):
+            local.put(f"paper {n}".encode())
+        tried: list[str] = []
+
+        def refuse(sha256: str) -> bool:
+            tried.append(sha256)
+            time.sleep(0.005)
+            raise PermissionError("AccessDenied")
+
+        monkeypatch.setattr(remote, "exists", refuse)
+        with pytest.raises(TransferError, match="not_tried="):
+            bucket.push_exam_files(tmp_path / "blobs", remote, set())
+        assert bucket.MAX_FAILURES <= len(tried) < 200
 
 
 class TestWorkingStore:
@@ -203,7 +306,10 @@ class TestCommand:
         assert cli.main(push) == cli.EXIT_OK
         clone = fresh_checkout(dumps, tmp_path)
         assert cli.main(["data", "pull", "--dumps", str(clone)]) == cli.EXIT_OK
-        assert capsys.readouterr().out.splitlines() == [
+        captured = capsys.readouterr()
+        assert "data push: recordings, results, exams to" in captured.err
+        assert "recordings 2 of 2" in captured.err
+        assert captured.out.splitlines() == [
             "recordings: uploaded=2 already_there=0",
             "run results: uploaded=0 already_there=0",
             "exam files: uploaded=1 already_there=0",

@@ -56,6 +56,9 @@ uv run --env-file .env python -m pipeline data pull   # download the recordings
   the bucket as well as to the local folder.
 - After `crawler eval dump`, `label` or `hubs`, push the recordings **before** you commit
   `MANIFEST.json`. Otherwise nobody else can load that commit's recordings.
+- Both log every file with its count (`412 of 1087`) and time on stderr, and a line at least
+  every 30 seconds, so silence means a hang. A file that fails is logged with the reason and
+  the rest go on; after 10 failures the command stops. Run it again to retry.
 - `push` fails if the ledger lists an exam file that is neither local nor in the bucket.
 - `push` and `pull` refuse recordings that differ from `MANIFEST.json`, so neither can
   overwrite labels that were not saved.
