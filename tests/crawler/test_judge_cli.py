@@ -363,6 +363,7 @@ def test_bad_options_are_a_usage_problem_not_a_crash(harness: Harness) -> None:
     for flags in (
         ("--fetch-rate", "0"),
         ("--stability-items", "-1"),
+        ("--stability-items", "10"),
         ("--high-target", "1.5"),
         ("--fetch-hosts", "0"),
     ):
@@ -570,6 +571,26 @@ def test_the_plan_names_the_test_request_and_none_is_sent_without_approval(
         harness.run()
     assert "plus 1 test request each" in capsys.readouterr().out
     assert [f.probes for f in harness.fakes.values()] == [0, 0]
+
+
+def test_a_resumed_report_keeps_the_id_of_its_run(harness: Harness) -> None:
+    flags = ("--stability-items", "0")
+    harness.run(*flags)
+    kept = harness.tmp / "results" / "judge_kept"
+    harness.run_dir.rename(kept)
+    harness.answers = ["y"]
+    assert harness.run(*flags, "--resume", str(kept)) == EXIT_OK
+    report = json.loads((kept / "report.json").read_text())
+    assert report["run_id"] == "judge_kept"
+
+
+def test_a_second_run_started_in_the_same_second_is_refused(harness: Harness) -> None:
+    harness.run("--stability-items", "0")
+    asked = harness.model_requests
+    harness.answers = ["y"]
+    with pytest.raises(Precondition, match="already exists"):
+        harness.run("--stability-items", "0")
+    assert harness.model_requests == asked
 
 
 def test_a_resume_with_nothing_left_sends_no_test_request(harness: Harness) -> None:

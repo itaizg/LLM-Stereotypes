@@ -65,6 +65,7 @@ from crawler.evals.recall.judge.classify import (
 )
 from crawler.evals.recall.judge.items import (
     DEFINITIONS_PATH,
+    LABEL_VALUES,
     ItemKey,
     JudgedItem,
     LabelDefinitions,
@@ -85,7 +86,7 @@ from crawler.evals.recall.judge.pages import (
     reason_counts,
 )
 from crawler.evals.recall.progress import log, run_log
-from crawler.evals.recall.recordings import load_tree
+from crawler.evals.recall.recordings import dumps_lock, load_tree
 from crawler.guard import load_safety
 from crawler.netsafe import SafeClient, SystemResolver
 from crawler.probe import RobotsCache
@@ -119,6 +120,11 @@ def check_options(args: argparse.Namespace) -> None:
         raise UsageProblem("--fetch-hosts must be at least 1")
     if args.stability_items < 0:
         raise UsageProblem("--stability-items cannot be negative")
+    if args.stability_items % len(LABEL_VALUES):
+        raise UsageProblem(
+            f"--stability-items must be a multiple of {len(LABEL_VALUES)}: the same "
+            "number is re-run for each label"
+        )
     for name in ("high_target", "recall_floor"):
         if not 0 < getattr(args, name) <= 1:
             raise UsageProblem(
@@ -323,9 +329,11 @@ async def read_pages(
     args: argparse.Namespace,
     directory: Path,
 ) -> dict[str, PageExcerpt]:
-    async with open_safe() as safe:
-        reader = reader_for(safe, consent, args, directory)
-        return await reader.fetch_all(urls, hosts=args.fetch_hosts)
+    # One reader at a time: each keeps its own pace, so two would double a host's rate.
+    with dumps_lock(directory, notify=["waiting for another run to read its pages…"]):
+        async with open_safe() as safe:
+            reader = reader_for(safe, consent, args, directory)
+            return await reader.fetch_all(urls, hosts=args.fetch_hosts)
 
 
 def pages_only(
@@ -588,6 +596,10 @@ def run_benchmark(
     if args.resume and not Path(args.resume).is_dir():
         raise Precondition(f"--resume: {args.resume} is not a run directory")
     run_dir = Path(args.resume) if args.resume else results_root / run_id
+    if args.resume:
+        run_id = run_dir.resolve().name  # the report names the run it belongs to
+    elif run_dir.exists():
+        raise Precondition(f"{run_dir} already exists: another run started this second")
     store = RunStore(run_dir)
     if args.resume:
         check_resume(args, store, instructions_fingerprint(definitions))
@@ -598,43 +610,45 @@ def run_benchmark(
     )
     print(plan_text(args, scored, requests, pending))
     confirm(ask, interactive, "Approve this spend? [y/N] ", "the benchmark")
-    store.write_plan(
-        {
-            "run_id": run_id,
-            "date": now.date().isoformat(),
-            "models": {"a": args.model_a, "b": args.model_b},
-            "items": len(scored.rows),
-            "estimated_requests": {"pass_1": requests[0], "pass_2": requests[1]},
-            "pending_page_requests": len(pending),
-            "settings": settings_of(args),
-            "instructions": instructions_fingerprint(definitions),
-            "key_variables": [PROVIDERS[n].key_env for n in ("a", "b")],  # type: ignore[index]
-        }
-    )
-    try:
-        with run_log(run_dir / "run.log"):
-            report, problems = asyncio.run(
-                run_all(
-                    args,
-                    scored,
-                    definitions,
-                    keys,
-                    classifiers,
-                    store,
-                    consent,
-                    open_safe,
-                    pages_dir,
-                    run_id,
-                    now,
-                )
-            )
-    except KeyboardInterrupt:
-        print(
-            f"interrupted: finished batches are saved in {run_dir}; "
-            f"resume with --resume {run_dir}",
-            file=sys.stderr,
+    # One writer per run directory: two resumes of one run would mix their answers.
+    with dumps_lock(run_dir, notify=[f"waiting for another process in {run_dir}…"]):
+        store.write_plan(
+            {
+                "run_id": run_id,
+                "date": now.date().isoformat(),
+                "models": {"a": args.model_a, "b": args.model_b},
+                "items": len(scored.rows),
+                "estimated_requests": {"pass_1": requests[0], "pass_2": requests[1]},
+                "pending_page_requests": len(pending),
+                "settings": settings_of(args),
+                "instructions": instructions_fingerprint(definitions),
+                "key_variables": [PROVIDERS[n].key_env for n in ("a", "b")],  # type: ignore[index]
+            }
         )
-        return EXIT_INTERRUPTED
+        try:
+            with run_log(run_dir / "run.log"):
+                report, problems = asyncio.run(
+                    run_all(
+                        args,
+                        scored,
+                        definitions,
+                        keys,
+                        classifiers,
+                        store,
+                        consent,
+                        open_safe,
+                        pages_dir,
+                        run_id,
+                        now,
+                    )
+                )
+        except KeyboardInterrupt:
+            print(
+                f"interrupted: finished batches are saved in {run_dir}; "
+                f"resume with --resume {run_dir}",
+                file=sys.stderr,
+            )
+            return EXIT_INTERRUPTED
     write_report(report, run_dir)
     print(
         ("PASSED" if report.passed else "FAILED")
