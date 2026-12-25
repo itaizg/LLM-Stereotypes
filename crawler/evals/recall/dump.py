@@ -25,6 +25,7 @@ covers every URL a replay can reach.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import shutil
 import time
@@ -48,9 +49,9 @@ import yaml
 
 from crawler.config import (
     CC_MAX_REQUESTS_PER_RUN,
-    SAMPLE_MAX_BYTES,
+    HUB_TIMEOUT_S,
+    REJECTED_SAMPLE_SIZE,
     SAMPLE_RETRIES,
-    SAMPLE_TIMEOUT_S,
     SEARCH_MAX_RESULTS,
     SEARCH_RETRIES,
     SEARCH_TIMEOUT_S,
@@ -433,13 +434,21 @@ def _list(
     titles: Mapping[str, str],
     lexicon: Lexicon,
 ) -> SiteCandidateList:
-    """The relevant URLs of a listing, all of them, with the total before the filter."""
+    """The relevant URLs of a listing, all of them, and a sample of the rejected ones.
+
+    The sample is what lets E1 see the relevance rule's own misses: a person labels it,
+    and the share that are exam files estimates how many the rule threw away.
+    """
     candidates: list[tuple[str, str | None]] = []
+    rejected: dict[str, tuple[str, str | None]] = {}
     for url in listing.urls:
         title = titles.get(url, "")
+        clean, _ = redact_url(url)
+        entry = (clean, clip(title, TITLE_MAX) if title else None)
         if looks_relevant(url, title, lexicon):
-            clean, _ = redact_url(url)
-            candidates.append((clean, clip(title, TITLE_MAX) if title else None))
+            candidates.append(entry)
+        else:
+            rejected.setdefault(normalise_url(clean), entry)
     candidates.sort(key=lambda c: c[0])
     return SiteCandidateList(
         exam=exam,
@@ -451,7 +460,21 @@ def _list(
         incomplete_reason=listing.reason if not listing.complete else None,
         crawl_id=listing.crawl_id,
         candidates=tuple(candidates),
+        rejected_listed=len(rejected),
+        rejected_sample=tuple(
+            rejected[key] for key in sorted(rejected, key=_draw)[:REJECTED_SAMPLE_SIZE]
+        ),
     )
+
+
+def _draw(url: str) -> str:
+    """A fixed random order for URLs: the lowest hashes are the sample.
+
+    Unrelated to what the URL says, so the sample is fair; the same on every refresh, so
+    labels are reused; and the same across lists, so a URL that the sitemap and Common
+    Crawl both reject tends to be drawn in both and is labelled once.
+    """
+    return hashlib.sha256(url.encode("utf-8")).hexdigest()
 
 
 async def _operator_listing(
@@ -675,7 +698,11 @@ async def record_hub(
 
     A robots refusal and a 403 are ``blocked`` and never retried (FR-020); a missing
     page, a server error that outlasts the retry and a refused address are
-    ``unreachable``. The links are what the crawler's own page reader sees.
+    ``unreachable``. The links are what the crawler's own page reader finds.
+
+    The page is read whole, with no size limit: E2 scores its links as the page's full
+    yield, so a cut page would look like missed files. A page that does not finish in
+    ``HUB_TIMEOUT_S`` is ``unreachable``, never a partial ``ok``.
     """
     clean, _ = redact_url(hub.url)
 
@@ -700,8 +727,8 @@ async def record_hub(
         try:
             response = await safe.get(
                 hub.url,
-                max_bytes=SAMPLE_MAX_BYTES,
-                timeout_s=SAMPLE_TIMEOUT_S,
+                max_bytes=None,
+                timeout_s=HUB_TIMEOUT_S,
                 allow=robots.checker(safe),
             )
         except Refused as refused:
@@ -722,8 +749,6 @@ async def record_hub(
         content_type = response.headers.get("content-type") or ""
         if detect_type(response.body, content_type) != "html":
             return result("unreachable", status)  # no page to read links from
-        if response.truncated:
-            log.warning("hub %s: over the size limit, its last links are lost", clean)
         page = await asyncio.to_thread(read_page, response)
         return result("ok", status, _hub_links(page.links, hub.url))
     return result("unreachable", status)

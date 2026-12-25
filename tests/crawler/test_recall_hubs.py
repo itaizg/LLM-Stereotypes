@@ -88,6 +88,16 @@ def test_a_hub_found_only_by_a_site_list_comes_after_ranked_hubs() -> None:
     assert [(h.url, h.rank) for h in chosen] == [(HUBS[7], 5), (SITE_ONLY, None)]
 
 
+def test_a_hub_known_only_from_the_rejected_sample_is_left_out() -> None:
+    rec = build()
+    domain = "satsuite.collegeboard.org"
+    missed = f"https://{domain}/downloads"
+    put(rec, site("sat", domain, "sitemap", [SITE_ONLY], rejected=[missed]))
+    rec.labels = [label("sat", SITE_ONLY, "hub"), label("sat", missed, "hub")]
+    chosen = [h.url for h in select_hubs(rec) if h.source == "e1_label"]
+    assert chosen == [SITE_ONLY]
+
+
 def test_hubs_without_a_recording_are_listed() -> None:
     rec = build()
     rec.hubs = {PAPER_HUB: recorded(PAPER_HUB, "anchor")}

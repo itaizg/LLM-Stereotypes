@@ -247,8 +247,15 @@ def select_hubs(rec: Recordings) -> list[SelectedHub]:
 
     A hub found only by a site list has no search rank; it comes after the ranked ones,
     by URL, so the choice is stable. An anchor never takes one of an exam's 5 places.
-    Blocked hubs are not filtered here: they stay in the set and E2 reports them.
+    Blocked hubs are not filtered here: they stay in the set and E2 reports them. A hub
+    known only from the sample of rejected URLs is left out: the crawler would never
+    reach it, so its links say nothing about the crawler's harvest.
     """
+    sampled: set[tuple[str, str]] = set()
+    listed: set[tuple[str, str]] = set()
+    for site in rec.sites.values():
+        sampled |= {(site.exam, normalise_url(u)) for u, _ in site.rejected_sample}
+        listed |= {(site.exam, normalise_url(u)) for u, _ in site.candidates}
     anchors = {(exam, normalise_url(url)) for exam, url in ANCHOR_HUBS}
     chosen = [SelectedHub(exam, url, "anchor", None) for exam, url in ANCHOR_HUBS]
     ranks = best_ranks(rec)
@@ -256,6 +263,8 @@ def select_hubs(rec: Recordings) -> list[SelectedHub]:
     for label in rec.labels:
         key = (label.exam, label.url)
         if not label.confirmed or label.label != "hub" or key in anchors:
+            continue
+        if key in sampled and key not in listed and key not in ranks:
             continue
         hub = SelectedHub(label.exam, label.url, "e1_label", ranks.get(key))
         by_exam.setdefault(label.exam, []).append(hub)

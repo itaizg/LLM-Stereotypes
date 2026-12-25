@@ -1,7 +1,9 @@
 """Child process that parses a PDF under resource limits (spec 003 FR-008b).
 
-Run as a script, never imported: ``python -I pdf_worker.py MAX_PAGES MAX_CHARS``, PDF
-bytes on stdin, a JSON object on stdout. Exit code 3 means the file could not be
+Run as a script, never imported: ``python -I pdf_worker.py MAX_PAGES MAX_CHARS NAMES``,
+PDF bytes on stdin, a JSON object on stdout. NAMES are the active-content names to look
+for in object streams, joined with commas; a file that has one is reported in ``active``
+and its pages are not read. Exit code 3 means the file could not be
 parsed, 4 that it opens only with a password; an encrypted file that opens with the
 empty password (copy and print restrictions) is read like any other. It imports only
 the standard library and ``pdfplumber``, so a hostile PDF can reach nothing of the
@@ -13,10 +15,12 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import sys
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from pdfminer.pdfdocument import PDFDocument
     from pdfplumber.page import Page
 
 MEMORY_BYTES = 512 * 1024 * 1024
@@ -110,18 +114,65 @@ def page_text(page: Page) -> str:
     return f"{left}\n{right}"
 
 
+def active_names(document: PDFDocument, names: list[str]) -> list[str]:
+    """Which of ``names`` occur in the document's object streams, sorted.
+
+    A PDF may store its dictionaries, actions included, in compressed object streams,
+    where the parent's scan of the raw bytes cannot see them. Only object streams are
+    decoded: no other stream can hold a dictionary, and the binary data of fonts and
+    images contains short names such as ``/JS`` by chance. Going through the parser
+    also covers encrypted files and every stream filter it supports.
+
+    The decoded text is searched, not tokenised: junk between two objects could derail
+    a tokeniser, while a reader jumps straight to each object's offset.
+    """
+    from pdfminer.pdfexceptions import PDFObjectNotFound
+    from pdfminer.pdftypes import PDFStream
+
+    stream_ids: set[int] = set()
+    for xref in document.xrefs:
+        for objid in xref.get_objids():
+            try:
+                stream_id, _, _ = xref.get_pos(objid)
+            except KeyError:  # listed twice, and free in the entry that counts
+                continue
+            if stream_id is not None:
+                stream_ids.add(stream_id)
+    pattern = re.compile(
+        rb"/(" + "|".join(map(re.escape, names)).encode() + rb")(?![A-Za-z0-9])"
+    )
+    found: set[str] = set()
+    for stream_id in stream_ids:
+        try:
+            stream = document.getobj(stream_id)
+        except PDFObjectNotFound:
+            continue  # a dangling reference: there is nothing to read
+        if isinstance(stream, PDFStream):
+            text = re.sub(
+                rb"#([0-9a-fA-F]{2})",
+                lambda m: bytes([int(m.group(1), 16)]),
+                stream.get_data(),
+            )
+            found.update(name.decode() for name in pattern.findall(text))
+    return sorted(found)
+
+
 def main() -> int:
     _limit()
     max_pages, max_chars = int(sys.argv[1]), int(sys.argv[2])
+    names = sys.argv[3].split(",")
     data = sys.stdin.buffer.read()
     import pdfplumber
     from pdfminer.pdfdocument import PDFDocument, PDFPasswordIncorrect
     from pdfminer.pdfparser import PDFParser
 
     try:
-        PDFDocument(PDFParser(io.BytesIO(data)), password="")
+        document = PDFDocument(PDFParser(io.BytesIO(data)), password="")
     except PDFPasswordIncorrect:
         return PASSWORD_REQUIRED
+    if active := active_names(document, names):
+        json.dump({"text": "", "pages": 0, "active": active}, sys.stdout)
+        return 0
 
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         pages = pdf.pages[:max_pages]

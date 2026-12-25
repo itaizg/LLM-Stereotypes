@@ -384,8 +384,13 @@ def test_a_severe_page_keeps_nothing_and_stops_the_run(
 import ast  # noqa: E402
 import gzip  # noqa: E402
 import ssl  # noqa: E402
+import zlib  # noqa: E402
 
-from pdf_fixtures import PASSWORD_REQUIRED, RESTRICTED_NO_PASSWORD  # noqa: E402
+from pdf_fixtures import (  # noqa: E402
+    ACTIVE_IN_ENCRYPTED_OBJECT_STREAM,
+    PASSWORD_REQUIRED,
+    RESTRICTED_NO_PASSWORD,
+)
 
 from crawler.evals.replay import minimal_pdf  # noqa: E402
 from crawler.netsafe import SafeClient, SafeResponse  # noqa: E402
@@ -460,6 +465,82 @@ def test_many_stream_keywords_are_scanned_in_linear_time() -> None:
 def test_a_pdf_is_parsed_in_a_child_process() -> None:
     result = guard.parse_pdf_isolated(minimal_pdf(["hello"]), 3)
     assert result == guard.ParsedPdf("hello", 1, parsed=True, aborted=False)
+
+
+def object_stream_pdf(extra: bytes, gap: bytes = b" ") -> bytes:
+    """A PDF whose dictionaries sit in a compressed object stream, ``extra`` last.
+
+    ``gap`` goes between the page tree and ``extra``, where no object's offset points.
+    """
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R /OpenAction 4 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>" + gap,
+        extra,
+    ]
+    offsets = [sum(len(o) + 1 for o in objects[:i]) for i in range(len(objects))]
+    header = b" ".join(b"%d %d" % (n, at) for n, at in enumerate(offsets, 1)) + b" "
+    data = zlib.compress(header + b" ".join(objects))
+    out = b"%PDF-1.5\n"
+    stream_at = len(out)
+    out += (
+        b"5 0 obj\n<< /Type /ObjStm /N 4 /First %d /Length %d /Filter /FlateDecode >>"
+        b"\nstream\n" % (len(header), len(data)) + data + b"\nendstream\nendobj\n"
+    )
+    xref_at = len(out)
+    entries = [(0, 0, 0), *((2, 5, i) for i in range(4)), (1, stream_at, 0)]
+    entries.append((1, xref_at, 0))
+    table = b"".join(
+        bytes([kind]) + a.to_bytes(4, "big") + bytes([b]) for kind, a, b in entries
+    )
+    return out + (
+        b"6 0 obj\n<< /Type /XRef /Size 7 /W [1 4 1] /Root 1 0 R /Length %d >>\n"
+        b"stream\n"
+        % len(table)
+        + table
+        + b"\nendstream\nendobj\nstartxref\n%d\n%%%%EOF\n" % xref_at
+    )
+
+
+@pytest.mark.parametrize(
+    ("body", "names"),
+    [
+        (object_stream_pdf(b"<< /S /JavaScript /JS (x) >>"), ("JS", "JavaScript")),
+        (object_stream_pdf(b"<< /S /L#61unch >>"), ("Launch",)),
+        # Junk between objects, which a reader never looks at, does not hide the next.
+        (object_stream_pdf(b"<< /S /Launch >>", gap=b" ("), ("Launch",)),
+        (ACTIVE_IN_ENCRYPTED_OBJECT_STREAM, ("JS", "JavaScript")),
+    ],
+    ids=["plain", "escaped", "junk_before", "encrypted"],
+)
+def test_active_content_in_a_compressed_object_stream_is_refused(
+    web: ReplayWeb, body: bytes, names: tuple[str, ...]
+) -> None:
+    assert guard.pdf_active_markers(body) == ()  # the raw bytes do not show it
+    result = guard.parse_pdf_isolated(body, 3)
+    assert result.active == names and not result.parsed
+    sampled = sample_body(web, body, "application/pdf")
+    assert sampled.reason is ReasonCode.ACTIVE_PDF
+    assert sampled.downloadable is CheckResult.FAILED
+
+
+def test_an_object_stream_without_active_content_is_read() -> None:
+    body = object_stream_pdf(b"[3 0 R /Fit /JSX]")
+    result = guard.parse_pdf_isolated(body, 3)
+    assert result.parsed and result.pages == 1 and result.active == ()
+
+
+def test_binary_stream_data_is_never_searched_for_names() -> None:
+    """The false refusal of real papers: "/JS" by chance in an image or a font."""
+    body = minimal_pdf(["hello"]).replace(
+        b"xref\n0 6",
+        b"9 0 obj\n<< /Length 5 /Filter /DCTDecode >>\nstream\n\x9c/JS\x01\n"
+        b"endstream\nendobj\nxref\n0 6",
+        1,
+    )
+    assert guard.pdf_active_markers(body) == ()
+    result = guard.parse_pdf_isolated(body, 3)
+    assert result.parsed and result.active == ()
 
 
 def test_a_pdf_that_does_not_parse_is_not_an_abort() -> None:

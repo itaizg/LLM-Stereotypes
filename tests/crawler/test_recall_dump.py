@@ -16,6 +16,7 @@ from crawler_fakes import FakeReserve, FakeResolver, VirtualClock
 from recall_fixtures import T0, Web, label, put, queries, search, url, urlset, write
 
 from crawler.cli import main
+from crawler.config import REJECTED_SAMPLE_SIZE
 from crawler.evals.recall import dump as dump_module
 from crawler.evals.recall.dump import (
     DumpFailed,
@@ -46,6 +47,7 @@ from crawler.evals.recall.recordings import (
     load_tree,
     recording_files,
 )
+from crawler.guard import load_safety
 from crawler.lexicon import load_lexicon
 from crawler.netsafe import SafeClient
 from crawler.probe import RobotsCache
@@ -414,6 +416,31 @@ def test_every_relevant_url_is_kept_never_a_shortened_list(world: World) -> None
         s for s in load_tree(world.root).sites.values() if s.source == "sitemap"
     )
     assert len(sitemap.candidates) == 300
+
+
+def test_a_repeatable_sample_of_rejected_urls_is_recorded_for_labelling(
+    world: World,
+) -> None:
+    world.seed()
+    serve_site(world)
+    other = [f"{ORIGIN}/about/page-{n}" for n in range(100)]
+    paper = f"{ORIGIN}/media/pdf/sat-practice-test-1.pdf"
+    world.web.add(f"{ORIGIN}/s.xml", urlset(paper, *other))
+    world.dump(world.plan(only="sites"))
+    rec = load_tree(world.root)
+    sitemap = next(s for s in rec.sites.values() if s.source == "sitemap")
+    sample = {u for u, _ in sitemap.rejected_sample}
+    assert sitemap.rejected_listed == 100
+    assert len(sample) == REJECTED_SAMPLE_SIZE and sample < set(other)
+    assert sample <= {x.url for x in rec.labels if not x.confirmed}
+    # Only recorded, never requested, so robots.txt outcomes do not cover them.
+    assert not any("/about/" in p for p in rec.robots[DOMAIN].allowed_paths)
+    world.web.add(f"{ORIGIN}/s.xml", urlset(*reversed(other), paper))
+    world.dump(world.plan(only="sites"))
+    again = next(
+        s for s in load_tree(world.root).sites.values() if s.source == "sitemap"
+    )
+    assert {u for u, _ in again.rejected_sample} == sample
 
 
 def test_an_incomplete_method_is_recorded_incomplete_with_its_reason(
@@ -1144,3 +1171,29 @@ def test_a_failure_on_one_host_stops_the_others_and_is_raised_as_itself(
                 5,
             )
         )
+
+
+def test_a_hub_page_of_any_size_is_read_to_its_last_link(world: World) -> None:
+    filler = b"<p>" + b"x" * (3 * 1024 * 1024) + b"</p>"
+    last = f"{ORIGIN}/media/pdf/sat-practice-test-9.pdf"
+    body = filler + f'<a href="{last}">Practice test 9</a>'.encode()
+    world.web.add(LABELLED_HUB, body, **{"content-type": "text/html"})
+    hub = SelectedHub("sat", LABELLED_HUB, "e1_label", 1)
+    recorded = asyncio.run(dump_module.record_hub(world.safe, RobotsCache(), hub, T0))
+    assert recorded.outcome == "ok"
+    assert [u for u, _ in recorded.links] == [last]
+
+
+def test_a_blocklisted_host_is_not_asked_for_robots_txt(world: World) -> None:
+    listed = "pornhub.com"  # in the committed blocklist
+    outcome = asyncio.run(
+        dump_module.robots_outcome(
+            world.safe,
+            RobotsCache(load_safety()),
+            listed,
+            [f"https://{listed}/sat-practice-test.pdf"],
+            T0,
+        )
+    )
+    assert outcome.disallowed_paths and not outcome.allowed_paths
+    assert world.web.log == []
