@@ -411,23 +411,27 @@ def _without_compressed_streams(body: bytes) -> bytes:
     A stream's dictionary is the text between its object header (``N 0 obj``) and the
     ``stream`` keyword. An unfiltered stream is kept: it is not binary, and an
     uncompressed object stream could carry dictionaries.
+
+    Each stream is passed over whole, kept or not. So a ``stream`` keyword inside one
+    never counts as the start of another, and the search for ``endstream`` reads each
+    byte once: a crafted file cannot make the scan quadratic.
     """
     kept: list[bytes] = []
     position = 0
     for match in _STREAM_START.finditer(body):
         if match.start() < position:
             continue
+        end = body.find(b"endstream", match.end())
+        if end < 0:
+            break
         head = body[
             max(position, match.start() - _STREAM_DICT_LOOKBACK) : match.start()
         ]
         obj = head.rfind(b" obj")
         dictionary = head[obj:] if obj >= 0 else head
-        end = body.find(b"endstream", match.end())
-        if end < 0:
-            break
-        if b"/Filter" in dictionary:
-            kept.append(body[position : match.end()])
-            position = end
+        data_kept_to = match.end() if b"/Filter" in dictionary else end
+        kept.append(body[position:data_kept_to])
+        position = end
     kept.append(body[position:])
     return b"".join(kept)
 

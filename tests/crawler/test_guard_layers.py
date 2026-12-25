@@ -439,6 +439,22 @@ def test_a_name_inside_compressed_stream_data_is_not_a_marker() -> None:
     # An unfiltered stream is not binary and could hold dictionaries: still scanned.
     plain = b"%PDF-1.4\n4 0 obj << /Length 9 >> stream\n<< /JS (x) >>\nendstream"
     assert guard.pdf_active_markers(plain) == ("JS",)
+    # A "stream" keyword inside that data does not start a stream of its own.
+    nested = (
+        b"%PDF-1.4\n4 0 obj << /Length 9 >> stream\n"
+        b"/Filter stream\n<< /JS (x) >>\nendstream"
+    )
+    assert guard.pdf_active_markers(nested) == ("JS",)
+
+
+def test_many_stream_keywords_are_scanned_in_linear_time() -> None:
+    import time
+
+    body = b"%PDF-1.4\n" + b"1 0 obj <<>> stream\n" * 100_000 + b"x" * 4_000_000
+    started = time.perf_counter()
+    assert guard.pdf_active_markers(body + b"endstream") == ()
+    assert guard.pdf_active_markers(body) == ()
+    assert time.perf_counter() - started < 5
 
 
 def test_a_pdf_is_parsed_in_a_child_process() -> None:
