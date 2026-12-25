@@ -21,7 +21,7 @@ from typing import Protocol, TypeVar
 
 import httpx
 
-from crawler.config import RunConfig
+from crawler.config import Budget, RunConfig
 from crawler.consent import Consent, load_consent
 from crawler.contracts import (
     ProbeResult,
@@ -145,9 +145,26 @@ class RunState:
 
     # --- budgets ------------------------------------------------------------------
 
+    @property
+    def budget(self) -> Budget:
+        return self.config.budget
+
+    @property
+    def turns_spent(self) -> bool:
+        return self.iterations_used >= self.budget.max_iterations
+
+    def usage(self) -> str:
+        """What the run has used of each limit, for the summary the agent reads."""
+        budget = self.budget
+        return (
+            f"{self.queries_used}/{budget.max_queries} searches, "
+            f"${self.cost_usd:.2f}/${budget.max_cost_usd:.2f} spent, "
+            f"{self.iterations_used}/{budget.max_iterations} turns"
+        )
+
     async def reserve_query(self) -> bool:
         async with self.lock:
-            if self.queries_used >= self.config.budget.max_queries:
+            if self.queries_used >= self.budget.max_queries:
                 self.stop_limit = self.stop_limit or StopLimit.QUERIES
                 return False
             self.queries_used += 1
@@ -157,7 +174,7 @@ class RunState:
         """Hold ``amount_usd`` against the cost cap, or refuse and stop the run."""
         async with self.lock:
             committed = self.cost_usd + self.reserved_usd
-            if committed + amount_usd > self.config.budget.max_cost_usd:
+            if committed + amount_usd > self.budget.max_cost_usd:
                 self.stop_limit = self.stop_limit or StopLimit.COST
                 return False
             self.reserved_usd += amount_usd
@@ -170,6 +187,14 @@ class RunState:
             self.cost_usd += actual_usd
 
     # --- run outcome --------------------------------------------------------------
+
+    def record_failure(self, name: str) -> bool:
+        """Count one more failure in a row of ``name``; true once it must escalate."""
+        self.failures[name] = self.failures.get(name, 0) + 1
+        return self.failures[name] >= self.budget.max_consecutive_failures
+
+    def record_success(self, name: str) -> None:
+        self.failures[name] = 0
 
     @property
     def completeness(self) -> float:

@@ -191,9 +191,7 @@ def outcome_of(page: PageExcerpt) -> str:
 
 def reason_counts(pages: Iterable[PageExcerpt]) -> Counter[str]:
     """``read`` plus each reason a page was not read, for the plan and the report."""
-    return Counter(
-        "read" if p.status == "read" else cast("str", p.not_read_reason) for p in pages
-    )
+    return Counter(p.outcome for p in pages)
 
 
 class PageCache:
@@ -209,6 +207,11 @@ class PageCache:
     ) -> None:
         self.directory = directory
         self.excerpt_chars = excerpt_chars
+
+    @property
+    def failures_file(self) -> Path:
+        """The failure log sits beside the cache, not in it."""
+        return self.directory.parent / FAILURES_FILE
 
     def get(self, url: str) -> PageExcerpt | None:
         path = cache_path(self.directory, url)
@@ -299,7 +302,7 @@ class PageReader:
             "error": page.error,
             "time": page.fetched_at.isoformat(),
         }
-        path = self.cache.directory.parent / FAILURES_FILE
+        path = self.cache.failures_file
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
