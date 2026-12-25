@@ -13,8 +13,8 @@ What the maintainer and the tests can rely on. The code location is `orchestrati
   subprocess because the CLI is the contract: the write lock, the exit codes, and "a step
   runs exactly what a maintainer types".
 - **One stage command per step**, through `stage.run_stage(argv, exam=None, logger=None)`,
-  which runs `<python> -m pipeline <argv>` with `cwd` = `PIPELINE_PROJECT` (else this
-  checkout) and the process environment, unchanged.
+  which runs `<python> -m pipeline <argv>` with `cwd` = this checkout
+  (constitution 1.7.0, Program execution) and the process environment, unchanged.
 - **Outcomes**:
 
   | Exit | Raises | Effect |
@@ -32,8 +32,8 @@ What the maintainer and the tests can rely on. The code location is `orchestrati
   counts, ids and the summary line. There is no IO manager and nothing is pickled: the data
   stays in the pipeline's store (FR-014).
 - **No schedules, no sensors, no notifications** (FR-027). Runs are manual.
-- **Only the orchestration module reads `PIPELINE_PROJECT`** from the environment. The DSN
-  and tokens reach the pipeline through the inherited environment (FR-015).
+- **Orchestration code reads nothing** from the environment. The DSN and tokens reach
+  the pipeline through the inherited environment (FR-015).
 
 ## `exam_acquisition`
 

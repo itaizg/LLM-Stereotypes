@@ -170,4 +170,4 @@ class TestWhatEveryModuleMayUse:
             and isinstance(node.args[0], ast.Constant)
         ]
 
-        assert set(reads) <= {"PIPELINE_PROJECT"}, path.name
+        assert reads == [], path.name
