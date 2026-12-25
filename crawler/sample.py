@@ -345,6 +345,7 @@ class Page:
     script_only: bool
     aborted: bool = False
     password_required: bool = False
+    active: bool = False  # a PDF with active content; its text is not kept
 
 
 def _html_page(response: SafeResponse) -> Page:
@@ -381,7 +382,7 @@ def read_page(response: SafeResponse) -> Page:
     content_type = (response.headers.get("content-type") or "").lower()
     if detect_type(response.body, content_type) == "pdf":
         if pdf_active_markers(response.body):
-            return Page(Kind.PDF, "", "", (), 0, False, False)
+            return Page(Kind.PDF, "", "", (), 0, False, False, active=True)
         pdf = parse_pdf_isolated(response.body, SAMPLE_MAX_PDF_PAGES)
         used, pages = adaptive_pages(pdf.text.split("\f") if pdf.parsed else [])
         return Page(
@@ -394,6 +395,7 @@ def read_page(response: SafeResponse) -> Page:
             False,
             pdf.aborted,
             pdf.password_required,
+            bool(pdf.active),
         )
     return _html_page(response)
 
@@ -625,7 +627,7 @@ def _refused_type(
     state: RunState,
     norm: str,
 ) -> SampleResult:
-    """A file the crawler will not open: recorded as a failed download, never parsed."""
+    """A file the crawler will not open: recorded as a failed download."""
     kind = Kind.PDF if reason is ReasonCode.ACTIVE_PDF else Kind.WEB_PAGE
     result = SampleResult(
         url=url,
@@ -706,6 +708,8 @@ async def sample_content(
     if kind_found == "pdf" and pdf_active_markers(response.body):
         return _refused_type(args.url, response, ReasonCode.ACTIVE_PDF, state, norm)
     page = await asyncio.to_thread(read_page, response)
+    if page.active:  # found only once its compressed object streams were read
+        return _refused_type(args.url, response, ReasonCode.ACTIVE_PDF, state, norm)
     if services.safety.severe(f"{page.title}\n{page.text}"):
         return await _abort_severe(args.url, norm, probe, page.kind, state, services)
     state.seen.add_links([link for link, _ in page.links])
