@@ -12,10 +12,7 @@ never against an older copy (recordings rules 4 and 6). A label file's hash is p
 
 from __future__ import annotations
 
-import os
-import shlex
-import subprocess
-import tempfile
+import hashlib
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -330,56 +327,65 @@ def parse_expected(text: str) -> dict[str, list[ExpectedFile]]:
     return out
 
 
-def edit_expected(
-    root: Path, rec: Recordings, editor: Callable[[Path], int]
-) -> dict[str, list[ExpectedFile]] | None:
-    """Open the expectations in an editor; save them under the lock when they validate.
+BASE_MARK = "# base: "
 
-    The edit happens on a copy, without the lock, so a long edit never blocks a dump.
-    A copy that does not validate is kept and named in the error, so no work is lost.
-    Returns ``None`` when the person left the file unchanged.
-    """
-    status = hub_status(rec)
+
+def _base_line(root: Path) -> str:
+    """Names the file an export started from, so an import can spot a later save."""
     path = root / EXPECTED
-    opened = path.read_bytes() if path.is_file() else None
-    before = expected_template(rec.expected, status.recorded)
-    with tempfile.NamedTemporaryFile(
-        "w", suffix=".yaml", prefix="expected-", delete=False, encoding="utf-8"
-    ) as handle:
-        handle.write(before)
-        copy = Path(handle.name)
-    if editor(copy) != 0:
-        raise RecordingError(f"the editor failed; your copy is {copy}")
-    after = copy.read_text(encoding="utf-8")
-    if after == before:
-        copy.unlink()
-        return None
+    digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "none"
+    return f"{BASE_MARK}{digest}\n"
+
+
+def export_expected(root: Path, rec: Recordings, target: Path) -> None:
+    """Write the expectations to ``target`` for a person to edit in any way they like.
+
+    The crawler never starts an editor: which programs run is decided in the code, not
+    by a setting of the machine it runs on. An existing file is never overwritten,
+    because it may hold an edit that is not imported yet.
+    """
+    text = _base_line(root) + expected_template(rec.expected, hub_status(rec).recorded)
     try:
-        expected = parse_expected(after)
-    except (RecordingError, ValueError) as error:
-        raise RecordingError(f"{error}; your edited copy is kept at {copy}") from error
+        with target.open("x", encoding="utf-8") as handle:
+            handle.write(text)
+    except FileExistsError:
+        raise RecordingError(f"{target} exists; it was not overwritten") from None
+    except OSError as error:
+        raise RecordingError(f"cannot write {target}: {error.strerror}") from None
+
+
+def import_expected(
+    root: Path, rec: Recordings, source: Path
+) -> dict[str, list[ExpectedFile]] | None:
+    """Validate an edited export and save it under the lock; ``source`` is only read.
+
+    Returns ``None`` when nothing was changed. Refused when ``expected.yaml`` was saved
+    after the export, so one person's edit never silently replaces another's.
+    """
+    try:
+        text = source.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise RecordingError(f"cannot read {source}: {error}") from None
+    base, _, body = text.partition("\n")
+    if not base.startswith(BASE_MARK):
+        raise RecordingError(
+            f"{source} does not start with its '{BASE_MARK.strip()}' line: "
+            "edit a file written by `crawler eval hubs --export`"
+        )
+    try:
+        expected = parse_expected(body)
+    except (ValueError, yaml.YAMLError) as error:
+        raise RecordingError(f"{source}: {error}") from error
     with dumps_lock(root, notify=[WAIT_MESSAGE]):
-        if (path.read_bytes() if path.is_file() else None) != opened:
+        if base.strip() != _base_line(root).strip():
             raise RecordingError(
-                f"{EXPECTED} was changed while you edited it; "
-                f"your edited copy is kept at {copy}"
+                f"{EXPECTED} was changed after {source} was exported: "
+                "export again and repeat your edit there"
             )
-        replace_recording(root, EXPECTED, after)
-    copy.unlink()
+        if body == expected_template(rec.expected, hub_status(rec).recorded):
+            return None
+        replace_recording(root, EXPECTED, body)
     return expected
-
-
-def run_editor(env: Mapping[str, str]) -> Callable[[Path], int]:
-    command = env.get("VISUAL") or env.get("EDITOR")
-    if not command:
-        from crawler.evals.recall.cli import Precondition
-
-        raise Precondition("set $EDITOR (or $VISUAL) to edit expected.yaml")
-
-    def edit(path: Path) -> int:
-        return subprocess.call([*shlex.split(command), str(path)])
-
-    return edit
 
 
 def handle_hubs(args: Any, env: Any, now: datetime) -> int:
@@ -400,12 +406,19 @@ def handle_hubs(args: Any, env: Any, now: datetime) -> int:
             f"{len(status.missing)} hubs have no recording yet; record them with:\n"
             "  uv run --extra crawler --extra pipeline crawler eval dump --only hubs"
         )
-    if not status.recorded:
-        return 0
-    saved = edit_expected(root, rec, run_editor({**os.environ, **env}))
-    print(
-        "expected.yaml unchanged"
-        if saved is None
-        else (f"saved expected files for {sum(1 for v in saved.values() if v)} hubs")
-    )
+    if args.export_file:
+        export_expected(root, rec, args.export_file)
+        print(
+            f"wrote {args.export_file}; edit it, then save it with:\n"
+            f"  crawler eval hubs --import {args.export_file}"
+        )
+    elif args.import_file:
+        saved = import_expected(root, rec, args.import_file)
+        print(
+            "expected.yaml unchanged"
+            if saved is None
+            else f"saved expected files for {sum(1 for v in saved.values() if v)} hubs"
+        )
+    elif status.recorded:
+        print("to fill in the expected files: crawler eval hubs --export FILE")
     return 0
