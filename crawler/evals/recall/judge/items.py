@@ -67,6 +67,11 @@ class PageExcerpt(Contract):
     http_status: int | None = None  # what a failed request was answered with
     error: str | None = None  # or why it got no answer, such as "dns" or "timeout"
 
+    @property
+    def outcome(self) -> str:
+        """``read``, or the reason the page was not read."""
+        return self.not_read_reason or "read"
+
     @model_validator(mode="after")
     def _reason_matches_status(self) -> PageExcerpt:
         if (self.status == "not_read") != (self.not_read_reason is not None):
@@ -89,6 +94,10 @@ class JudgedItem(Contract):
     @property
     def key(self) -> ItemKey:
         return (self.exam, self.url)
+
+    @property
+    def page_outcome(self) -> str:
+        return "not_looked_up" if self.page is None else self.page.outcome
 
 
 @dataclass(frozen=True)
