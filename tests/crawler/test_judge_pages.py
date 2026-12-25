@@ -128,6 +128,32 @@ async def test_restrictive_terms_keep_the_page_from_being_fetched(
 
 
 @sync
+async def test_a_redirect_is_held_to_the_rules_of_the_site_it_leads_to(
+    tmp_path: Path,
+) -> None:
+    there = "https://elsewhere.example/exam"
+    checked: list[str] = []
+
+    async def check(url: str) -> TermsVerdict:
+        checked.append(url)
+        return "restrictive" if url == there else "allowed"
+
+    web = web_with()
+    web.add(PAGE, b"", status=302, headers={"location": there})
+    web.add(there, html("Exam", prose()))
+    async with serving(web) as safe:
+        page = await make_reader(safe, tmp_path, terms=check).read(PAGE)
+        assert (page.status, page.not_read_reason) == ("not_read", "terms")
+        assert checked == [PAGE, there] and there not in web.log
+        clock = VirtualClock()
+        reader = make_reader(safe, tmp_path / "b", terms=fixed("allowed"), clock=clock)
+        began = clock.now()
+        assert (await reader.read(there)).status == "read"
+        assert (await reader.read(PAGE)).status == "read"
+        assert clock.now() - began >= 1.0  # the second visit to that host waited
+
+
+@sync
 async def test_a_site_with_no_terms_page_is_treated_as_free_use(
     tmp_path: Path,
 ) -> None:

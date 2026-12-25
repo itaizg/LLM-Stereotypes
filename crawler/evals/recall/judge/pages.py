@@ -5,8 +5,9 @@ and the page can. Why it is read so carefully: these are third-party sites we do
 own, and a labelling run must not become a scraper. A page is fetched only when
 
 * robots.txt allows it, and
-* the crawler's terms check allows the site, or the consent file covers it. When the
-  terms check cannot run (no terms page could be read) the page is not fetched.
+* the crawler's terms check does not find terms against it, or the consent file covers
+  the site. A site with no readable terms page counts as free use (owner decision
+  2026-12-22). The same rules apply to a site a redirect leads to.
 
 Fetches then follow the host's ``Crawl-delay`` when it is longer than the default of one
 request per second per host, and at most ``hosts`` hosts are worked on at once. A host
@@ -94,6 +95,10 @@ REFUSAL_REASONS: Mapping[ReasonCode, NotReadReason] = {
 # A page that was down or held back is worth another try next run; other outcomes are
 # stable.
 NOT_CACHED: frozenset[NotReadReason] = frozenset({"unreachable", "rate_limited"})
+
+
+class TermsKeptOut(Exception):
+    """A redirect led to a site whose terms restrict automated use."""
 
 
 def make_terms_check(
@@ -322,6 +327,8 @@ class PageReader:
                 if verdict == "restrictive":
                     return self._not_read(url, "terms")
             response, refused_with = await self._request(url)
+        except TermsKeptOut:
+            return self._not_read(url, "terms")
         except Refused as refused:
             reason = REFUSAL_REASONS.get(refused.reason, "unreachable")
             word = failure_word(refused) if reason == "unreachable" else None
@@ -364,6 +371,25 @@ class PageReader:
     def _too_fast(self, host: str, status: int) -> bool:
         return status in TOO_FAST or (status == 403 and host in self._served)
 
+    def _hop_check(self, start: str) -> Callable[[str], Awaitable[bool]]:
+        """robots.txt before every hop, and for a redirect to another host the terms
+        and pace of that host too: they were checked for the first host only."""
+        robots = self._robots.checker(self._safe)
+
+        async def allow(hop: str) -> bool:
+            if not await robots(hop):
+                return False
+            host = domain_of(hop)
+            if host != start:
+                covered = self._consent.covers(host)
+                if not covered and await self._terms(hop) == "restrictive":
+                    raise TermsKeptOut(host)
+                delay = await self._robots.crawl_delay(self._safe, hop)
+                await self._pacer.wait(host, delay)
+            return True
+
+        return allow
+
     async def _request(self, url: str) -> tuple[SafeResponse | None, int | None]:
         """The answer for ``url``; or ``None`` and the last status when the host keeps
         refusing the pace (no status when it was already given up on)."""
@@ -378,7 +404,7 @@ class PageReader:
                 url,
                 max_bytes=SAMPLE_MAX_PDF_BYTES,
                 timeout_s=SAMPLE_TIMEOUT_S,
-                allow=self._robots.checker(self._safe),
+                allow=self._hop_check(host),
             )
             if not self._too_fast(host, response.status):
                 self._refused[host] = 0
