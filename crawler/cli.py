@@ -280,6 +280,17 @@ async def _crawl(
         exports.append(tracing.export_status())
 
 
+def _load_record(
+    log: RunLog, conn: psycopg.Connection, run_id: str
+) -> RunRecord | None:
+    """The report's database part, or ``None``: a finished run keeps its summary."""
+    try:
+        return load_run(conn, run_id)
+    except psycopg.Error as error:
+        log.error(f"crawler: report has no proposals: {type(error).__name__}")
+        return None
+
+
 def _write_report(
     log: RunLog,
     out_dir: Path,
@@ -360,6 +371,15 @@ def cmd_run(
     out_dir = results_root(env) / run_id
     with conn, slot_conn:
         apply_schema(conn)
+        # Before any refusal: it writes into the run's folder, which is that run's.
+        if (
+            args.run_id
+            and conn.execute(
+                "SELECT 1 FROM crawler_runs WHERE run_id = %s", (run_id,)
+            ).fetchone()
+        ):
+            log.error(f"crawler: run {run_id} already exists")
+            return EXIT_USAGE
         approval_id: str | None = None
         if standing:
             checked = approval.check(conn, config, now())
@@ -389,14 +409,6 @@ def cmd_run(
                 return EXIT_NOT_APPROVED
             approved_at = now()
             approved_by = env.get("USER") or getpass.getuser()
-        if (
-            args.run_id
-            and conn.execute(
-                "SELECT 1 FROM crawler_runs WHERE run_id = %s", (run_id,)
-            ).fetchone()
-        ):
-            log.error(f"crawler: run {run_id} already exists")
-            return EXIT_USAGE
         if not _try_run_lock(conn):
             _refuse(
                 env,
@@ -461,7 +473,7 @@ def cmd_run(
             ),
         )
         reopened = reopened_count(conn, run_id)
-        record = load_run(conn, run_id)
+        record = _load_record(log, conn, run_id)
     export = exports[0] if exports else TraceExport(mode="off", endpoint_set=False)
     summary = {
         "run_id": run_id,
@@ -604,6 +616,9 @@ def cmd_review(args: argparse.Namespace, env: Mapping[str, str]) -> int:
 
 def cmd_report(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     """Rebuild a run's ``report.html`` from its summary, trace and database rows."""
+    if not RUN_ID_PATTERN.match(args.run_id):  # it becomes a folder name
+        print(f"crawler: not a run id: {args.run_id!r}", file=sys.stderr)
+        return EXIT_USAGE
     out_dir = results_root(env) / args.run_id
     try:
         summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
@@ -617,6 +632,11 @@ def cmd_report(args: argparse.Namespace, env: Mapping[str, str]) -> int:
                 record = load_run(conn, args.run_id)
         except ConnectionFailed as error:
             print(f"crawler: {error}; the report has no proposals", file=sys.stderr)
+        except psycopg.Error as error:
+            print(
+                f"crawler: {type(error).__name__}; the report has no proposals",
+                file=sys.stderr,
+            )
     print(f"report: {write_report(out_dir, summary, record)}")
     return EXIT_OK
 
