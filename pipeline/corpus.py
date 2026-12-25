@@ -264,7 +264,7 @@ def _strings_of_file(path: Path) -> Iterator[str]:
 
 def _tracked_files(repo_root: Path) -> list[str]:
     result = subprocess.run(
-        ["git", "ls-files", "-z"],  # noqa: S607 - git's place differs by machine
+        ["/usr/bin/git", "ls-files", "-z"],  # a full path: PATH does not choose
         cwd=repo_root,
         capture_output=True,
         check=True,

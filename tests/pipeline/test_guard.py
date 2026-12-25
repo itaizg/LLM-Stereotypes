@@ -168,7 +168,7 @@ def make_repo(
     samples: Sequence[Mapping[str, object]] | None = None,
 ) -> Path:
     """Create a throwaway git repository with the guard's data files."""
-    subprocess.run(["git", "init", "-q"], cwd=root, check=True)  # noqa: S607 - git's place differs by machine
+    subprocess.run(["/usr/bin/git", "init", "-q"], cwd=root, check=True)
     data_files: dict[str, str | bytes] = dict(files)
     data_files[corpus.FINGERPRINTS_PATH] = "\n".join(fingerprints or []) + "\n"
     data_files[corpus.ALLOWLIST_PATH] = yaml.safe_dump({"samples": samples or []})
@@ -179,7 +179,7 @@ def make_repo(
             target.write_bytes(content)
         else:
             target.write_text(content, encoding="utf-8")
-    subprocess.run(["git", "add", "-A"], cwd=root, check=True)  # noqa: S607 - as above
+    subprocess.run(["/usr/bin/git", "add", "-A"], cwd=root, check=True)
     return root
 
 

@@ -17,7 +17,7 @@ from typing import LiteralString, cast
 import psycopg
 import pytest
 from crawler_fakes import FakeReserve, FakeResolver, ReplayWeb, VirtualClock
-from limited_login import EVAL_GRANTS, limited_login
+from limited_login import APP_GRANTS, EVAL_GRANTS, limited_login
 from probe_store import ProbeStore, probe
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
@@ -78,7 +78,7 @@ def crawler_dsn(test_dsn: str) -> Generator[str]:
 @pytest.fixture
 def app_dsn(crawler_dsn: str) -> Generator[str]:
     """The same schema on the row-only login, which is what commands accept."""
-    with limited_login(crawler_dsn) as dsn:
+    with limited_login(crawler_dsn, APP_GRANTS) as dsn:
         yield dsn
 
 

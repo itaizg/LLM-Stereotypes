@@ -1,8 +1,9 @@
-"""The limited logins that commands and evals run on, for one test schema.
+"""The limited logins that commands run on, for one test schema.
 
-The test server's own login is a superuser, which every command refuses. This makes a
-role with the rights ``pipeline/grants.sql`` gives the real login and takes it on with
-``-c role=``, so no password is set and an existing login is not touched.
+The test server's own login is a superuser, which every command refuses. These make a
+role with the rights ``pipeline/grants.sql`` gives ``pipeline_app`` or ``pipeline_eval``
+and take it on with ``-c role=``, so no password is set and existing logins are not
+touched.
 """
 
 from __future__ import annotations
@@ -17,23 +18,21 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 APP_GRANTS: tuple[LiteralString, ...] = (
-    "GRANT USAGE ON SCHEMA {} TO {}",
-    "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {} TO {}",
-    "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {} TO {}",
+    "GRANT USAGE ON SCHEMA {schema} TO {role}",
+    "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO {role}",
+    "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {schema} TO {role}",
 )
 EVAL_GRANTS: tuple[LiteralString, ...] = (
-    "GRANT USAGE ON SCHEMA {} TO {}",
-    "GRANT SELECT, INSERT, UPDATE ON {}.host_requests TO {}",
-    "GRANT USAGE, CREATE ON SCHEMA crawler_eval TO {1}",
+    "GRANT USAGE ON SCHEMA {schema} TO {role}",
+    "GRANT USAGE, CREATE ON SCHEMA crawler_eval TO {role}",
+    "GRANT SELECT, INSERT, UPDATE ON {schema}.host_requests TO {role}",
 )
 
 
 @contextmanager
-def limited_login(
-    owner_dsn: str, grants: tuple[LiteralString, ...] = APP_GRANTS
-) -> Generator[str]:
-    """``owner_dsn`` on a new login that holds ``grants`` and nothing else."""
-    name = f"app_{uuid.uuid4().hex}"
+def limited_login(owner_dsn: str, grants: tuple[LiteralString, ...]) -> Generator[str]:
+    """``owner_dsn`` on a new login with only ``grants``."""
+    name = f"login_{uuid.uuid4().hex}"
     role = sql.Identifier(name)
     with probe(owner_dsn) as admin:
         row = admin.one("SELECT current_schema()")
@@ -41,7 +40,7 @@ def limited_login(
         schema = sql.Identifier(row[0])
         admin.run(sql.SQL("CREATE ROLE {}").format(role))
         for grant in grants:
-            admin.run(sql.SQL(grant).format(schema, role))
+            admin.run(sql.SQL(grant).format(schema=schema, role=role))
         try:
             kept = conninfo_to_dict(owner_dsn).get("options") or ""
             yield make_conninfo(owner_dsn, options=f"{kept} -c role={name}".strip())

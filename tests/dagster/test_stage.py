@@ -85,7 +85,10 @@ def test_the_environment_cannot_choose_which_code_runs(
 
     stage.run_stage(["catalog"])
 
-    assert (Path(fake_runner.cwds[0]) / "pipeline" / "__main__.py").is_file()
+    assert stage.__file__ is not None
+    checkout = Path(stage.__file__).resolve().parents[2]
+    assert fake_runner.cwds == [str(checkout)]
+    assert (checkout / "pipeline" / "__main__.py").is_file()
 
 
 def test_logs_argv_output_lines_and_exit_code(

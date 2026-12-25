@@ -72,6 +72,14 @@ def test_without_the_eval_schema_it_says_to_migrate(
         pytest.fail("the eval must not start")
 
 
+def test_a_login_that_can_drop_real_tables_is_refused(crawler_dsn: str) -> None:
+    with (
+        pytest.raises(OwnerLogin, match="PIPELINE_EVAL_DSN can create or drop"),
+        isolated_eval(crawler_dsn),
+    ):
+        pytest.fail("the eval must not start")
+
+
 def test_second_concurrent_eval_is_refused_and_touches_nothing(
     eval_dsn: str,
 ) -> None:
@@ -83,14 +91,6 @@ def test_second_concurrent_eval_is_refused_and_touches_nothing(
         ):
             pytest.fail("the second eval must not start")
         assert count(first.db, "crawler_url_status") == 1
-
-
-def test_a_login_that_can_drop_tables_is_refused(crawler_dsn: str) -> None:
-    with (
-        pytest.raises(OwnerLogin, match="use the pipeline_eval login"),
-        isolated_eval(crawler_dsn),
-    ):
-        pytest.fail("the eval must not start")
 
 
 def test_lock_is_released_when_the_eval_ends(eval_dsn: str) -> None:
