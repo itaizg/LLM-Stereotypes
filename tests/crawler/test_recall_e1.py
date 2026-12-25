@@ -13,7 +13,6 @@ from crawler.evals.recall.e1 import (
     compute_e1,
     run_e1,
     table,
-    wilson,
 )
 from crawler.evals.recall.recordings import (
     ExpectedFile,
@@ -21,6 +20,7 @@ from crawler.evals.recall.recordings import (
     Recordings,
     VerifiedIndexEntry,
 )
+from crawler.evals.structure import rate
 
 A, B, D, E, G, H, L, J, K = (url(n) for n in "abdeghijk")
 C = url("c", "other.example")  # not an official host
@@ -277,6 +277,7 @@ def test_a_list_recorded_before_the_sample_says_not_measured(tmp_path: Path) -> 
 
 
 def test_an_interval_at_zero_misses_does_not_claim_certainty() -> None:
-    low, high = wilson(0, 30)
-    assert low == pytest.approx(0.0, abs=1e-12)
-    assert high == pytest.approx(0.1135, abs=1e-3)
+    share = rate(0, 30)
+    assert share is not None
+    assert share.low == pytest.approx(0.0, abs=1e-12)
+    assert share.high == pytest.approx(0.1135, abs=1e-3)
