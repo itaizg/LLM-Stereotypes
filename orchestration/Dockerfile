@@ -21,7 +21,6 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_LINK_MODE=copy \
     UV_CACHE_DIR=/opt/uv-cache \
     PATH=/opt/venv/bin:$PATH \
-    PIPELINE_PROJECT=/opt/project \
     DAGSTER_HOME=/opt/dagster_home
 
 # Only the dependency manifests are copied: the project itself is mounted at

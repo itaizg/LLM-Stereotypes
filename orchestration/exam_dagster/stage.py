@@ -9,7 +9,6 @@ keeping it thin is FR-001. Same interpreter, so no second environment is needed.
 from __future__ import annotations
 
 import logging
-import os
 import re
 import subprocess
 import sys
@@ -36,9 +35,12 @@ STAGE_TIMEOUT_SECONDS = 6 * 60 * 60
 
 
 def project_root() -> str:
-    """``PIPELINE_PROJECT`` (compose mounts the repo there), else this checkout."""
-    configured = os.environ.get("PIPELINE_PROJECT")
-    return configured or str(Path(__file__).resolve().parents[2])
+    """This checkout; in compose, the repository mounted at ``/opt/project``.
+
+    ``python -m`` imports from its working directory, so this decides which code runs.
+    That is never an environment variable's choice (constitution, Program execution).
+    """
+    return str(Path(__file__).resolve().parents[2])
 
 
 def command_prefix() -> tuple[str, ...]:
@@ -85,7 +87,7 @@ def _subprocess_runner(command: Sequence[str], *, cwd: str) -> Completed:
     # The command is a fixed argv list built from constants and catalog exam ids (no
     # shell), so there is nothing to inject into.
     try:
-        proc = subprocess.run(  # nosemgrep: dangerous-subprocess-use-audit
+        proc = subprocess.run(  # noqa: S603 - see above. nosemgrep: dangerous-subprocess-use-audit
             list(command),
             cwd=cwd,
             capture_output=True,

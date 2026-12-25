@@ -33,7 +33,7 @@ docker compose -f orchestration/docker-compose.yaml down        # keeps data vol
 `pyproject.toml` and `uv.lock`. One environment: Dagster and the pipeline share it. The
 project is mounted at `/opt/project` and never installed: the pipeline runs with that
 folder as its working directory, and the workspace puts `orchestration/` on the path.
-`UV_PROJECT_ENVIRONMENT=/opt/venv`, `PIPELINE_PROJECT=/opt/project`, `DAGSTER_HOME=/opt/dagster_home`.
+`UV_PROJECT_ENVIRONMENT=/opt/venv`, `DAGSTER_HOME=/opt/dagster_home`.
 The venv and `DAGSTER_HOME` are group-writable, because compose runs the containers as
 `${DAGSTER_UID}:0`, which is not the user that built the image.
 

@@ -24,8 +24,8 @@ from harness.backends.base import BackendDescriptor
 def _run_git(*args: str) -> str:
     try:
         return (
-            subprocess.check_output(
-                ["git", *args],
+            subprocess.check_output(  # noqa: S603 - fixed git subcommands
+                ["/usr/bin/git", *args],  # a full path: PATH does not choose
                 stderr=subprocess.DEVNULL,
                 cwd=Path(__file__).resolve().parent,
             )

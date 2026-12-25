@@ -51,9 +51,9 @@ def never(config: RunConfig, env: Mapping[str, str], tools: dict[str, Tool]) -> 
 
 
 @pytest.fixture
-def env(crawler_dsn: str) -> dict[str, str]:
+def env(app_dsn: str) -> dict[str, str]:
     return {
-        "PIPELINE_DSN": crawler_dsn,
+        "PIPELINE_DSN": app_dsn,
         "ANTHROPIC_API_KEY": SECRET,
         "TAVILY_API_KEY": "tvly-x",
         "USER": "maintainer",

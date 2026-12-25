@@ -52,11 +52,6 @@ MAX_SLOT_AHEAD_S = 600.0
 EVAL_SCHEMA = "crawler_eval"
 EVAL_LOCK = "crawler_eval"
 
-OWNER_LOGIN_WARNING = (
-    "PIPELINE_DSN can create and drop tables; use the pipeline_app login instead "
-    "(docs/security.md, database logins)"
-)
-
 # One fixed advisory-lock key for the whole pipeline (research R16).
 _LOCK_KEY = 0x706970656C696E65  # "pipeline" in ASCII; fits a signed bigint
 
@@ -81,6 +76,10 @@ def redact(message: str, dsn: str) -> str:
     for secret in re.findall(r"password=(\S+)", dsn):
         cleaned = cleaned.replace(secret, "***")
     return cleaned
+
+
+class OwnerLogin(Exception):
+    """A run was started on a login that could still drop tables."""
 
 
 class SchemaOutOfDate(Exception):
@@ -142,6 +141,31 @@ def connect(dsn: str, *, autocommit: bool = True) -> Store:
         return Store(psycopg.connect(dsn, autocommit=autocommit))
     except psycopg.Error as error:
         raise ConnectionFailed(redact(str(error), dsn)) from None
+
+
+def connect_app(dsn: str) -> Store:
+    """Open the session of a normal run (``PIPELINE_DSN``)."""
+    return connect_limited(dsn, "PIPELINE_DSN", "pipeline_app")
+
+
+def connect_limited(dsn: str, variable: str, login: str) -> Store:
+    """Open a session, refusing a login that could change or drop the real tables.
+
+    The limited login is the layer behind parameterized queries, so a run without it
+    stops instead of going on with one layer (constitution, Security layers).
+    ``variable`` and ``login`` only name what to fix in the message.
+    """
+    db = connect(dsn)
+    try:
+        if can_change_schema(db):
+            raise OwnerLogin(
+                f"{variable} can create or drop tables; use the {login} login instead "
+                "(docs/security.md, database logins)"
+            )
+    except BaseException:
+        db.close()
+        raise
+    return db
 
 
 def in_schema(dsn: str, schema: str) -> str:
@@ -222,8 +246,18 @@ def require_schema(db: Store) -> None:
 
 
 def can_change_schema(db: Store) -> bool:
-    """True when this login could create or drop tables, which no command needs."""
-    row = db.one("SELECT has_schema_privilege(current_schema(), 'CREATE')")
+    """True when this login could create or drop tables, which no command needs.
+
+    Dropping a table needs no right on the schema, only to own the table or the schema,
+    directly or through a role this login is a member of.
+    """
+    row = db.one(
+        "SELECT has_schema_privilege(n.oid, 'CREATE') "
+        "OR pg_has_role(n.nspowner, 'MEMBER') "
+        "OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = n.oid "
+        "AND pg_has_role(c.relowner, 'MEMBER')) "
+        "FROM pg_namespace n WHERE n.nspname = current_schema()"
+    )
     return bool(row and row[0])
 
 
@@ -253,14 +287,21 @@ def pipeline_version(repo_root: Path | None = None) -> str:
     """
     root = repo_root or Path(__file__).resolve().parent.parent
     sha = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
+        ["/usr/bin/git", "rev-parse", "HEAD"],  # a full path: PATH does not choose
         cwd=root,
         capture_output=True,
         text=True,
         check=True,
     ).stdout.strip()
     status = subprocess.run(
-        ["git", "status", "--porcelain", "--", "pipeline/*.py", "pipeline/schema.sql"],
+        [
+            "/usr/bin/git",
+            "status",
+            "--porcelain",
+            "--",
+            "pipeline/*.py",
+            "pipeline/schema.sql",
+        ],
         cwd=root,
         capture_output=True,
         text=True,

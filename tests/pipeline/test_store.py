@@ -32,6 +32,7 @@ from pipeline.store import (
     ConnectionFailed,
     Counts,
     LockHeld,
+    OwnerLogin,
     PostgresHostLedger,
     StageSummary,
     apply_schema,
@@ -497,6 +498,7 @@ class TestCli:
             (ConnectionFailed("cannot connect"), cli.EXIT_ERROR),
             (RuntimeError("boom"), cli.EXIT_ERROR),
             (cli.UsageError("PIPELINE_DSN is not set"), cli.EXIT_USAGE),
+            (OwnerLogin("use the pipeline_app login"), cli.EXIT_USAGE),
         ],
     )
     def test_errors_map_to_the_documented_exit_codes(
@@ -537,10 +539,10 @@ SAT_EDITION = "sat-2020-main"
 
 @pytest.fixture
 def cli_env(
-    monkeypatch: pytest.MonkeyPatch, schema_dsn: str, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, schema_dsn: str, app_dsn: str, tmp_path: Path
 ) -> ProbeStore:
     """Point the CLI at the per-test schema and a throwaway blob root."""
-    monkeypatch.setenv("PIPELINE_DSN", schema_dsn)
+    monkeypatch.setenv("PIPELINE_DSN", app_dsn)
     monkeypatch.setenv("PIPELINE_BLOB_ROOT", str(tmp_path / "blobs"))
     return probe(schema_dsn)
 
@@ -595,6 +597,21 @@ class TestAcquisitionCli:
             assert run_cli(dataset, "catalog") == cli.EXIT_LOCKED
         assert "another pipeline command is running" in capsys.readouterr().err
         assert cli_env.execute("SELECT count(*) FROM exam_editions").fetchone() == (0,)
+
+    @pytest.mark.parametrize("command", ["catalog", "origins"])
+    def test_a_login_that_can_drop_tables_is_refused(
+        self,
+        cli_env: ProbeStore,
+        schema_dsn: str,
+        dataset: DatasetBuilder,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        command: str,
+    ) -> None:
+        monkeypatch.setenv("PIPELINE_DSN", schema_dsn)
+        assert run_cli(dataset, command) == cli.EXIT_USAGE
+        assert "use the pipeline_app login" in capsys.readouterr().err
+        assert cli_env.one("SELECT count(*) FROM exam_editions") == (0,)
 
     def test_a_missing_dsn_is_a_usage_error(
         self, monkeypatch: pytest.MonkeyPatch, dataset: DatasetBuilder

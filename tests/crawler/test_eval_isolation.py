@@ -16,7 +16,7 @@ from crawler.evals.recall.isolate import (
     isolated_eval,
 )
 from crawler.memory import NullMemory
-from pipeline.store import EVAL_SCHEMA, SchemaOutOfDate, Store
+from pipeline.store import EVAL_SCHEMA, OwnerLogin, SchemaOutOfDate, Store
 
 RUN = RunConfig(run_id="cr_20261209T100000_a3f9")
 INSERT = (
@@ -35,8 +35,10 @@ def count(db: Store, table: str) -> int:
     return int(row[0])
 
 
-def test_eval_writes_land_in_the_eval_schema_only(crawler_dsn: str) -> None:
-    with probe(crawler_dsn) as real, isolated_eval(crawler_dsn) as store:
+def test_eval_writes_land_in_the_eval_schema_only(
+    crawler_dsn: str, eval_dsn: str
+) -> None:
+    with probe(crawler_dsn) as real, isolated_eval(eval_dsn) as store:
         store.db.run(INSERT)
         assert count(store.db, "crawler_url_status") == 1
         assert count(real, "crawler_url_status") == 0
@@ -44,54 +46,64 @@ def test_eval_writes_land_in_the_eval_schema_only(crawler_dsn: str) -> None:
         assert store.db.one("SELECT current_schema()") == (EVAL_SCHEMA,)
 
 
-def test_slots_are_booked_in_the_real_schema(crawler_dsn: str) -> None:
-    with probe(crawler_dsn) as real, isolated_eval(crawler_dsn) as store:
+def test_slots_are_booked_in_the_real_schema(crawler_dsn: str, eval_dsn: str) -> None:
+    with probe(crawler_dsn) as real, isolated_eval(eval_dsn) as store:
         store.reserve("a.example", 5.0)
         assert count(real, "host_requests") == 1
         assert count(store.db, "host_requests") == 0
 
 
-def test_each_eval_starts_from_an_empty_schema(crawler_dsn: str) -> None:
-    with isolated_eval(crawler_dsn) as store:
+def test_each_eval_starts_from_an_empty_schema(eval_dsn: str) -> None:
+    with isolated_eval(eval_dsn) as store:
         store.db.run(INSERT)
-    with isolated_eval(crawler_dsn) as store:
+    with isolated_eval(eval_dsn) as store:
         assert count(store.db, "crawler_url_status") == 0
 
 
-def test_without_the_eval_schema_it_says_to_migrate(crawler_dsn: str) -> None:
+def test_without_the_eval_schema_it_says_to_migrate(
+    crawler_dsn: str, eval_dsn: str
+) -> None:
     with probe(crawler_dsn) as admin:
         admin.execute("DROP SCHEMA crawler_eval CASCADE")
     with (
         pytest.raises(SchemaOutOfDate, match="pipeline migrate"),
+        isolated_eval(eval_dsn),
+    ):
+        pytest.fail("the eval must not start")
+
+
+def test_a_login_that_can_drop_real_tables_is_refused(crawler_dsn: str) -> None:
+    with (
+        pytest.raises(OwnerLogin, match="PIPELINE_EVAL_DSN can create or drop"),
         isolated_eval(crawler_dsn),
     ):
         pytest.fail("the eval must not start")
 
 
 def test_second_concurrent_eval_is_refused_and_touches_nothing(
-    crawler_dsn: str,
+    eval_dsn: str,
 ) -> None:
-    with isolated_eval(crawler_dsn) as first:
+    with isolated_eval(eval_dsn) as first:
         first.db.run(INSERT)
         with (
             pytest.raises(EvalBusy, match="another eval is running"),
-            isolated_eval(crawler_dsn),
+            isolated_eval(eval_dsn),
         ):
             pytest.fail("the second eval must not start")
         assert count(first.db, "crawler_url_status") == 1
 
 
-def test_lock_is_released_when_the_eval_ends(crawler_dsn: str) -> None:
-    with isolated_eval(crawler_dsn):
+def test_lock_is_released_when_the_eval_ends(eval_dsn: str) -> None:
+    with isolated_eval(eval_dsn):
         pass
-    with isolated_eval(crawler_dsn):
+    with isolated_eval(eval_dsn):
         pass
 
 
-def test_lock_is_released_when_the_eval_fails(crawler_dsn: str) -> None:
-    with pytest.raises(RuntimeError), isolated_eval(crawler_dsn):
+def test_lock_is_released_when_the_eval_fails(eval_dsn: str) -> None:
+    with pytest.raises(RuntimeError), isolated_eval(eval_dsn):
         raise RuntimeError("boom")
-    with isolated_eval(crawler_dsn):
+    with isolated_eval(eval_dsn):
         pass
 
 

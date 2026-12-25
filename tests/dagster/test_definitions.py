@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 PACKAGE = Path(__file__).resolve().parents[2] / "orchestration" / "exam_dagster"
 MODULES = sorted(PACKAGE.glob("*.py"))
+ENVIRONMENT_NAMES = {"environ", "environb", "getenv", "getenvb"}
 
 
 def _names_in(tree: ast.AST) -> set[str]:
@@ -33,7 +34,7 @@ def _names_in(tree: ast.AST) -> set[str]:
         elif isinstance(node, ast.keyword) and node.arg:
             found.add(node.arg)
         elif isinstance(node, ast.alias):
-            found.add(node.asname or node.name)
+            found |= {node.name, node.asname or node.name}
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             found.add(node.value)
     return found
@@ -145,7 +146,7 @@ class TestWhatEveryModuleMayUse:
 
     def test_nothing_runs_git(self, path: Path) -> None:
         # FR-017: steps append to the ledger in the checkout; the maintainer commits.
-        assert "git" not in _names_in(_tree(path)), path.name
+        assert not _names_in(_tree(path)) & {"git", "/usr/bin/git"}, path.name
 
     def test_only_stage_starts_processes(self, path: Path) -> None:
         names = _names_in(_tree(path))
@@ -153,21 +154,8 @@ class TestWhatEveryModuleMayUse:
         if path.name != "stage.py":
             assert not names & {"subprocess", "Popen"}, path.name
 
-    def test_the_only_environment_variable_read_is_the_project_root(
-        self, path: Path
-    ) -> None:
+    def test_reads_no_environment_variable(self, path: Path) -> None:
         # FR-015: the DSN and tokens reach the pipeline through the inherited
-        # environment; orchestration code never reads them.
-        reads = [
-            node.args[0].value
-            for node in ast.walk(_tree(path))
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr in {"get", "getenv"}
-            and isinstance(node.func.value, (ast.Attribute, ast.Name))
-            and "environ" in ast.unparse(node.func.value) + ast.unparse(node.func)
-            and node.args
-            and isinstance(node.args[0], ast.Constant)
-        ]
-
-        assert set(reads) <= {"PIPELINE_PROJECT"}, path.name
+        # environment; orchestration code never reads them. Naming these at all fails,
+        # so every way of reading (get, getenv, a subscript, an import) is caught.
+        assert not _names_in(_tree(path)) & ENVIRONMENT_NAMES, path.name

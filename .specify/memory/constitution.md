@@ -1,7 +1,24 @@
 <!--
 Sync Impact Report
 ==================
-Version change: 1.5.2 → 1.6.0 (DRAFT, for the maintainer to review in the PR)
+Version change: 1.6.0 → 1.7.0
+Bump rationale: MINOR. Adds two mandatory rules under "Project Constraints" (security layers,
+  program execution) and one under Governance (rules need checks), and makes the Law of Demeter
+  bullet in Principle V measurable. Found on 2026-12-25: the Law of Demeter had been a rule since
+  1.0.0 with no check, and 33 chains broke it while plans marked Principle V "Pass"; no rule
+  covered a single layer of defense or a program chosen by `$EDITOR`. No principle is removed.
+
+Tooling for this amendment:
+  - Principle V: `tests/test_law_of_demeter.py` and `tests/test_store_boundary.py`.
+  - Security layers, database part: `tests/crawler/test_access.py`; a run on a login that can drop
+    tables now stops instead of warning, evals included (`pipeline/store.py`, `connect_limited`).
+  - Program execution: ruff S602 to S607 in `pyproject.toml`; `tests/dagster` checks that
+    orchestration code reads no environment variable. `PIPELINE_PROJECT`, which chose the folder
+    `python -m pipeline` was imported from, is removed.
+  - Rules that no machine checks are marked "(review only)". Rules older than 1.7.0 are not yet
+    marked; each is when it is next amended.
+
+Version change (previous, draft): 1.5.2 → 1.6.0
 Bump rationale: MINOR. Adds a mandatory rule under "Project Constraints": logging for evaluation
   and development scripts. Found when a live `crawler eval dump --only hubs` ran for 16 minutes
   with no output, so nobody could tell a slow run from a stuck one. The rule is new guidance and
@@ -211,9 +228,12 @@ every speculative layer erodes it.
 - Interface Segregation: protocols expose only what callers use; no "god" interfaces.
 - Dependency Inversion: core harness code depends on protocols and plain data, never on a
   concrete backend, SDK, or inference engine.
-- Law of Demeter: a unit talks only to its direct collaborators. Chains reaching through
-  another object's internals (`run.config.suite.conditions[0].prompt.text`) MUST be replaced
-  by passing the needed value or asking the owner for it.
+- Law of Demeter: a unit talks only to its direct collaborators. At most two attributes may
+  follow a name: `state.budget.max_queries`, not `state.config.budget.max_queries`. Beyond
+  that, pass the value or ask the owner for it. Only `pipeline/store.py` may use the database
+  driver. Exceptions are for library APIs only, and are listed in the test. Checked by
+  `tests/test_law_of_demeter.py` and `tests/test_store_boundary.py`; a chain split over two
+  variables is for review.
 - Coupling and cohesion: modules are loosely coupled (communicate through typed data and
   protocols, no shared mutable state, no import cycles) and highly cohesive (things that
   change together live together). `harness/` MUST NOT import from `suites/` or contain
@@ -316,6 +336,18 @@ how that claim stays true as the code grows.
 - Device handling: detect MPS → CUDA → CPU at runtime; never hardcode a device. Record
   device and backend in every run manifest.
 - Secrets: environment variables only; never committed, never printed or logged.
+- Security layers (MANDATORY): wherever untrusted input (web pages, files, command-line values)
+  reaches a database, process, parser or network request, at least two independent controls MUST
+  stand in the way. For the database, these are parameterized queries and a login with only the
+  rights its job needs. Each control has a hostile-input test and is listed in
+  `docs/security.md`. "It only runs locally" is never a reason to skip one. The database part is
+  checked by `tests/test_store_boundary.py`, `tests/crawler/test_access.py` and ruff S608;
+  whether a new path has two controls is review only.
+- Program execution (MANDATORY): the code decides which program runs. It is never taken from an
+  environment variable, a config file or input, and never run through a shell. Input may only
+  supply validated arguments. The folder that code is imported from counts as part of the program.
+  Checked by ruff S602 to S607, where each `# noqa` says why the call is safe; whether that
+  reason holds is review only.
 - Logs for evaluation and development scripts (MANDATORY): every evaluation or development
   script, and every CLI command that fetches, calls a model, records data or runs longer than a
   few seconds (for example `crawler eval dump`, `record`, `e2`, `e3`), MUST write a log that lets
@@ -340,6 +372,9 @@ how that claim stays true as the code grows.
 - Amendments are made by pull request that edits this file, updates the Sync Impact Report,
   and bumps the version. Any amendment that introduces a new gate MUST land together with,
   or be immediately followed by, the tooling change that enforces it.
+- Rules need checks: a rule that a machine can check MUST land with a CI check. Otherwise it is
+  marked "review only". Turning a check off or adding an exception needs a written reason.
+  (review only)
 - Versioning (semantic): MAJOR for removing or redefining a principle or gate; MINOR for a
   new principle or section or materially expanded guidance; PATCH for clarifications and
   wording.
@@ -347,6 +382,8 @@ how that claim stays true as the code grows.
   Quality Gates. Deviations require an explicit, written justification in the PR
   description; unjustified complexity is grounds to reject.
 - Spec Kit plans (`/speckit-plan`) MUST include a Constitution Check that evaluates the
-  design against these principles before implementation begins.
+  design against these principles before implementation begins. Every "Pass" names the test or
+  file that proves it, and each rule in Principle V gets its own line. Without evidence, write
+  "Not checked". (review only)
 
-**Version**: 1.6.0 (DRAFT) | **Ratified**: 2026-11-03 | **Last Amended**: 2026-12-15
+**Version**: 1.7.0 | **Ratified**: 2026-11-03 | **Last Amended**: 2026-12-25

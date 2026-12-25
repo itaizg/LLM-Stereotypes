@@ -22,10 +22,12 @@ from pipeline.access import APP_LOGIN, EVAL_LOGIN, migrate
 from pipeline.store import (
     EVAL_LOCK,
     LockHeld,
+    OwnerLogin,
     SchemaOutOfDate,
     StoreError,
     can_change_schema,
     connect,
+    connect_app,
     require_schema,
     reserve_host_slot,
 )
@@ -90,6 +92,25 @@ def test_the_app_login_writes_rows_but_never_tables(migrated: Logins) -> None:
         ):
             with pytest.raises(DENIED):
                 db.run(statement)
+
+
+def test_owning_a_table_counts_even_through_another_role(migrated: Logins) -> None:
+    """No right on the schema is needed to drop a table one's role owns."""
+    owner = f"o_{uuid.uuid4().hex}"
+    role = sql.Identifier(owner)
+    with probe(migrated.owner) as admin:
+        admin.run("SET ROLE NONE")
+        admin.run(sql.SQL("CREATE ROLE {}").format(role))
+        admin.run(sql.SQL("ALTER TABLE questions OWNER TO {}").format(role))
+        admin.run(sql.SQL("GRANT {} TO pipeline_app").format(role))
+        try:
+            with connect(migrated.app) as db:
+                assert can_change_schema(db)
+            with pytest.raises(OwnerLogin):
+                connect_app(migrated.app)
+        finally:
+            admin.run(sql.SQL("DROP OWNED BY {} CASCADE").format(role))
+            admin.run(sql.SQL("DROP ROLE {}").format(role))
 
 
 def test_the_eval_login_reaches_only_its_schema_and_the_request_times(
