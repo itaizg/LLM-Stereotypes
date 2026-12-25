@@ -92,7 +92,11 @@ from crawler.evals.recall.recordings import (
     site_name,
     write_manifest,
 )
-from crawler.evals.recall.suggest import merge_suggestions, recorded_hits
+from crawler.evals.recall.suggest import (
+    merge_suggestions,
+    on_domain,
+    recorded_hits,
+)
 from crawler.guard import detect_type, sanitise_for_model
 from crawler.harvest import harvest, looks_relevant
 from crawler.lexicon import Lexicon
@@ -215,8 +219,9 @@ def budget_text(plan: Plan) -> str:
             f"  operator queries: {plan.operator_queries} "
             f"(3 per domain, {plan.domain_count} domains)",
             f"  Common Crawl requests: {plan.cc_requests} "
-            f"(2 per domain, limit {CC_MAX_REQUESTS_PER_RUN} per run), "
-            "plus one crawl-list request",
+            "(2 per domain), plus one crawl-list request; retries when the index asks "
+            f"to slow down also count towards the {CC_MAX_REQUESTS_PER_RUN} allowed "
+            "per run",
             "  classifier calls: 0 (the validator's verdicts are a separate step)",
             "  sitemap and robots.txt fetches from each official domain, at the "
             "shared host-slot spacing",
@@ -351,16 +356,19 @@ async def call_brave(
 def _hits(raw: list[RawHit], start: int) -> tuple[DumpHit, ...]:
     """Redacted, sanitised hits ranked from ``start`` (rank is global across pages)."""
     found: list[DumpHit] = []
-    for url, title in raw:
+    for rank, (url, title) in enumerate(raw, start=start):
         try:
             clean, changed = redact_url(url)
-        except RecordingError:
-            continue  # not a URL: nothing to record
+            parts = urlsplit(clean)
+        except (RecordingError, ValueError):
+            continue  # not a URL: nothing to record, and its rank stays its own
+        if parts.scheme not in {"http", "https"} or not parts.hostname:
+            continue
         found.append(
             DumpHit(
                 url=clean,
                 title=clip(sanitise_for_model(title), TITLE_MAX),
-                rank=start + len(found),
+                rank=rank,
                 redacted=changed,
             )
         )
@@ -455,28 +463,49 @@ async def _operator_listing(
 ) -> tuple[Listing, Listing, dict[str, str]]:
     """Brave ``site:`` queries (with and without ``ext:pdf``) and Tavily's filter.
 
-    The terms are the exam's first plain query, so each method looks for the same.
+    The terms are the exam's first plain query, so each method looks for the same. A
+    provider can ignore the operator, so results from other sites are dropped. Only the
+    first page is read: a list with more behind it is marked incomplete.
     """
     first = plan_queries[0]
     brave: dict[str, str] = {}
+    more_brave = False
     for operator in (
         f"site:{domain} ext:pdf {first.text}",
         f"site:{domain} {first.text}",
     ):
         await pause(PROVIDER_GAP_S)
-        raw, _ = await call_brave(client, keys["brave"], operator, first.lang, 1, pause)
-        brave.update({normalise_url(u): t for u, t in raw})
-    tavily = {
-        normalise_url(u): t
-        for u, t in await call_tavily(
-            client, keys["tavily"], first.text, pause, domain=domain
+        raw, more = await call_brave(
+            client, keys["brave"], operator, first.lang, 1, pause
         )
-    }
+        more_brave = more_brave or more
+        brave.update(_on_domain(raw, domain))
+    raw = await call_tavily(client, keys["tavily"], first.text, pause, domain=domain)
+    tavily = _on_domain(raw, domain)
+    more_tavily = len(raw) >= SEARCH_MAX_RESULTS
+
+    def listing(found: Mapping[str, str], more: bool) -> Listing:
+        return Listing(
+            tuple(found), len(found), not more, "result_limit" if more else None
+        )
+
     return (
-        Listing(tuple(brave), len(brave), True),
-        Listing(tuple(tavily), len(tavily), True),
+        listing(brave, more_brave),
+        listing(tavily, more_tavily),
         {**tavily, **brave},
     )
+
+
+def _on_domain(raw: Sequence[RawHit], domain: str) -> dict[str, str]:
+    """Normalised URL to title, for the results that are on ``domain``."""
+    found: dict[str, str] = {}
+    for url, title in raw:
+        try:
+            if on_domain(url, (domain,)):
+                found[normalise_url(url)] = title
+        except ValueError:
+            continue  # not a URL
+    return found
 
 
 async def robots_outcome(
@@ -486,15 +515,21 @@ async def robots_outcome(
     urls: Collection[str],
     now: datetime,
 ) -> RobotsOutcome:
-    """Which recorded URLs on ``host`` robots.txt allows (E3's fake web serves it)."""
+    """Which recorded URLs on ``host`` robots.txt allows (E3's fake web serves it).
+
+    A robots.txt that cannot be read is asked for once, not once per URL.
+    """
     allowed: set[str] = set()
     disallowed: set[str] = set()
+    unreadable: set[str] = set()
     for url in urls:
         parts = urlsplit(url)
         path = parts.path + (f"?{parts.query}" if parts.query else "")
+        origin = f"{parts.scheme}://{parts.netloc}"
         try:
-            ok = await robots.allowed(safe, url)
+            ok = origin not in unreadable and await robots.allowed(safe, url)
         except Refused:
+            unreadable.add(origin)
             ok = False  # robots.txt could not be read: not allowed to fetch
         (allowed if ok else disallowed).add(path or "/")
     return RobotsOutcome(
@@ -687,6 +722,8 @@ async def record_hub(
         content_type = response.headers.get("content-type") or ""
         if detect_type(response.body, content_type) != "html":
             return result("unreachable", status)  # no page to read links from
+        if response.truncated:
+            log.warning("hub %s: over the size limit, its last links are lost", clean)
         page = await asyncio.to_thread(read_page, response)
         return result("ok", status, _hub_links(page.links, hub.url))
     return result("unreachable", status)
@@ -1109,6 +1146,7 @@ def handle_dump(args: Any, env: Mapping[str, str], now: datetime) -> int:
     from crawler.config import RunConfig
     from crawler.evals.recall.cli import (
         EXIT_FAILED,
+        RESULTS,
         NotApproved,
         Precondition,
         UsageProblem,
@@ -1198,13 +1236,18 @@ def handle_dump(args: Any, env: Mapping[str, str], now: datetime) -> int:
                 "a search-only dump fetches nothing from official sites"
             )
 
-        if plan.sites or plan.record_hubs:
-            # Only fetching official pages books host slots: only it needs the database.
-            log.info("preparing the isolated slot schema in the pipeline database")
-            with isolated_eval(env["PIPELINE_DSN"]) as store:
-                result = asyncio.run(live(postgres_reserve(store.slot_conn)))
-        else:
-            result = asyncio.run(live(no_slots))
+        # One dump at a time: each clears old staging and copies the tree as it starts.
+        # Not the recordings' own lock, so labels can still be saved while this runs.
+        with dumps_lock(
+            RESULTS / "dump-lock", notify=["waiting for another `crawler eval dump`…"]
+        ):
+            if plan.sites or plan.record_hubs:
+                # Only fetching official pages books host slots, in the database.
+                log.info("preparing the isolated slot schema in the pipeline database")
+                with isolated_eval(env["PIPELINE_DSN"]) as store:
+                    result = asyncio.run(live(postgres_reserve(store.slot_conn)))
+            else:
+                result = asyncio.run(live(no_slots))
         log.info("summary:\n%s", table(result, plan))
         emit(
             args,

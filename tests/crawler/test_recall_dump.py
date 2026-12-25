@@ -429,6 +429,46 @@ def test_an_incomplete_method_is_recorded_incomplete_with_its_reason(
     assert (cc.complete, cc.incomplete_reason) == (False, "backoff")
 
 
+def test_operator_lists_hold_only_the_domain_and_say_when_more_exists(
+    world: World,
+) -> None:
+    world.seed()
+    serve_site(world)
+    paper = f"{ORIGIN}/media/pdf/sat-practice-test-9.pdf"
+    query = f"site:{DOMAIN} {world.plan(only='sites').queries[0].text}"
+    world.providers.brave[(query, 1)] = (
+        [("https://other.example/sat-practice-test.pdf", "SAT"), (paper, "SAT")],
+        True,
+    )
+    world.dump(world.plan(only="sites"))
+    brave = next(
+        s for s in load_tree(world.root).sites.values() if s.source == "operator_brave"
+    )
+    found = [u for u, _ in brave.candidates]
+    assert paper in found and not any("other.example" in u for u in found)
+    assert (brave.complete, brave.incomplete_reason) == (False, "result_limit")
+
+
+def test_a_skipped_result_keeps_the_ranks_of_the_others() -> None:
+    raw = [("/paper.pdf", "t"), ("https://[bad/", "t"), (url("a"), "t")]
+    assert [(h.url, h.rank) for h in dump_module._hits(raw, 21)] == [(url("a"), 23)]
+
+
+def test_an_unreadable_robots_file_is_asked_for_once(world: World) -> None:
+    world.web.add(f"{ORIGIN}/robots.txt", b"", status=503)
+    outcome = asyncio.run(
+        dump_module.robots_outcome(
+            world.safe,
+            RobotsCache(),
+            DOMAIN,
+            [f"{ORIGIN}/{n}.pdf" for n in range(4)],
+            T0,
+        )
+    )
+    assert len(outcome.disallowed_paths) == 4 and not outcome.allowed_paths
+    assert len([u for u in world.web.log if u.endswith("/robots.txt")]) == 1
+
+
 def test_operator_queries_are_three_per_domain(world: World) -> None:
     world.seed()
     serve_site(world)
@@ -482,7 +522,7 @@ def test_the_budget_prompt_counts_each_kind_apart(world: World) -> None:
     text = budget_text(world.plan())
     assert "1 to Tavily" in text and "2 to Brave" in text
     assert "operator queries: 3" in text and "1 domains" in text
-    assert "Common Crawl requests: 2" in text and "limit 40" in text
+    assert "Common Crawl requests: 2" in text and "the 40 allowed" in text
     assert "classifier calls: 0" in text
 
 
