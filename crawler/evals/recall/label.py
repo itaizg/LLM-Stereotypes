@@ -331,6 +331,8 @@ def edit_expected(
     Returns ``None`` when the person left the file unchanged.
     """
     status = hub_status(rec)
+    path = root / EXPECTED
+    opened = path.read_bytes() if path.is_file() else None
     before = expected_template(rec.expected, status.recorded)
     with tempfile.NamedTemporaryFile(
         "w", suffix=".yaml", prefix="expected-", delete=False, encoding="utf-8"
@@ -348,6 +350,11 @@ def edit_expected(
     except (RecordingError, ValueError) as error:
         raise RecordingError(f"{error}; your edited copy is kept at {copy}") from error
     with dumps_lock(root, notify=[WAIT_MESSAGE]):
+        if (path.read_bytes() if path.is_file() else None) != opened:
+            raise RecordingError(
+                f"{EXPECTED} was changed while you edited it; "
+                f"your edited copy is kept at {copy}"
+            )
         replace_recording(root, EXPECTED, after)
     copy.unlink()
     return expected

@@ -136,6 +136,28 @@ def test_an_unchanged_file_is_not_written(tmp_path: Path) -> None:
     assert (root / "expected.yaml").read_bytes() == before
 
 
+def test_an_edit_does_not_overwrite_one_saved_meanwhile(tmp_path: Path) -> None:
+    root, rec = tree(tmp_path)
+    copies: list[Path] = []
+
+    def save(name: str, path: Path) -> int:
+        data = yaml.safe_load(path.read_text())
+        data[PAPER_HUB] = [{"url": f"https://a/{name}.pdf", "role": "paper"}]
+        path.write_text(yaml.safe_dump(data))
+        return 0
+
+    def slow_editor(path: Path) -> int:
+        copies.append(path)
+        edit_expected(root, rec, lambda other: save("first", other))
+        return save("second", path)
+
+    with pytest.raises(RecordingError, match="changed while you edited"):
+        edit_expected(root, rec, slow_editor)
+    assert load_tree(root).expected[PAPER_HUB][0].url == "https://a/first.pdf"
+    assert "second" in copies[0].read_text()
+    copies[0].unlink()
+
+
 def test_an_invalid_edit_is_refused_and_the_copy_kept(tmp_path: Path) -> None:
     root, rec = tree(tmp_path)
     before = (root / "expected.yaml").read_bytes()
