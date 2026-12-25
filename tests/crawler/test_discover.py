@@ -18,6 +18,7 @@ from crawler.discover import (
     read_commoncrawl,
     read_sitemaps,
 )
+from crawler.guard import load_safety
 from crawler.netsafe import SafeClient
 from crawler.probe import RobotsCache
 from crawler.slots import HostSlots
@@ -376,3 +377,23 @@ async def test_the_newest_crawl_is_read_from_collinfo(
 async def test_an_unusable_crawl_list_is_none(web: Web, safe: SafeClient) -> None:
     web.add("https://index.commoncrawl.org/collinfo.json", b"not json")
     assert await latest_crawl(safe) is None
+
+
+@sync
+async def test_a_blocklisted_site_gets_no_robots_or_sitemap_request(
+    web: Web, safe: SafeClient
+) -> None:
+    listing = await read_sitemaps(safe, RobotsCache(load_safety()), "pornhub.com")
+    assert (listing.complete, listing.reason) == (False, "refused: unsafe_source")
+    assert web.log == []
+
+
+@sync
+async def test_a_robots_txt_redirect_to_a_blocklisted_host_is_not_followed(
+    web: Web, safe: SafeClient
+) -> None:
+    target = "https://pornhub.com/robots.txt"
+    web.add(f"{ORIGIN}/robots.txt", status=302, location=target)
+    listing = await read_sitemaps(safe, RobotsCache(load_safety()), DOMAIN)
+    assert listing.reason == "refused: unsafe_source"
+    assert web.log == [f"{ORIGIN}/robots.txt"]

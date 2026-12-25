@@ -83,7 +83,7 @@ def score(rows: Sequence[tuple[str, str]]) -> dict[str, float | int | None]:
 async def _evaluate(
     items: Sequence[Labelled], state: RunState, services: Services
 ) -> list[dict[str, object]]:
-    robots = RobotsCache()
+    robots = RobotsCache(services.safety)
     rows: list[dict[str, object]] = []
     for item in items:
         verdict, reason = "failed", None

@@ -46,6 +46,7 @@ from crawler.evals.recall.recordings import (
     load_tree,
     recording_files,
 )
+from crawler.guard import load_safety
 from crawler.lexicon import load_lexicon
 from crawler.netsafe import SafeClient
 from crawler.probe import RobotsCache
@@ -1144,3 +1145,18 @@ def test_a_failure_on_one_host_stops_the_others_and_is_raised_as_itself(
                 5,
             )
         )
+
+
+def test_a_blocklisted_host_is_not_asked_for_robots_txt(world: World) -> None:
+    listed = "pornhub.com"  # in the committed blocklist
+    outcome = asyncio.run(
+        dump_module.robots_outcome(
+            world.safe,
+            RobotsCache(load_safety()),
+            listed,
+            [f"https://{listed}/sat-practice-test.pdf"],
+            T0,
+        )
+    )
+    assert outcome.disallowed_paths and not outcome.allowed_paths
+    assert world.web.log == []

@@ -108,21 +108,14 @@ class RobotsCache:
     async def allowed(self, safe: SafeClient, url: str) -> bool:
         """False when robots.txt disallows ``url``; ``Refused`` if it cannot be read."""
         parts = urlsplit(url)
-        origin = f"{parts.scheme}://{parts.netloc}"
-        rules = self._rules.get(origin)
-        if rules is None:
-            rules = await self._read(safe, origin)
-            self._rules[origin] = rules
+        rules = await self._rules_for(safe, f"{parts.scheme}://{parts.netloc}")
         if isinstance(rules, bool):
             return rules
         return rules.can_fetch(USER_AGENT, url)
 
     async def sitemaps(self, safe: SafeClient, origin: str) -> list[str]:
         """The ``Sitemap:`` lines of ``origin``'s robots.txt, from the same one read."""
-        rules = self._rules.get(origin)
-        if rules is None:
-            rules = await self._read(safe, origin)
-            self._rules[origin] = rules
+        rules = await self._rules_for(safe, origin)
         return [] if isinstance(rules, bool) else list(rules.site_maps() or [])
 
     def checker(self, safe: SafeClient) -> Callable[[str], Awaitable[bool]]:
@@ -130,20 +123,34 @@ class RobotsCache:
 
         async def allow(url: str) -> bool:
             # Every hop: a redirect must not lead from a clean host to a listed one.
-            if self._safety is not None:
-                host = urlsplit(url).hostname or ""
-                if self._safety.blocked_category(host) is not None:
-                    raise Refused(ReasonCode.UNSAFE_SOURCE, host)
             return await self.allowed(safe, url)
 
         return allow
 
-    @staticmethod
-    async def _read(safe: SafeClient, origin: str) -> RobotFileParser | bool:
+    def _refuse_listed(self, url: str) -> None:
+        """A blocklisted host is sent nothing at all, not even a robots.txt request."""
+        host = urlsplit(url).hostname or ""
+        if self._safety is not None and self._safety.blocked_category(host) is not None:
+            raise Refused(ReasonCode.UNSAFE_SOURCE, host)
+
+    async def _rules_for(self, safe: SafeClient, origin: str) -> RobotFileParser | bool:
+        self._refuse_listed(origin)
+        rules = self._rules.get(origin)
+        if rules is None:
+            rules = await self._read(safe, origin)
+            self._rules[origin] = rules
+        return rules
+
+    async def _read(self, safe: SafeClient, origin: str) -> RobotFileParser | bool:
+        async def not_listed(url: str) -> bool:
+            self._refuse_listed(url)  # robots.txt itself can redirect to a listed host
+            return True
+
         response = await safe.get(
             f"{origin}/robots.txt",
             max_bytes=ROBOTS_MAX_BYTES,
             timeout_s=PROBE_TIMEOUT_S,
+            allow=not_listed,
         )
         if response.status in {401, 403}:
             return False  # as urllib.robotparser: access to robots.txt denied
