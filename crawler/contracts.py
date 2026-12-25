@@ -384,6 +384,10 @@ class Labels(Contract):
     terms_restrictive: bool = False
     flags: tuple[Flag, ...] = ()
 
+    def with_flag(self, flag: Flag) -> Labels:
+        flags = tuple(sorted({*self.flags, flag}))
+        return self.model_copy(update={"flags": flags})
+
     def without_confidences(self) -> dict[str, object]:
         """The label values that count as material (FR-021a): confidences excluded."""
         data = self.model_dump(mode="json")
@@ -430,14 +434,26 @@ class Checks(Contract):
     key_located: KeyCheck = KeyCheck()
 
     @property
+    def _later_results(self) -> tuple[CheckResult, ...]:
+        """Checks 2-4: the ones that only a reachable candidate gets."""
+        return (self.downloadable.result, self.mcq.result, self.key_located.result)
+
+    @property
     def run_count(self) -> int:
-        results = (
-            self.reachable.result,
-            self.downloadable.result,
-            self.mcq.result,
-            self.key_located.result,
-        )
+        results = (self.reachable.result, *self._later_results)
         return sum(r is not CheckResult.NOT_RUN for r in results)
+
+    @property
+    def passed_reachable(self) -> bool:
+        return self.reachable.result is CheckResult.PASSED
+
+    @property
+    def any_later_ran(self) -> bool:
+        return any(r is not CheckResult.NOT_RUN for r in self._later_results)
+
+    @property
+    def linked_file_url(self) -> str | None:
+        return self.downloadable.linked_file_url
 
     @property
     def gates_passed(self) -> bool:
@@ -472,19 +488,28 @@ class Proposal(Contract):
             self.reason_class is None
         ):
             raise ValueError("a failed proposal has a reason and its class")
-        if self.checks.reachable.result is not CheckResult.PASSED:
-            later = (
-                self.checks.downloadable.result,
-                self.checks.mcq.result,
-                self.checks.key_located.result,
-            )
-            if any(r is not CheckResult.NOT_RUN for r in later):
+        if not self.checks.passed_reachable:
+            if self.checks.any_later_ran:
                 raise ValueError("an unreachable candidate has checks 2-4 not_run")
             if self.content_hash is not None:
                 raise ValueError("an unreachable candidate has no content hash")
         if proposal_id_for(self.normalised_url) != self.proposal_id:
             raise ValueError("proposal_id must be derived from normalised_url")
         return self
+
+    @property
+    def key_status(self) -> KeyStatus | None:
+        return self.labels.key_status
+
+    def as_revision(self, revision: int, *, reopened: bool) -> Proposal:
+        """This proposal as revision ``revision``, flagged when it reopens an approval
+        (FR-021b). Built through validation, so a revision obeys the same rules."""
+        labels = self.labels
+        if reopened:
+            labels = labels.with_flag(Flag.REOPENED_AFTER_APPROVAL)
+        return Proposal.model_validate(
+            {**self.model_dump(), "revision": revision, "labels": labels}
+        )
 
     def material_fingerprint(self) -> str:
         """SHA-256 of what counts as a material change (FR-021a, data-model.md)."""
@@ -493,10 +518,10 @@ class Proposal(Contract):
             "validation_status": str(self.validation_status),
             "reason": self.reason,
             "reason_class": self.reason_class,
-            "key_status": self.labels.key_status,
+            "key_status": self.key_status,
             "labels": self.labels.without_confidences(),
         }
-        linked = self.checks.downloadable.linked_file_url
+        linked = self.checks.linked_file_url
         if linked:
             # Only when set, so proposals without a linked file keep their fingerprint.
             material["linked_file_url"] = linked
@@ -526,6 +551,10 @@ class TicketOutput(Contract):
     checks: Checks
     cost_usd: Usd
 
+    @property
+    def checks_run(self) -> int:
+        return self.checks.run_count
+
 
 class Completeness(Contract):
     checks_run: int = Field(ge=0, le=4)
@@ -543,9 +572,14 @@ class HandoffTicket(Contract):
 
     @model_validator(mode="after")
     def _consistent(self) -> HandoffTicket:
-        if self.completeness.checks_run != self.output.checks.run_count:
+        if self.completeness.checks_run != self.output.checks_run:
             raise ValueError("checks_run counts the checks that ran")
         return self
+
+    def as_revision(self, revision: int, flags: tuple[Flag, ...]) -> HandoffTicket:
+        """The ticket that goes with revision ``revision`` of its proposal."""
+        output = self.output.model_copy(update={"revision": revision, "flags": flags})
+        return self.model_copy(update={"output": output})
 
     def for_storage(self) -> HandoffTicket:
         """A stored ticket is final: ``pending`` exists only until the write commits."""
