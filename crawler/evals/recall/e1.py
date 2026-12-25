@@ -20,7 +20,6 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
-from math import sqrt
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +39,7 @@ from crawler.evals.recall.recordings import (
     recordings_version,
 )
 from crawler.evals.recall.suggest import on_domain, recorded_hits
+from crawler.evals.structure import rate
 
 PROVIDER_MAX = {"tavily": 20, "brave": 40}
 RELEVANT = frozenset({"exam_file", "hub"})
@@ -141,15 +141,6 @@ def compute_e1(rec: Recordings, *, allow_unlabelled: bool = False) -> E1Metrics:
     )
 
 
-def wilson(hits: int, n: int, z: float = 1.959964) -> tuple[float, float]:
-    """Wilson's 95% interval for a share; unlike the normal one, it works at 0 hits."""
-    share = hits / n
-    centre = share + z * z / (2 * n)
-    spread = z * sqrt(share * (1 - share) / n + z * z / (4 * n * n))
-    scale = 1 + z * z / n
-    return max(0.0, (centre - spread) / scale), min(1.0, (centre + spread) / scale)
-
-
 def _filter_misses(
     rec: Recordings, confirmed: Mapping[tuple[str, str], str]
 ) -> tuple[E1FilterMiss, ...]:
@@ -168,7 +159,7 @@ def _filter_misses(
         ]
         labelled = sum(1 for x in labels if x is not None)
         missed = sum(1 for x in labels if x in RELEVANT)
-        low, high = wilson(missed, labelled) if labelled else (None, None)
+        share = rate(missed, labelled)
         rows.append(
             E1FilterMiss(
                 exam=site.exam,
@@ -177,9 +168,9 @@ def _filter_misses(
                 rejected=site.rejected_listed,
                 labelled=labelled,
                 missed=missed,
-                miss_rate=missed / labelled if labelled else None,
-                ci_low=low,
-                ci_high=high,
+                miss_rate=share.value if share else None,
+                ci_low=share.low if share else None,
+                ci_high=share.high if share else None,
             )
         )
     return tuple(rows)
