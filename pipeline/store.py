@@ -271,14 +271,21 @@ def pipeline_version(repo_root: Path | None = None) -> str:
     """
     root = repo_root or Path(__file__).resolve().parent.parent
     sha = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
+        ["git", "rev-parse", "HEAD"],  # noqa: S607 - git's place differs by machine
         cwd=root,
         capture_output=True,
         text=True,
         check=True,
     ).stdout.strip()
     status = subprocess.run(
-        ["git", "status", "--porcelain", "--", "pipeline/*.py", "pipeline/schema.sql"],
+        [  # noqa: S607 - as above
+            "git",
+            "status",
+            "--porcelain",
+            "--",
+            "pipeline/*.py",
+            "pipeline/schema.sql",
+        ],
         cwd=root,
         capture_output=True,
         text=True,

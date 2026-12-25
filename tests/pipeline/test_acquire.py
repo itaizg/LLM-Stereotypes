@@ -557,7 +557,7 @@ class TestReview:
 class TestCommittedLedger:
     def test_only_grows_since_the_merge_base(self) -> None:
         base = subprocess.run(
-            ["git", "merge-base", "HEAD", "origin/main"],
+            ["git", "merge-base", "HEAD", "origin/main"],  # noqa: S607 - PATH's git
             cwd=REPO_ROOT,
             capture_output=True,
             text=True,
@@ -569,8 +569,8 @@ class TestCommittedLedger:
                     "origin/main is unreachable; the CI checkout must be full depth"
                 )
             pytest.skip("origin/main is not available locally")
-        shown = subprocess.run(
-            ["git", "show", f"{base.stdout.strip()}:pipeline/ledger.jsonl"],
+        shown = subprocess.run(  # noqa: S603 - the SHA is git's own output
+            ["git", "show", f"{base.stdout.strip()}:pipeline/ledger.jsonl"],  # noqa: S607
             cwd=REPO_ROOT,
             capture_output=True,
             check=False,

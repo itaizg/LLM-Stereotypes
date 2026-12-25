@@ -484,7 +484,7 @@ def parse_pdf_isolated(
     import sys
 
     try:
-        done = subprocess.run(
+        done = subprocess.run(  # noqa: S603 - our worker, by this Python
             [
                 sys.executable,
                 "-I",
