@@ -117,6 +117,26 @@ class RobotsCache:
             return rules
         return rules.can_fetch(USER_AGENT, url)
 
+    async def crawl_delay(self, safe: SafeClient, url: str) -> float | None:
+        """The ``Crawl-delay`` in seconds robots.txt asks of this crawler, if any.
+
+        Read from the same cached robots.txt as ``allowed``, so asking costs no request
+        once the origin has been read. ``Refused`` if robots.txt cannot be read.
+        """
+        parts = urlsplit(url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+        rules = self._rules.get(origin)
+        if rules is None:
+            rules = await self._read(safe, origin)
+            self._rules[origin] = rules
+        if isinstance(rules, bool):
+            return None
+        delay = rules.crawl_delay(USER_AGENT)
+        try:
+            return None if delay is None else max(float(delay), 0.0)
+        except ValueError:
+            return None
+
     async def sitemaps(self, safe: SafeClient, origin: str) -> list[str]:
         """The ``Sitemap:`` lines of ``origin``'s robots.txt, from the same one read."""
         rules = self._rules.get(origin)
