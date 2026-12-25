@@ -183,7 +183,9 @@ def emit(
 
 def _load_handlers() -> None:
     """Register the commands that exist, importing them only when one runs."""
+    from crawler.evals.recall.e0 import handle_e0
 
+    HANDLERS.setdefault("e0", handle_e0)
 
 
 def _not_built(name: str) -> Handler:
