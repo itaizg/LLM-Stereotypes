@@ -401,14 +401,51 @@ def detect_type(body: bytes, content_type: str) -> str:
     return "disallowed"
 
 
+_STREAM_START = re.compile(rb"(?<![A-Za-z])stream\r?\n")
+_STREAM_DICT_LOOKBACK = 4096
+
+
+def _without_compressed_streams(body: bytes) -> bytes:
+    """``body`` with the data of every ``/Filter`` stream removed.
+
+    A stream's dictionary is the text between its object header (``N 0 obj``) and the
+    ``stream`` keyword. An unfiltered stream is kept: it is not binary, and an
+    uncompressed object stream could carry dictionaries.
+    """
+    kept: list[bytes] = []
+    position = 0
+    for match in _STREAM_START.finditer(body):
+        if match.start() < position:
+            continue
+        head = body[
+            max(position, match.start() - _STREAM_DICT_LOOKBACK) : match.start()
+        ]
+        obj = head.rfind(b" obj")
+        dictionary = head[obj:] if obj >= 0 else head
+        end = body.find(b"endstream", match.end())
+        if end < 0:
+            break
+        if b"/Filter" in dictionary:
+            kept.append(body[position : match.end()])
+            position = end
+    kept.append(body[position:])
+    return b"".join(kept)
+
+
 def pdf_active_markers(body: bytes) -> tuple[str, ...]:
     """Active-content names found in the raw PDF bytes, sorted.
 
     ``#xx`` escapes inside names are decoded first (``/J#61vaScript``). Markers inside
     compressed object streams are not visible here; the parser never executes anything,
     and runs in a limited child process, so this layer is a refusal of the obvious.
+
+    The bodies of compressed (``/Filter``) streams are skipped: they are binary, so
+    ``/JS`` turns up in them by chance (18 of 194 approved papers were refused for it),
+    and a name hidden there was never visible to this scan anyway.
     """
-    decoded = _NAME_ESCAPE.sub(lambda m: bytes([int(m.group(1), 16)]), body)
+    decoded = _NAME_ESCAPE.sub(
+        lambda m: bytes([int(m.group(1), 16)]), _without_compressed_streams(body)
+    )
     return tuple(
         name
         for name in sorted(_ACTIVE_PDF_NAMES)

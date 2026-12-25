@@ -423,6 +423,22 @@ def test_active_pdf_markers_are_found_even_when_the_name_is_escaped() -> None:
     assert guard.pdf_active_markers(minimal_pdf(["a"])) == ()
 
 
+def test_a_name_inside_compressed_stream_data_is_not_a_marker() -> None:
+    """Compressed data is binary: "/JS" turns up in it by chance (18 real papers)."""
+    filtered = (
+        b"%PDF-1.4\n4 0 obj << /Length 9 /Filter /FlateDecode >> stream\n"
+        b"\x9c/JS\x01\x02\nendstream endobj"
+    )
+    assert guard.pdf_active_markers(filtered) == ()
+    # An action dictionary outside the stream is still found.
+    assert guard.pdf_active_markers(filtered + b" 5 0 obj << /S /JavaScript >>") == (
+        "JavaScript",
+    )
+    # An unfiltered stream is not binary and could hold dictionaries: still scanned.
+    plain = b"%PDF-1.4\n4 0 obj << /Length 9 >> stream\n<< /JS (x) >>\nendstream"
+    assert guard.pdf_active_markers(plain) == ("JS",)
+
+
 FIXTURE_PDFS = Path(__file__).parent / "fixtures" / "pdf"
 
 
