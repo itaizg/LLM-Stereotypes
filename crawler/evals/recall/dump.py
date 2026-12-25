@@ -48,9 +48,8 @@ import yaml
 
 from crawler.config import (
     CC_MAX_REQUESTS_PER_RUN,
-    SAMPLE_MAX_BYTES,
+    HUB_TIMEOUT_S,
     SAMPLE_RETRIES,
-    SAMPLE_TIMEOUT_S,
     SEARCH_MAX_RESULTS,
     SEARCH_RETRIES,
     SEARCH_TIMEOUT_S,
@@ -675,7 +674,11 @@ async def record_hub(
 
     A robots refusal and a 403 are ``blocked`` and never retried (FR-020); a missing
     page, a server error that outlasts the retry and a refused address are
-    ``unreachable``. The links are what the crawler's own page reader sees.
+    ``unreachable``. The links are what the crawler's own page reader finds.
+
+    The page is read whole, with no size limit: E2 scores its links as the page's full
+    yield, so a cut page would look like missed files. A page that does not finish in
+    ``HUB_TIMEOUT_S`` is ``unreachable``, never a partial ``ok``.
     """
     clean, _ = redact_url(hub.url)
 
@@ -700,8 +703,8 @@ async def record_hub(
         try:
             response = await safe.get(
                 hub.url,
-                max_bytes=SAMPLE_MAX_BYTES,
-                timeout_s=SAMPLE_TIMEOUT_S,
+                max_bytes=None,
+                timeout_s=HUB_TIMEOUT_S,
                 allow=robots.checker(safe),
             )
         except Refused as refused:
@@ -722,8 +725,6 @@ async def record_hub(
         content_type = response.headers.get("content-type") or ""
         if detect_type(response.body, content_type) != "html":
             return result("unreachable", status)  # no page to read links from
-        if response.truncated:
-            log.warning("hub %s: over the size limit, its last links are lost", clean)
         page = await asyncio.to_thread(read_page, response)
         return result("ok", status, _hub_links(page.links, hub.url))
     return result("unreachable", status)

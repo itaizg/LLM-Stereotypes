@@ -334,6 +334,8 @@ regression on the others.
 - **FR-005**: The project MUST hold a hub set. Each hub records its outbound links,
   anchor text, status code and the exam files a person expects from it. The expected
   files are kept apart from the recorded page, and a refresh MUST NOT change them.
+  A hub page is read whole, with no size limit; one that does not finish in time is
+  recorded as unreachable, never as a partial page.
 - **FR-005a**: The hub set MUST be drawn from E1's confirmed `hub` labels: up to 5 hubs
   per catalog exam, taken by best rank across queries and providers. The two College
   Board pages (the paper practice-test page and the practice-tests landing page) are

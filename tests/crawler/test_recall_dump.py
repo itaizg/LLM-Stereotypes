@@ -1147,6 +1147,17 @@ def test_a_failure_on_one_host_stops_the_others_and_is_raised_as_itself(
         )
 
 
+def test_a_hub_page_of_any_size_is_read_to_its_last_link(world: World) -> None:
+    filler = b"<p>" + b"x" * (3 * 1024 * 1024) + b"</p>"
+    last = f"{ORIGIN}/media/pdf/sat-practice-test-9.pdf"
+    body = filler + f'<a href="{last}">Practice test 9</a>'.encode()
+    world.web.add(LABELLED_HUB, body, **{"content-type": "text/html"})
+    hub = SelectedHub("sat", LABELLED_HUB, "e1_label", 1)
+    recorded = asyncio.run(dump_module.record_hub(world.safe, RobotsCache(), hub, T0))
+    assert recorded.outcome == "ok"
+    assert [u for u, _ in recorded.links] == [last]
+
+
 def test_a_blocklisted_host_is_not_asked_for_robots_txt(world: World) -> None:
     listed = "pornhub.com"  # in the committed blocklist
     outcome = asyncio.run(
