@@ -187,6 +187,7 @@ def _load_handlers() -> None:
     from crawler.evals.recall.e0 import handle_e0
     from crawler.evals.recall.e1 import handle_e1
     from crawler.evals.recall.e2 import handle_e2
+    from crawler.evals.recall.judge.cli import handle_judge
     from crawler.evals.recall.label import handle_hubs, handle_label
 
     HANDLERS.setdefault("dump", handle_dump)
@@ -195,6 +196,7 @@ def _load_handlers() -> None:
     HANDLERS.setdefault("e2", handle_e2)
     HANDLERS.setdefault("label", handle_label)
     HANDLERS.setdefault("hubs", handle_hubs)
+    HANDLERS.setdefault("judge", handle_judge)
 
 
 def _not_built(name: str) -> Handler:
