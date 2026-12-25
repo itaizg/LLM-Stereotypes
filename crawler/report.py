@@ -44,7 +44,7 @@ REASON_TEXT: Mapping[str, str] = {
     ReasonCode.TYPE_MISMATCH: "The file's signature and its declared type disagree.",
     ReasonCode.SCRIPT_ONLY: "The page builds its content with scripts.",
     ReasonCode.NOT_MCQ_STRUCTURE: (
-        "Fewer than 5 multiple-choice items, or inconsistent choices, in the sample "
+        "Fewer than 5 multiple-choice items in the sample "
         "(index pages and answer keys land here)."
     ),
     ReasonCode.NOT_MCQ_PAGE_TYPE: "The classifier did not see an exam page.",

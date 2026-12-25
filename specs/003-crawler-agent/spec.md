@@ -291,7 +291,8 @@ proposals.
   included) before it is `passed`, so the downloader always has a validated URL.
 - **FR-014**: The multiple-choice check MUST pass only if all three of these hold:
   - the sample has at least 5 items, each a question stem followed directly by a block
-    of 3–10 choices, with the same number of choices across items;
+    of 3–10 choices (items may differ in how many; amended 2026-12-06, because the
+    Common Test mixes 4-, 6- and 9-choice items in one paper);
   - the page is classified as a past paper, practice test, question bank or answer key
     with confidence of at least 0.7;
   - if a lexicon exists for the page's detected language, the sample has at least one
