@@ -399,12 +399,18 @@ class SiteCandidateList(Contract):
     incomplete_reason: str | None = None
     crawl_id: str | None = None
     candidates: tuple[tuple[RecordedUrl, Title | None], ...] = ()
+    # Distinct URLs the relevance rule rejected, and the random sample of them a person
+    # labels. ``None``: recorded before the sample existed, so the misses are unknown.
+    rejected_listed: int | None = Field(default=None, ge=0)
+    rejected_sample: tuple[tuple[RecordedUrl, Title | None], ...] = ()
 
     @model_validator(mode="after")
     def _checked(self) -> SiteCandidateList:
         safe_hostname(self.domain)
         if not self.complete and not self.incomplete_reason:
             raise ValueError("an incomplete list needs incomplete_reason")
+        if len(self.rejected_sample) > (self.rejected_listed or 0):
+            raise ValueError("rejected_sample is larger than rejected_listed")
         return self
 
 
@@ -473,6 +479,25 @@ class E1Method(Contract):
     complete: bool = True
 
 
+class E1FilterMiss(Contract):
+    """What the relevance rule threw away on one site list, from the labelled sample.
+
+    ``rejected`` is ``None`` for a list recorded before rejected URLs were sampled. The
+    interval is Wilson's 95% interval for ``miss_rate``, the share of rejected URLs that
+    are exam files or hubs.
+    """
+
+    exam: str
+    domain: str
+    source: SiteSource
+    rejected: int | None = Field(default=None, ge=0)
+    labelled: int = Field(default=0, ge=0)
+    missed: int = Field(default=0, ge=0)
+    miss_rate: float | None = None
+    ci_low: float | None = None
+    ci_high: float | None = None
+
+
 class E1Metrics(Contract):
     counts: tuple[E1Count, ...] = ()
     merged_unique_relevant: dict[str, int] = Field(default_factory=dict)
@@ -482,6 +507,7 @@ class E1Metrics(Contract):
     suggestion_correction_rate: float | None = None
     methods: tuple[E1Method, ...] = ()
     all_methods: dict[str, float | int | bool | None] = Field(default_factory=dict)
+    filter_misses: tuple[E1FilterMiss, ...] = ()
     labels_complete: bool = True
 
 

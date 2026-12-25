@@ -25,6 +25,7 @@ covers every URL a replay can reach.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import shutil
 import time
@@ -49,6 +50,7 @@ import yaml
 from crawler.config import (
     CC_MAX_REQUESTS_PER_RUN,
     HUB_TIMEOUT_S,
+    REJECTED_SAMPLE_SIZE,
     SAMPLE_RETRIES,
     SEARCH_MAX_RESULTS,
     SEARCH_RETRIES,
@@ -432,13 +434,21 @@ def _list(
     titles: Mapping[str, str],
     lexicon: Lexicon,
 ) -> SiteCandidateList:
-    """The relevant URLs of a listing, all of them, with the total before the filter."""
+    """The relevant URLs of a listing, all of them, and a sample of the rejected ones.
+
+    The sample is what lets E1 see the relevance rule's own misses: a person labels it,
+    and the share that are exam files estimates how many the rule threw away.
+    """
     candidates: list[tuple[str, str | None]] = []
+    rejected: dict[str, tuple[str, str | None]] = {}
     for url in listing.urls:
         title = titles.get(url, "")
+        clean, _ = redact_url(url)
+        entry = (clean, clip(title, TITLE_MAX) if title else None)
         if looks_relevant(url, title, lexicon):
-            clean, _ = redact_url(url)
-            candidates.append((clean, clip(title, TITLE_MAX) if title else None))
+            candidates.append(entry)
+        else:
+            rejected.setdefault(normalise_url(clean), entry)
     candidates.sort(key=lambda c: c[0])
     return SiteCandidateList(
         exam=exam,
@@ -450,7 +460,21 @@ def _list(
         incomplete_reason=listing.reason if not listing.complete else None,
         crawl_id=listing.crawl_id,
         candidates=tuple(candidates),
+        rejected_listed=len(rejected),
+        rejected_sample=tuple(
+            rejected[key] for key in sorted(rejected, key=_draw)[:REJECTED_SAMPLE_SIZE]
+        ),
     )
+
+
+def _draw(url: str) -> str:
+    """A fixed random order for URLs: the lowest hashes are the sample.
+
+    Unrelated to what the URL says, so the sample is fair; the same on every refresh, so
+    labels are reused; and the same across lists, so a URL that the sitemap and Common
+    Crawl both reject tends to be drawn in both and is labelled once.
+    """
+    return hashlib.sha256(url.encode("utf-8")).hexdigest()
 
 
 async def _operator_listing(

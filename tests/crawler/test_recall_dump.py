@@ -16,6 +16,7 @@ from crawler_fakes import FakeReserve, FakeResolver, VirtualClock
 from recall_fixtures import T0, Web, label, put, queries, search, url, urlset, write
 
 from crawler.cli import main
+from crawler.config import REJECTED_SAMPLE_SIZE
 from crawler.evals.recall import dump as dump_module
 from crawler.evals.recall.dump import (
     DumpFailed,
@@ -415,6 +416,31 @@ def test_every_relevant_url_is_kept_never_a_shortened_list(world: World) -> None
         s for s in load_tree(world.root).sites.values() if s.source == "sitemap"
     )
     assert len(sitemap.candidates) == 300
+
+
+def test_a_repeatable_sample_of_rejected_urls_is_recorded_for_labelling(
+    world: World,
+) -> None:
+    world.seed()
+    serve_site(world)
+    other = [f"{ORIGIN}/about/page-{n}" for n in range(100)]
+    paper = f"{ORIGIN}/media/pdf/sat-practice-test-1.pdf"
+    world.web.add(f"{ORIGIN}/s.xml", urlset(paper, *other))
+    world.dump(world.plan(only="sites"))
+    rec = load_tree(world.root)
+    sitemap = next(s for s in rec.sites.values() if s.source == "sitemap")
+    sample = {u for u, _ in sitemap.rejected_sample}
+    assert sitemap.rejected_listed == 100
+    assert len(sample) == REJECTED_SAMPLE_SIZE and sample < set(other)
+    assert sample <= {x.url for x in rec.labels if not x.confirmed}
+    # Only recorded, never requested, so robots.txt outcomes do not cover them.
+    assert not any("/about/" in p for p in rec.robots[DOMAIN].allowed_paths)
+    world.web.add(f"{ORIGIN}/s.xml", urlset(*reversed(other), paper))
+    world.dump(world.plan(only="sites"))
+    again = next(
+        s for s in load_tree(world.root).sites.values() if s.source == "sitemap"
+    )
+    assert {u for u, _ in again.rejected_sample} == sample
 
 
 def test_an_incomplete_method_is_recorded_incomplete_with_its_reason(
