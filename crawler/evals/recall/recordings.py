@@ -703,6 +703,11 @@ def verify_manifest(root: Path) -> dict[str, Any]:
     manifest: dict[str, Any] = _shaped(raw, dict, "MANIFEST.json")
     expected: dict[str, str] = _shaped(manifest.get("files", {}), dict, "files")
     actual = recording_files(root)
+    if missing := expected.keys() - actual.keys():
+        raise ManifestMismatch(
+            f"{len(missing)} recording(s) in MANIFEST.json are not in this checkout: "
+            "run `pipeline data pull` (docs/data-storage.md)"
+        )
     changed = sorted(
         name
         for name in expected.keys() | actual.keys()

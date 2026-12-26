@@ -20,7 +20,7 @@ from pathlib import Path
 
 import psycopg
 
-from pipeline import acquire, decisions, web
+from pipeline import acquire, bucket, decisions, web
 from pipeline.blobs import open_blob_store
 from pipeline.manifests import (
     Catalog,
@@ -131,6 +131,20 @@ def build_parser() -> argparse.ArgumentParser:
         "origins",
         parents=[common],
         help="official and third-party question and key counts per exam",
+    )
+
+    data = commands.add_parser("data", help="store the project's data in DATA_BUCKET")
+    data_commands = data.add_subparsers(dest="data_command", required=True)
+    push = data_commands.add_parser("push", help="upload what the bucket lacks")
+    pull = data_commands.add_parser("pull", help="download the crawler recordings")
+    for command in (push, pull):
+        command.add_argument("--dumps", type=Path, default=bucket.DUMPS_DIR)
+    push.add_argument("--ledger", default="pipeline/ledger.jsonl")
+    push.add_argument("--results", type=Path, default=bucket.RESULTS_DIR)
+    push.add_argument(
+        "--only",
+        choices=["exams", "recordings", "results"],
+        help="upload one kind of data instead of all three",
     )
 
     extract = commands.add_parser("extract", parents=[common], help="extract questions")
@@ -258,7 +272,7 @@ def _discover(args: argparse.Namespace) -> int:
                 return await acquire.discover(
                     catalog,
                     Path(args.ledger),
-                    open_blob_store(),
+                    bucket.working_store(),
                     client,
                     web.SystemClock(),
                     at=_now(),
@@ -311,7 +325,7 @@ def _fetch(args: argparse.Namespace) -> int:
                 return await acquire.fetch(
                     catalog,
                     Path(args.ledger),
-                    open_blob_store(),
+                    bucket.working_store(),
                     client,
                     web.SystemClock(),
                     at=_now(),
@@ -379,6 +393,34 @@ def _origins(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _data(args: argparse.Namespace) -> int:
+    """Move data between this checkout and the bucket; no lock and no database."""
+    with bucket.log_to_stderr():
+        return _move_data(args)
+
+
+def _move_data(args: argparse.Namespace) -> int:
+    location = bucket.bucket_location(os.environ)
+    recordings = open_blob_store(f"{location}/recordings")
+    if args.data_command == "pull":
+        bucket.log.info("data pull: recordings from %s to %s", location, args.dumps)
+        print(bucket.pull_recordings(args.dumps, recordings).line("downloaded"))
+        return EXIT_OK
+    kinds = [args.only] if args.only else ["recordings", "results", "exams"]
+    bucket.log.info("data push: %s to %s", ", ".join(kinds), location)
+    remote = open_blob_store(location)
+    root = bucket.local_root(os.environ)
+    fetched = bucket.fetched_hashes(replay_ledger(read_ledger(Path(args.ledger))))
+    pushes: dict[str, Callable[[], bucket.SyncCount]] = {
+        "recordings": lambda: bucket.push_recordings(args.dumps, recordings),
+        "results": lambda: bucket.push_local_files(root, args.results, remote),
+        "exams": lambda: bucket.push_exam_files(root, remote, fetched),
+    }
+    for kind in kinds:
+        print(pushes[kind]().line("uploaded"), flush=True)
+    return EXIT_OK
+
+
 # Stages register here as they are implemented; the table is the dispatch.
 HANDLERS: dict[str, Handler] = {
     "catalog": _catalog,
@@ -389,6 +431,7 @@ HANDLERS: dict[str, Handler] = {
     "fetch": _fetch,
     "import-decisions": _import_decisions,
     "origins": _origins,
+    "data": _data,
 }
 
 
@@ -404,7 +447,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except UsageError as error:
         print(f"usage: {error}", file=sys.stderr)
         return EXIT_USAGE
-    except IntegrityRefusal as error:
+    except (IntegrityRefusal, bucket.BucketError) as error:
         print(f"refused: {error}", file=sys.stderr)
         return EXIT_INTEGRITY
     except LockHeld as error:

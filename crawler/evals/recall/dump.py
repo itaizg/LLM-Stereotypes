@@ -1149,12 +1149,15 @@ def table(result: DumpResult, plan: Plan) -> str:
                 f"  hub pages recorded: {result.hubs} "
                 f"({result.hubs_blocked} blocked, "
                 f"{result.hubs_unreachable} unreachable)",
+                "  before committing MANIFEST.json: "
+                "`pipeline data push --only recordings`",
                 "  next: fill in each hub's expected files with `crawler eval hubs`",
             ]
         )
     return "\n".join(
         [
             f"dump published: recordings {result.manifest[:12]}, {result.seconds:.0f}s",
+            "  before committing MANIFEST.json: `pipeline data push --only recordings`",
             f"  search dumps: {result.searches}, hits recorded: {result.hits}",
             f"  site lists: {result.sites}, relevant candidates: {result.candidates}",
             f"  new labels to confirm: {result.labels_new} (run `crawler eval label`)",
