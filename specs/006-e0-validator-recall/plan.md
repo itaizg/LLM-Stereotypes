@@ -1,7 +1,7 @@
 # Implementation Plan: E0 validator recall on real exam papers
 
-**Branch**: `006-e0-validator-recall`, stacked on `feat/crawler-search-recall` (PR #11). It
-is cut after T051's `baseline.json` lands there. | **Date**: 2026-12-08 | **Spec**:
+**Branch**: `006-e0-validator-recall` (PR #13), stacked on PR #22. Work starts after spec
+005's T051 commits `baseline.json`. | **Date**: 2026-12-08 | **Spec**:
 [spec.md](spec.md)
 
 **Input**: Feature specification from `specs/006-e0-validator-recall/spec.md`, and local
@@ -23,8 +23,9 @@ single-purpose commits, and **no validator commit is credited with a measurement
      FR-015f, research Part E).
    - **Precision guard (FR-007).** The count of keys and index pages that pass the
      structure and instruction checks taken alone.
-   - **M1.** Split `index_false_pass_rate` from harvest misses. Today it prints 0.7333
-     while no index page passes.
+   - **M1.** Split `index_false_pass_rate` from harvest misses. The rate itself is already
+     fixed in PR #16: an incomplete harvest is a miss, not a false pass. What is left is to
+     report the harvest misses as a rate of their own.
    - **M2.** List gold suspects, such as the two firewall block pages approved as ENEM
      papers, for the maintainer to re-review.
 2. **Behaviour-preserving performance commits.** Each must show **0 verdict flips**.
@@ -62,7 +63,8 @@ narrow conditions (D2, V4b, FR-013a). The three PDFs over
 - Existing `crawler` extra: pdfplumber in the isolated worker, beautifulsoup4, lingua,
   Pydantic.
 - The McNemar p-value uses `scipy.stats.binomtest`, exactly as `harness/stats.py` does.
-  The Wilson and Newcombe intervals are closed-form, a few lines each on `scipy.stats.norm`.
+  Wilson intervals come from `rate()` in `crawler/evals/structure.py`. The Newcombe interval
+  is closed-form, a few lines on `scipy.stats.norm`.
   scipy is already a core dependency. `harness/` itself is not changed (spec 005 scope
   rule).
 
@@ -110,25 +112,38 @@ with a CLI.
 
 *GATE: checked before Phase 0 research and again after Phase 1 design.*
 
-| Gate (constitution 1.5.2) | Status | How |
-|---|---|---|
-| I. Typed code, checked by ty | Pass | New models are Pydantic `Contract`s. ty runs on all of them. |
-| II. ruff | Pass | Run on explicit changed files only. |
-| III. Tests GPU-free, offline | Pass | Synthetic fixtures. E0 itself is local and not in CI, as in spec 005 FR-004d. |
-| IV. Simplicity (KISS/YAGNI) | Pass | No new package. P2's lazy page extraction is rejected for being more code than it is worth. Each fix is the smallest general rule that covers the diagnosed cause. |
-| V. Structure / low coupling | Pass | The delta tool reads run records only, so it is decoupled from validator code. `crawler` does not import `harness`: the 5-line binomial call is repeated, not shared, to keep the packages apart. |
-| Eval-driven development | Pass | Measurement commits come first. Every fix is gated by its paired E0 delta. |
-| ≥ 85% coverage | Pass | Each fix brings positive and negative fixtures (FR-012). |
-| Contracts and units | Pass | Run records and deltas are Pydantic, with explicit units (seconds, bytes, counts). |
-| Untrusted input and unsafe content | Pass, with care | V4 changes **where** a marker is recognised, never the marker set. D3 approved part 1 only. D2's exception is bounded by FR-013a and its refusal tests. The parser stays isolated. |
-| HITL before spending | Pass | No online E0. Assumed and cached modes only. |
-| Observability | Pass | Reason codes become more precise (V5). E0 prints its timing. |
-| Team: Simplicity First / Surgical Changes | Pass | One cause per commit. No adjacent refactors. |
-| Project constraint: every reported number carries a CI | Pass | Wilson 95% on every recall, and a Newcombe 95% CI on every paired change (FR-015c). |
-| Project constraint: pairwise comparisons use Holm correction | Pass, with a documented substitute | Multiplicity across the quality fixes is controlled by fixed-sequence testing at α = 0.05 (FR-015b), which bounds the family-wise error rate at 5%, as Holm does. See Complexity Tracking. |
-| Project CLAUDE.md: prime directive (no narrated noise) | Pass | A gain counts only at McNemar p < 0.05, at an open place in the sequence, with at most 2% losses. A change whose CI includes 0 is printed as "not distinguishable from noise". Diagnostic numbers are labelled as upper bounds. Clustering is stated as a limitation (FR-015d). |
+Checked against constitution 1.7.0. Nothing of this feature is built, so a "Pass" is about a
+rule that an existing check already enforces on `crawler/`. "Not checked" names the task that
+will bring the proof.
 
-**Post-design re-check**: Pass. The design adds one CLI subcommand (`e0-delta`), one flag
+| Rule | Status | Evidence |
+|---|---|---|
+| I. Typed code, ty | Pass | The ty hook in `.pre-commit-config.yaml`, which CI runs on the whole project. |
+| II. ruff | Pass | The ruff hooks in `.pre-commit-config.yaml`, which CI runs. |
+| III. Tests, GPU-free, no network | Pass | CI's `crawler` job has no keys or real files. E0 itself runs only on the maintainer's machine; its tests use synthetic files: `tests/crawler/test_recall_e0_harness.py`. |
+| IV. KISS / YAGNI / DRY | Review only | No new package. Each fix is the smallest general rule for its cause. The delta tool reuses `rate()` from `crawler/evals/structure.py` for Wilson intervals. |
+| V. Single responsibility | Review only | No tool measures it. The comparison is its own module (`delta.py`), apart from `e0.py`. |
+| V. Open/closed, convention over configuration | Not applicable | Both rules are about harness suites and backends, which this feature does not touch. |
+| V. Liskov | Pass | E0 runs with fake, cached and assumed classifiers in place of the live one: `tests/crawler/test_recall_e0_harness.py`. |
+| V. Interface segregation | Review only | No tool measures it. |
+| V. Dependency inversion | Pass | `tests/test_store_boundary.py`: only the store uses the database driver. The classifier is passed in. |
+| V. Law of Demeter | Pass | `tests/test_law_of_demeter.py` checks every module of `crawler/`, new ones included. It cannot see a chain split over two variables, which is for review. |
+| V. Coupling | Pass, in part | `tests/crawler/test_crawler_guard.py`: no other package imports `crawler/`. Import cycles: not checked. |
+| Quality gates | Pass | The `crawler` job in `.github/workflows/ci.yml`. |
+| Eval-driven development | Not checked | Every fix is gated by its paired E0 delta, but the delta tool (T005 to T010) and the baseline (spec 005 T051) are not built. |
+| ≥85% coverage | Pass | CI's `coverage gate` job; `crawler` is in `[tool.coverage.run] source`. |
+| Contracts and units | Not checked | The run record and the delta are not built (T006, T007). |
+| Agentic: handoff ticket, tool limit, max iterations | Not applicable | No agent, graph or tool is added. |
+| Agentic: HITL before spending | Pass | This feature runs E0 only in its assumed and cached modes, which send nothing to a model. |
+| Untrusted input, two layers of defense | Not checked | V4 and V4b change how active content in a PDF is recognised. Today's controls and tests are in `docs/security.md`, "A PDF with active content". The refusal tests for the change are T049 and T051, and that row must be updated in the same commits. A run record passed to `e0-delta` is a file input: it is only parsed against its schema, and its hostile-input test and `docs/security.md` row belong to T005. |
+| Program execution | Pass | No program is started. The PDF parser stays the crawler's fixed child process: `tests/crawler/test_guard_layers.py`. |
+| Logs for evaluation scripts | Not checked | `crawler eval e0` logs one line per file. With P1's concurrency the lines must still count `n of N` (T025), and `e0-delta` finishes in one step and logs it as one. |
+| Scientific integrity: every number carries a CI | Pass, in part | E0's overall rates: `tests/crawler/test_recall_e0_harness.py` (`test_every_measured_rate_is_reported_with_its_interval`). The per-exam rates and the paired changes (FR-015c) are not built. |
+| Scientific integrity: Holm correction | Deviation | Fixed-sequence testing at α = 0.05 (FR-015b) bounds the family-wise error rate at 5%, as Holm does. See Complexity Tracking. |
+| Scientific integrity: no noise narrated as signal | Not checked | The gate and its wording ("not distinguishable from noise") are T005 to T010. |
+| Secrets | Pass | A run record holds no key. Its URLs go through `redact_url()`, as E0's list of misses does. That no question text enters a record: T011. |
+
+**Post-design re-check**: no rule is broken; the rows marked "Not checked" are open. The design adds one CLI subcommand (`e0-delta`), one flag
 (`--save`) and one report section. No agent tool is added, so the agent's tool count is
 unchanged.
 
@@ -181,7 +196,7 @@ tests/crawler/
 existing modules, plus one new module (`delta.py`) for the comparison logic, which reads
 only run records. `harness/` and `pipeline/` are untouched.
 
-## Commit sequence (one PR, stacked on PR #11)
+## Commit sequence (one PR, stacked on PR #22)
 
 Every commit message ends with its E0 block: the `e0-delta` output against the previous
 commit. Measurement commits print the old and new measures side by side (FR-004).

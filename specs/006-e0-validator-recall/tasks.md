@@ -54,8 +54,8 @@ performance commits, which must land before any validator fix (FR-004, FR-007). 
 
 **Purpose**: cut the stacked branch only after the baseline exists (FR-014).
 
-- [ ] T001 Check that spec 005's T051 has landed: `git log feat/crawler-search-recall -- crawler/evals/dumps/baseline.json` shows a commit. If it has not landed, stop and tell the maintainer. Nothing below starts before it.
-- [ ] T002 Cut branch `006-e0-validator-recall` from the tip of `feat/crawler-search-recall`. Copy `specs/006-e0-validator-recall/` from the main checkout into it, and commit the spec documents alone ("Add spec 006: E0 validator recall").
+- [ ] T001 Check that spec 005's T051 has landed: `git log -- crawler/evals/dumps/baseline.json` shows a commit. If it has not landed, stop and tell the maintainer. Nothing below starts before it.
+- [X] T002 Put the spec documents alone on branch `006-e0-validator-recall` (PR #13).
 - [ ] T003 Add `.e0-runs/` to `.gitignore`, and commit it with T002's documents or on its own.
 - [ ] T004 Run `uv run --extra crawler --extra pipeline crawler eval e0 --assume-classifier --misses` on the new branch. Confirm gold version `53f93448dab89f8d`, 397 files and paper recall 0.5153. If any of these differ, stop: the gold set changed (FR-003), and research.md's numbers need re-checking first.
 
@@ -91,7 +91,7 @@ These commits are plan commits 1–5. Every user story depends on this phase.
   - `FileVerdict` and `E0RunRecord` round-trip through JSON.
   - Verdicts are sorted by (exam, role, url, sha256), and no field can hold page text.
   - `--save` refuses a path inside a git-tracked directory that is not gitignored.
-- [ ] T007 Add the `FileVerdict` and `E0RunRecord` Pydantic `Contract`s to `crawler/evals/recall/recordings.py`, field for field from [data-model.md](data-model.md). `schema_version` is 1. Add `edition_id` to `FileVerdict`, the `RateCI` model, and a Wilson `RateCI` next to every recall in `E0Metrics` (data-model Supporting models).
+- [ ] T007 Add the `FileVerdict` and `E0RunRecord` Pydantic `Contract`s to `crawler/evals/recall/recordings.py`, field for field from [data-model.md](data-model.md). `schema_version` is 1. Add `edition_id` to `FileVerdict`, the `RateCI` model, and an interval for each exam × role recall. The overall rates already carry theirs (`E0Metrics.intervals`, PR #16); extend that model instead of adding a second one.
 - [ ] T008 In `crawler/evals/recall/e0.py`, build one `FileVerdict` per gold file, and set:
   - `e0_code_version`: a hash of the E0 module sources;
   - `git_sha`, `created_at` and `wall_time_s`.
@@ -100,7 +100,7 @@ These commits are plan commits 1–5. Every user story depends on this phase.
   - The gate rule from data-model.md.
   - McNemar computed with `scipy.stats.binomtest(min(b, c), b + c, 0.5)` (two-sided), as `harness/stats.py` does, and p = 1.0 when b + c = 0. Do **not** import `harness`.
   - `UnitChange`, `ClusterCount` and `DiffCI` from data-model.md.
-  - Wilson and Newcombe intervals as plain functions on `scipy.stats.norm`.
+  - Wilson intervals from `rate()` in `crawler/evals/structure.py`; the Newcombe interval as a plain function on `scipy.stats.norm`.
   - Loss and the 2% rule per pair unit (spec FR-015f).
   - The noise verdict (FR-015c).
   - Sequence state read from and written to the `--sequence-log` JSON. It closes at the first validator delta with p ≥ 0.05.
@@ -122,9 +122,8 @@ These commits are plan commits 1–5. Every user story depends on this phase.
   - **`--diagnose`.** It prints counts only (no text): language, pages read, instruction hits per category, line-start marker classes, active marker names, and size against the cap.
 - [ ] T014 In `crawler/evals/recall/e0.py`, compute `deterministic_pass` per file, reusing the key-negative logic of `crawler/evals/structure.py`. Add `deterministic_false_pass` and `classifier_calls` to `E0Metrics` in `crawler/evals/recall/recordings.py`.
 - [ ] T015 M1, in `crawler/evals/recall/e0.py` and `crawler/evals/recall/recordings.py`:
-  - Redefine `index_false_pass_rate` as index pages passed as papers / index pages.
+  - `index_false_pass_rate` already counts only index pages passed as papers (PR #16). Do not change it.
   - Add `index_harvest_miss_rate`.
-  - Print the old value next to the new ones.
 - [ ] T016 M2, in `crawler/evals/recall/e0.py`: add the `GoldSuspect` model and detection, and print one `GOLD SUSPECT` line per suspect. Suspects stay in the gold set.
 - [ ] T017 Add `--diagnose` to `crawler/evals/recall/cli.py` and `crawler/evals/recall/e0.py`, following FR-009 and research Q3. The line-start marker classes are latin, numeric, circled/`(cid:N)`, katakana cell, Hebrew and Korean.
 - [ ] T018 Commit 2 ("Add the E0 precision guard, split index rates, list gold suspects"):
@@ -309,7 +308,7 @@ The M3 measurement change is reported apart from any quality gain.
 
 ### V6: link priority within the cap (plan commit 12)
 
-- [ ] T056 [US4] Check whether spec 005's "harvest every exam link" (FR-014 there) has landed on `feat/crawler-search-recall`.
+- [ ] T056 [US4] Check whether spec 005's "harvest every exam link" (FR-014 there) has landed.
   - If it has, rerun E0, record the harvest delta in research.md R6, and skip T057–T059.
 - [ ] T057 [P] [US4] Write `tests/crawler/fixtures/index_900_links.html`, a synthetic page with 900 anchors where the exam PDF links come after position 200. In `tests/crawler/test_crawler_guard.py`, test `SeenUrls.add_links`:
   - it keeps at most 200 links;
@@ -354,7 +353,7 @@ The M3 measurement change is reported apart from any quality gain.
   - the maintainer's approvals for V4 and V4b;
   - the measurement corrections listed apart.
 
-  Push and open the PR (base `feat/crawler-search-recall`) only when the maintainer says to.
+  Mark PR #13 ready to merge only when the maintainer says to.
 
 ---
 

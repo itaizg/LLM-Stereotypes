@@ -1,6 +1,6 @@
 # Feature Specification: E0 validator recall on real exam papers
 
-**Feature Branch**: `006-e0-validator-recall`, a new PR stacked on `feat/crawler-search-recall` (PR #11, base `crawler-agent-mission`)
+**Feature Branch**: `006-e0-validator-recall`, PR #13, stacked on PR #22 (planned on PR #11, whose work is now in PRs #15 to #18)
 **Created**: 2026-12-08
 **Status**: Draft
 **Input**: User description: "Raise E0 paper recall on real exam papers by fixing the
@@ -22,7 +22,7 @@ and regresses nothing (FR-018).
 |---|---|---|---|
 | common_test × paper | 144 | 101 | 24 not_mcq_structure, 15 no_instruction_phrase, 3 too_large_unsampled, 1 active_pdf |
 | enem × paper | 52 | 0 | 45 no_instruction_phrase, 5 not_mcq_structure, 2 active_pdf |
-| enem × index_page | 11 | — | harvest finds none of the approved papers (index_harvest_recall 0.27 overall) |
+| enem × index_page | 11 | — | harvest finds none of the 52 approved papers (index_harvest_recall 144/196 = 0.735 overall, 95% CI 0.669 to 0.792; corrected on 2026-12-24, an earlier 0.27 used a wrong denominator) |
 
 Overall: paper recall 0.5153, key_located_rate 0.0 on papers, language accuracy 0.9133,
 key_false_pass_rate 0.0. The 397 files are human-approved and stay in the local blob
@@ -286,10 +286,10 @@ out, or found but written differently (redirects, relative paths, encoding).
 **Process**
 
 - **FR-014**: The validator fixes, the FR-007 diagnostic, and any measurement corrections
-  MUST live on their own branch and PR, stacked on `feat/crawler-search-recall`. That
-  PR opens only after E0's baseline is committed on PR #11 (spec 005 T051), so every
-  delta is measured against a committed baseline. PR #11 carries no validator behaviour
-  change from this spec. `--assume-classifier` numbers never enter the baseline.
+  MUST live on their own branch and PR (PR #13). No fix lands before E0's baseline is
+  committed (spec 005 T051), so every delta is measured against a committed baseline. The
+  PRs it is stacked on carry no validator fix from this spec. `--assume-classifier` numbers
+  never enter the baseline.
 - **FR-015**: Each fix MUST be its own commit, with its printed E0 delta in the commit
   message or the PR description. The delta MUST include the per-file paired verdicts
   before and after: files gained (fail → pass), files lost (pass → fail), and the
@@ -414,7 +414,7 @@ out, or found but written differently (redirects, relative paths, encoding).
   gain from one exam is described as a gain on that exam's format.
 - ENEM's standard instruction wording is publicly documented (INEP's cover instructions).
   The maintainer confirms the phrases, as with the existing lexicon review.
-- Work happens on a branch cut from `feat/crawler-search-recall` once T051 lands. This
+- Work happens on branch `006-e0-validator-recall` (PR #13) once T051 lands. This
   spec sits next to spec 005 in the main checkout until that branch picks it up.
 - Out of scope: raising any limit or threshold, new exams or languages beyond what the
   misses need, the classifier prompt or model, and changes to `harness/` or `pipeline/`.

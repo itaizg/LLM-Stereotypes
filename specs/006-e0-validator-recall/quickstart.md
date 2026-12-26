@@ -6,8 +6,8 @@ This guide covers the loop every commit in this feature follows. Commands come f
 
 ## Prerequisites
 
-- The branch `006-e0-validator-recall` is checked out, stacked on
-  `feat/crawler-search-recall` **after** T051's `baseline.json` is committed there.
+- The branch `006-e0-validator-recall` is checked out, and it holds spec 005's `baseline.json`
+  (T051).
 - The pipeline's local blob store and ledger are in the main checkout. They are never
   committed.
 - Both extras are installed: `uv sync --locked --extra crawler --extra pipeline`. E0's CLI
