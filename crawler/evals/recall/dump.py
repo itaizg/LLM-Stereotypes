@@ -69,6 +69,7 @@ from crawler.discover import (
     read_commoncrawl,
     read_sitemaps,
 )
+from crawler.evals.recall.hub_links import HubParseFailed, read_links
 from crawler.evals.recall.label import SelectedHub, read_labels, select_hubs
 from crawler.evals.recall.progress import HEARTBEAT_S, Progress, log, run_log
 from crawler.evals.recall.recordings import (
@@ -107,7 +108,6 @@ from crawler.harvest import harvest, looks_relevant
 from crawler.lexicon import Lexicon
 from crawler.netsafe import Refused, SafeClient
 from crawler.probe import TRANSIENT, RobotsCache
-from crawler.sample import read_page
 from crawler.search import BRAVE_URL, QUOTA_CODES, TAVILY_URL
 
 STAGING_PREFIX = ".dumps-staging-"
@@ -674,24 +674,6 @@ async def _robots_for(
 # --- hubs -----------------------------------------------------------------------------
 
 
-def _hub_links(
-    links: Sequence[tuple[str, str]], own: str
-) -> tuple[tuple[str, str], ...]:
-    """Outbound links, redacted and clipped, in page order, with no repeat pair."""
-    kept: dict[tuple[str, str], None] = {}
-    for link, anchor in links:
-        try:
-            clean, _ = redact_url(link)
-        except RecordingError:
-            continue
-        if normalise_url(clean) == normalise_url(own):
-            continue  # a link to the page itself says nothing about its files
-        kept[(clean, clip(sanitise_for_model(" ".join(anchor.split())), TITLE_MAX))] = (
-            None
-        )
-    return tuple(kept)
-
-
 @dataclass
 class HubTurns:
     """What hub pages of different hosts may not do at the same time, to bound memory.
@@ -727,12 +709,11 @@ async def record_hub(
     The page is read whole: E2 scores its links as the page's full yield, so a cut page
     would look like missed files. A page that does not finish in ``HUB_TIMEOUT_S`` or
     passes ``HUB_MAX_BYTES`` or ``HUB_MAX_TAGS`` is ``unreachable``, never a partial
-    ``ok``.
+    ``ok``. So is one that can't be parsed in time (``read_links``).
 
     Hosts are read in parallel, so the limits of one page do not bound the run. A page
     over ``HUB_PARALLEL_BYTES`` is dropped and read again in its ``turns.large``, which
     costs one more request for a very rare page, and pages are parsed one at a time.
-    Parsing holds the interpreter lock, so taking turns there costs no time.
     """
     turns = turns or HubTurns()
     clean, _ = redact_url(hub.url)
@@ -811,8 +792,12 @@ async def _read_hub(
             log.warning("hub %s: %d tags, refused", clean, tags)
             return result("unreachable", status)
         async with turns.parsing:
-            page = await asyncio.to_thread(read_page, response)
-            return result("ok", status, _hub_links(page.links, hub.url))
+            try:
+                links = await asyncio.to_thread(read_links, response, hub.url)
+            except HubParseFailed as failed:
+                log.warning("hub %s: %s, refused", clean, failed)
+                return result("unreachable", status)
+        return result("ok", status, links)
     return result("unreachable", status)
 
 
