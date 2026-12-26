@@ -51,12 +51,14 @@ from crawler.evals.recall.recordings import (
     E0Metrics,
     E0Miss,
     EvalResult,
+    RateInterval,
     RecordingError,
     Role,
     dumps_lock,
     redact_url,
 )
 from crawler.evals.replay import FixedResolver, VirtualClock, VirtualReserve
+from crawler.evals.structure import rate
 from crawler.guard import SeenUrls
 from crawler.harvest import is_document_url
 from crawler.lexicon import load_lexicon
@@ -483,10 +485,6 @@ def _probe_reason(probe: ProbeResult) -> str:
 # --- the run --------------------------------------------------------------------------
 
 
-def _rate(numerator: int, denominator: int) -> float | None:
-    return round(numerator / denominator, 4) if denominator else None
-
-
 @dataclass
 class E0Run:
     result: EvalResult
@@ -578,15 +576,25 @@ async def run_e0(
             )
         )
     misses.sort(key=lambda m: (m.role, m.url))
+    measured = {
+        "paper_recall": rate(passes["paper"], totals["paper"]),
+        "key_false_pass_rate": rate(passes["key"], totals["key"]),
+        "index_false_pass_rate": rate(passes["index_page"], totals["index_page"]),
+        "language_accuracy": rate(paper_language[1], paper_language[0]),
+        "key_located_rate": rate(keys_located[1], keys_located[0]),
+        "index_harvest_recall": rate(harvest[1], harvest[0]),
+    }
+    rates = {name: r for name, r in measured.items() if r is not None}
     metrics = E0Metrics(
         groups=tuple(group_rows),
         misses=tuple(misses),
-        paper_recall=_rate(passes["paper"], totals["paper"]),
-        key_false_pass_rate=_rate(passes["key"], totals["key"]),
-        index_false_pass_rate=_rate(passes["index_page"], totals["index_page"]),
-        language_accuracy=_rate(paper_language[1], paper_language[0]),
-        key_located_rate=_rate(keys_located[1], keys_located[0]),
-        index_harvest_recall=_rate(harvest[1], harvest[0]),
+        **{name: round(r.value, 4) for name, r in rates.items()},
+        intervals={
+            name: RateInterval(
+                part=r.part, whole=r.whole, low=round(r.low, 4), high=round(r.high, 4)
+            )
+            for name, r in rates.items()
+        },
         classifier=mode,
         classifier_missing=len(excluded),
     )
@@ -655,6 +663,19 @@ LEDGER_ENV = "PIPELINE_LEDGER"
 CATALOG_ENV = "PIPELINE_CATALOG"
 
 
+def _with_interval(metrics: E0Metrics, name: str) -> str:
+    """One rate as printed: never a bare number when it was measured."""
+    value, found = getattr(metrics, name), metrics.intervals.get(name)
+    if value is None:
+        return "not measured"
+    if found is None:
+        return f"{value} (recorded without an interval)"
+    return (
+        f"{value} (95% CI {found.low:.3f} to {found.high:.3f}, "
+        f"{found.part}/{found.whole})"
+    )
+
+
 def table(run: E0Run, *, misses: bool) -> str:
     """The printed report: counts per exam and role, then the overall rates."""
     metrics = cast("E0Metrics", run.result.metrics)
@@ -677,7 +698,7 @@ def table(run: E0Run, *, misses: bool) -> str:
         "key_located_rate",
         "index_harvest_recall",
     ):
-        lines.append(f"{name:<24}{getattr(metrics, name)}")
+        lines.append(f"{name:<24}{_with_interval(metrics, name)}")
     if metrics.classifier_missing:
         lines.append(
             f"classifier_missing: {metrics.classifier_missing} files left out of every "
