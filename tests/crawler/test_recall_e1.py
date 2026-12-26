@@ -200,6 +200,15 @@ def test_corrected_suggestions_are_counted() -> None:
     assert metrics.suggestion_correction_rate == pytest.approx(2 / 10)
 
 
+def test_correction_rate_and_verified_share_are_reported_with_intervals() -> None:
+    found = compute_e1(build()).intervals
+    # Computed apart from this code with the Wilson formula, for 2 of 10 and 2 of 3.
+    rate = found["suggestion_correction_rate"]
+    assert (rate.part, rate.whole, rate.low, rate.high) == (2, 10, 0.0567, 0.5098)
+    share = found["sat.verified_share"]
+    assert (share.part, share.whole, share.low, share.high) == (2, 3, 0.2077, 0.9385)
+
+
 def test_a_label_for_a_url_no_longer_recorded_counts_nowhere() -> None:
     rec = build()
     rec.labels.append(label("sat", url("gone"), "hub", suggested="irrelevant"))
@@ -221,7 +230,8 @@ def test_the_table_names_incomplete_methods_and_the_provider_ceiling(
     text = table(run_e1(tmp_path, allow_unlabelled=False, now=T0))
     assert "INCOMPLETE: a lower bound, not recall" in text
     assert "provider ceiling" in text and "labels_complete: True" in text
-    assert "suggestions corrected: 2" in text
+    assert "suggestions corrected: 2, rate 0.2 (95% CI 0.057 to 0.510, 2/10)" in text
+    assert "sat.verified_share = 0.6667 (95% CI 0.208 to 0.939, 2/3)" in text
 
 
 def test_the_command_prints_the_table_and_writes_a_report(

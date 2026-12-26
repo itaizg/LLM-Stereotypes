@@ -147,11 +147,9 @@ enforced before parsing.
 | Tracing by run_id | Not checked | The spans for site discovery and `check_urls` are not built. |
 | Secrets | Pass | `tests/crawler/test_recall_recordings.py` (`test_no_recording_can_hold_a_credential`), `test_no_question_text.py` (`test_dumps_have_no_secret_urls`). |
 | Logs for evaluation scripts | Pass | `tests/crawler/test_recall_progress.py`, `test_recall_dump.py` (`test_the_command_writes_its_plan_and_the_approval_result_to_a_log_file`), `test_recall_e1.py`, `test_recall_e2.py`. |
-| Scientific integrity | Fail, in part | E0's rates: `tests/crawler/test_recall_e0_harness.py` (`test_every_measured_rate_is_reported_with_its_interval`). E1's miss rate: `tests/crawler/test_recall_e1.py`. E2's recall and precision and E1's suggestion correction rate have no interval. |
+| Scientific integrity | Pass | E0's rates: `tests/crawler/test_recall_e0_harness.py` (`test_every_measured_rate_is_reported_with_its_interval`). E1's rates: `tests/crawler/test_recall_e1.py` (`test_correction_rate_and_verified_share_are_reported_with_intervals`, and the miss-rate tests). E2's: `tests/crawler/test_recall_e2.py` (`test_recall_and_precision_are_reported_with_their_intervals`, `test_the_table_prints_no_measured_rate_without_its_interval`). |
 
-One open violation: the E1 and E2 rates named above have no confidence interval, and the
-rule asks for one on every reported number. Rows marked "Not
-checked" wait for the part that is not built, and are checked when it lands.
+No open violation. Rows marked "Not checked" wait for the part that is not built, and are checked when it lands.
 
 ## Project Structure
 
