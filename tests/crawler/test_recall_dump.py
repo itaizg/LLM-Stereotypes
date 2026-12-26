@@ -6,8 +6,11 @@ import asyncio
 import gzip
 import json
 import logging
+import multiprocessing
+import threading
 import time
 from collections.abc import Callable, Coroutine, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -30,6 +33,7 @@ from crawler.evals.recall.dump import (
     make_plan,
     run_dump,
 )
+from crawler.evals.recall.hub_links import Links, outbound, read_links
 from crawler.evals.recall.label import (
     LANDING_HUB,
     PAPER_HUB,
@@ -54,7 +58,7 @@ from crawler.guard import load_safety
 from crawler.lexicon import load_lexicon
 from crawler.netsafe import SafeClient, SafeResponse
 from crawler.probe import RobotsCache
-from crawler.sample import Page
+from crawler.sample import read_page
 from crawler.slots import HostSlots
 
 LEX = load_lexicon()
@@ -850,8 +854,14 @@ def test_a_hub_that_is_not_a_web_page_has_nothing_to_harvest(world: World) -> No
 
 
 def test_every_hop_1_page_of_a_hub_is_recorded_however_many_there_are(
-    world: World,
+    world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Parsed here and not in a process each: 60 process starts would take half a minute.
+    monkeypatch.setattr(
+        dump_module,
+        "read_links",
+        lambda response, own: outbound(read_page(response).links, own),
+    )
     seed_hub_labels(world)
     serve_hubs(world)
     more = [
@@ -1207,16 +1217,53 @@ def test_a_compressed_hub_page_that_fills_memory_is_refused_whole(
 def test_a_page_of_too_many_tags_is_refused_before_it_is_parsed(
     world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    def parsed(_response: object) -> None:
+    def parsed(_response: object, _own: str) -> None:
         raise AssertionError("parsed a page over the tag limit")
 
     monkeypatch.setattr(dump_module, "HUB_MAX_TAGS", 1000)
-    monkeypatch.setattr(dump_module, "read_page", parsed)
+    monkeypatch.setattr(dump_module, "read_links", parsed)
     world.web.add(LABELLED_HUB, b"<b>" * 1001, **{"content-type": "text/html"})
     hub = SelectedHub("sat", LABELLED_HUB, "e1_label", 1)
     recorded = asyncio.run(dump_module.record_hub(world.safe, RobotsCache(), hub, T0))
     assert (recorded.outcome, recorded.links) == ("unreachable", ())
     assert "1001 tags, refused" in caplog.text
+
+
+def test_a_page_that_stalls_the_parser_is_stopped_and_refused(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Each unclosed link holds all that follow, so the parse time grows with the square
+    # of the size: 1 MB takes minutes.
+    body = b"<a href=/x.pdf>" * (2**20 // 15)
+    monkeypatch.setattr(dump_module, "read_links", partial(read_links, timeout_s=2.0))
+    world.web.add(LABELLED_HUB, body, **{"content-type": "text/html"})
+    hub = SelectedHub("sat", LABELLED_HUB, "e1_label", 1)
+    started = time.monotonic()
+    recorded = asyncio.run(dump_module.record_hub(world.safe, RobotsCache(), hub, T0))
+    assert time.monotonic() - started < 20
+    assert (recorded.outcome, recorded.links) == ("unreachable", ())
+    assert "not parsed in 2 s, refused" in caplog.text
+    assert multiprocessing.active_children() == []
+
+
+def test_a_parser_process_that_dies_refuses_the_page(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Killed from outside, as the system does when memory runs out.
+    def kill_children() -> None:
+        while not (children := multiprocessing.active_children()):
+            time.sleep(0.01)
+        for child in children:
+            child.kill()
+
+    body = b"<a href=/x.pdf>" * (2**20 // 15)
+    world.web.add(LABELLED_HUB, body, **{"content-type": "text/html"})
+    hub = SelectedHub("sat", LABELLED_HUB, "e1_label", 1)
+    killer = threading.Thread(target=kill_children, daemon=True)
+    killer.start()
+    recorded = asyncio.run(dump_module.record_hub(world.safe, RobotsCache(), hub, T0))
+    assert recorded.outcome == "unreachable"
+    assert "the parser process died, refused" in caplog.text
 
 
 class Overlap:
@@ -1239,7 +1286,7 @@ def test_large_pages_of_different_hosts_are_read_and_parsed_one_at_a_time(
 ) -> None:
     hosts = ["a.example", "b.example", "c.example"]
     small, large, parsing = Overlap(), Overlap(), Overlap()
-    get, read_page = world.safe.get, dump_module.read_page
+    get, read_links = world.safe.get, dump_module.read_links
 
     async def counted_get(url: str, **options: Any) -> SafeResponse:
         if urlsplit(url).path != "/hub":
@@ -1248,13 +1295,13 @@ def test_large_pages_of_different_hosts_are_read_and_parsed_one_at_a_time(
             await asyncio.sleep(0.02)
             return await get(url, **options)
 
-    def counted_parse(response: SafeResponse) -> Page:
+    def counted_parse(response: SafeResponse, own: str) -> Links:
         with parsing:
             time.sleep(0.02)
-            return read_page(response)
+            return read_links(response, own)
 
     monkeypatch.setattr(world.safe, "get", counted_get)
-    monkeypatch.setattr(dump_module, "read_page", counted_parse)
+    monkeypatch.setattr(dump_module, "read_links", counted_parse)
     filler = b"<p>" + b"x" * HUB_PARALLEL_BYTES + b"</p>"
     for host in hosts:
         link = f'<a href="https://{host}/sat-practice-test.pdf">Practice Test</a>'

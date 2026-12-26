@@ -65,6 +65,10 @@ HUB_PARALLEL_BYTES = 4 * 1024 * 1024
 # alone do not bound it: 100 MB of "<b>" would need about 20 GB. A 100 MB list of
 # ordinary links has 5.9 million and needs 4.3 GB.
 HUB_MAX_TAGS = 6_000_000
+# Time to parse a hub page: 30 s, plus 3 s per MB. A 100 MB list of links took 117 s
+# (measured 2026-12-26, on a machine that was also doing other work).
+HUB_PARSE_BASE_S = 30.0
+HUB_PARSE_S_PER_MB = 3.0
 SAMPLE_RETRIES = 1
 TERMS_TIMEOUT_S = 10.0
 TERMS_RETRIES = 1

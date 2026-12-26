@@ -337,8 +337,9 @@ regression on the others.
 - **FR-005**: The project MUST hold a hub set. Each hub records its outbound links,
   anchor text, status code and the exam files a person expects from it. The expected
   files are kept apart from the recorded page, and a refresh MUST NOT change them.
-  A hub page is read whole. One that does not finish in time, or passes 100 MB
-  uncompressed or 6 million tags, is recorded as unreachable, never as a partial page.
+  A hub page is read whole. One that is not read or not parsed in time, or passes
+  100 MB uncompressed or 6 million tags, is recorded as unreachable, never as a partial
+  page.
   Pages near the limit MUST NOT be held in memory at the same time.
 - **FR-005a**: The hub set MUST be drawn from E1's confirmed `hub` labels: up to 5 hubs
   per catalog exam, taken by best rank across queries and providers. The two College
