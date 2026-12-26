@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crawler eval label</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 0 auto; max-width: 1100px; padding: 1rem; }
+  header { position: sticky; top: 0; background: Canvas; padding: .5rem 0; border-bottom: 1px solid #8884; z-index: 1; }
+  header .row { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+  select, button { font: inherit; padding: .3rem .7rem; }
+  .item { display: grid; grid-template-columns: 1fr auto; gap: .3rem 1rem; padding: .6rem 0; border-bottom: 1px solid #8883; }
+  .title { font-weight: 600; overflow-wrap: anywhere; }
+  .url { font-size: .85rem; opacity: .75; overflow-wrap: anywhere; }
+  .meta { font-size: .75rem; opacity: .6; }
+  .choices { display: flex; gap: .25rem; align-items: start; }
+  .choices button { border: 1px solid #8886; background: transparent; border-radius: 4px; cursor: pointer; }
+  .choices button.on { background: #2b7de9; color: #fff; border-color: #2b7de9; }
+  .choices button.on.corrected { background: #d9822b; border-color: #d9822b; }
+  .choices button.skip.on { background: #888; border-color: #888; }
+  #save { background: #2b7de9; color: #fff; border: 0; border-radius: 4px; }
+  #save:disabled { opacity: .5; }
+  #msg { min-height: 1.2em; }
+  #msg.err { color: #c0392b; }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <strong>Confirm labels</strong>
+    <label>Exam <select id="exam"></select></label>
+    <label>Suggested <select id="sug">
+      <option value="">any</option><option>exam_file</option><option>hub</option><option>irrelevant</option>
+    </select></label>
+    <span id="count"></span>
+    <button id="save">Save page and show next</button>
+  </div>
+  <div id="msg"></div>
+</header>
+<main id="list"></main>
+<script nonce="__NONCE__">
+"use strict";
+const TOKEN = "__TOKEN__";
+const PAGE = 25;
+const VALUES = ["exam_file", "hub", "irrelevant"];
+let all = [];           // every unconfirmed label the server sent
+const done = new Set(); // keys confirmed in this session
+const skipped = new Set(); // keys left for later; shown again after a reload
+const choice = new Map(); // key -> chosen value, or null to skip
+
+const key = (x) => x.exam + "\n" + x.url;
+const $ = (id) => document.getElementById(id);
+
+function say(text, bad) {
+  $("msg").textContent = text;
+  $("msg").className = bad ? "err" : "";
+}
+
+async function load() {
+  const r = await fetch("/api/items");
+  const data = await r.json();
+  all = data.items;
+  const exams = [...new Set(all.map((x) => x.exam))].sort();
+  const sel = $("exam");
+  sel.replaceChildren(new Option("all", ""));
+  for (const e of exams) sel.append(new Option(e, e));
+  if (data.exam) sel.value = data.exam;
+  render();
+}
+
+function visible() {
+  const e = $("exam").value, s = $("sug").value;
+  return all.filter((x) => !done.has(key(x)) && !skipped.has(key(x)) && (!e || x.exam === e) && (!s || x.suggested === s));
+}
+
+function render() {
+  const rows = visible();
+  $("count").textContent = rows.length + " to confirm (" + done.size + " saved, " + skipped.size + " skipped this session)";
+  const list = $("list");
+  list.replaceChildren();
+  for (const x of rows.slice(0, PAGE)) {
+    const k = key(x);
+    if (!choice.has(k)) choice.set(k, x.suggested);
+    const item = document.createElement("div");
+    item.className = "item";
+    const text = document.createElement("div");
+    const title = document.createElement("div");
+    title.className = "title";
+    title.textContent = x.title || "(no title)";
+    const url = document.createElement("div");
+    url.className = "url";
+    if (/^https?:\/\//i.test(x.url)) {
+      const a = document.createElement("a");
+      a.href = x.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+      a.textContent = x.url;
+      url.append(a);
+    } else {
+      url.textContent = x.url;
+    }
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = x.exam + " · suggested: " + x.suggested;
+    text.append(title, url, meta);
+    const buttons = document.createElement("div");
+    buttons.className = "choices";
+    for (const v of [...VALUES, null]) {
+      const b = document.createElement("button");
+      b.textContent = v === null ? "skip" : v;
+      if (v === null) b.classList.add("skip");
+      b.onclick = () => { choice.set(k, v); paint(buttons, k, x); };
+      buttons.append(b);
+    }
+    paint(buttons, k, x);
+    item.append(text, buttons);
+    list.append(item);
+  }
+  $("save").disabled = rows.length === 0;
+  $("save").textContent = rows.length > PAGE ? "Save page and show next" : "Save page";
+}
+
+function paint(buttons, k, x) {
+  const chosen = choice.get(k);
+  [...buttons.children].forEach((b, i) => {
+    const v = i < VALUES.length ? VALUES[i] : null;
+    b.classList.toggle("on", v === chosen);
+    b.classList.toggle("corrected", v === chosen && v !== null && v !== x.suggested);
+  });
+}
+
+async function save() {
+  const rows = visible().slice(0, PAGE);
+  const answers = rows.filter((x) => choice.get(key(x)) !== null)
+    .map((x) => ({ exam: x.exam, url: x.url, label: choice.get(key(x)) }));
+  const left = rows.filter((x) => choice.get(key(x)) === null);
+  if (answers.length === 0) { left.forEach((x) => skipped.add(key(x))); say("skipped this page"); render(); return; }
+  $("save").disabled = true;
+  const r = await fetch("/api/answers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Token": TOKEN },
+    body: JSON.stringify({ answers }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { say(data.error || ("save failed: " + r.status), true); $("save").disabled = false; return; }
+  for (const a of answers) done.add(a.exam + "\n" + a.url);
+  left.forEach((x) => skipped.add(key(x)));
+  const corrected = answers.filter((a) => a.label !== all.find((x) => key(x) === a.exam + "\n" + a.url).suggested).length;
+  say("saved " + answers.length + " (" + corrected + " corrected)");
+  render();
+  window.scrollTo(0, 0);
+}
+
+$("save").onclick = save;
+$("exam").onchange = render;
+$("sug").onchange = render;
+load().catch((e) => say("could not load: " + e, true));
+</script>
+</body>
+</html>

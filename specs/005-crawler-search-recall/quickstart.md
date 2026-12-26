@@ -77,11 +77,16 @@ uv run crawler eval dump --only hubs
 ```
 
 ```bash
-uv run crawler eval hubs
+uv run crawler eval hubs --export hubs.yaml
 ```
 
-Fill in each hub's expected files in `expected.yaml`. Later refreshes never change that
-file. The College Board paper page lists its PDFs at hop 0,
+Fill in each hub's expected files in `hubs.yaml`, then save them as `expected.yaml`:
+
+```bash
+uv run crawler eval hubs --import hubs.yaml
+```
+
+Later refreshes never change `expected.yaml`. The College Board paper page lists its PDFs at hop 0,
 and the landing page lists them at hop 1.
 
 ### 4. Measure

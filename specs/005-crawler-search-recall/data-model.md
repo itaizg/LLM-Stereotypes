@@ -126,6 +126,8 @@ nothing in approval or the pipeline reads it (research R5).
 | `incomplete_reason` | str \| null | Required when `complete` is false |
 | `crawl_id` | str \| null | Common Crawl crawl id, such as `CC-MAIN-…`. Null for other sources |
 | `candidates` | list[(url, title \| null)] | **Every** URL passing `looks_relevant`, never cut short. Sitemaps and Common Crawl give no titles |
+| `rejected_listed` | int \| null | Distinct URLs `looks_relevant` rejected. Null in a list recorded before the sample existed |
+| `rejected_sample` | list[(url, title \| null)] | Up to 30 of the rejected URLs, those with the lowest SHA-256, so the draw is random and repeatable. Labelled like candidates; never counted as found |
 
 Candidates are labelled like dump hits (HitLabel, keyed by exam and URL), so E1 counts
 them the same way. Brave page-2 dumps stay as SearchDump with `page: 2`, for the page-2

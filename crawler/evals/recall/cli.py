@@ -93,7 +93,22 @@ def register_eval(
     )
     label.add_argument("--port", type=int, default=8765, help="port for --web (0: any)")
 
-    sub.add_parser("hubs", parents=[common], help="select hubs and edit expectations")
+    hubs = sub.add_parser("hubs", parents=[common], help="list the hub set")
+    hub_file = hubs.add_mutually_exclusive_group()
+    hub_file.add_argument(
+        "--export",
+        dest="export_file",
+        type=Path,
+        metavar="FILE",
+        help="write the expected files to FILE for editing (never overwrites)",
+    )
+    hub_file.add_argument(
+        "--import",
+        dest="import_file",
+        type=Path,
+        metavar="FILE",
+        help="check an edited export and save it as expected.yaml",
+    )
 
     e0 = sub.add_parser("e0", parents=[common], help="validator accuracy (E0)")
     e0.add_argument("--online", action="store_true")
@@ -183,9 +198,18 @@ def emit(
 
 def _load_handlers() -> None:
     """Register the commands that exist, importing them only when one runs."""
+    from crawler.evals.recall.dump import handle_dump
     from crawler.evals.recall.e0 import handle_e0
+    from crawler.evals.recall.e1 import handle_e1
+    from crawler.evals.recall.e2 import handle_e2
+    from crawler.evals.recall.label import handle_hubs, handle_label
 
+    HANDLERS.setdefault("dump", handle_dump)
     HANDLERS.setdefault("e0", handle_e0)
+    HANDLERS.setdefault("e1", handle_e1)
+    HANDLERS.setdefault("e2", handle_e2)
+    HANDLERS.setdefault("label", handle_label)
+    HANDLERS.setdefault("hubs", handle_hubs)
 
 
 def _not_built(name: str) -> Handler:

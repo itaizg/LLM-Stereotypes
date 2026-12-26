@@ -54,6 +54,7 @@ PROBE_TIMEOUT_S = 10.0
 PROBE_RETRIES = 2
 SAMPLE_TIMEOUT_S = 30.0
 SAMPLE_PDF_TIMEOUT_S = 60.0
+HUB_TIMEOUT_S = 60.0  # a hub page is read whole, so it gets as long as a PDF
 SAMPLE_RETRIES = 1
 TERMS_TIMEOUT_S = 10.0
 TERMS_RETRIES = 1
@@ -70,6 +71,9 @@ CC_MAX_REQUESTS_PER_RUN = 40
 SITEMAP_MAX_BYTES = 50 * 1024 * 1024  # uncompressed
 SITEMAP_MAX_URLS = 50_000
 SITEMAP_MAX_INDEX_LEVELS = 1
+# Rejected URLs a person labels per site list. With none relevant in 30, the 95%
+# interval for the rule's miss rate ends at 11%; each extra URL costs a person's time.
+REJECTED_SAMPLE_SIZE = 30
 
 # --- context management (constitution "Context management", research R5) -------------
 CONTEXT_WINDOW_TOKENS = 1_000_000
