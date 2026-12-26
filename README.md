@@ -134,7 +134,7 @@ uv sync --extra dev --extra pipeline
 uv run python -m pipeline --help      # catalog, exams, discover, review, fetch, import-decisions, export, ...
 ```
 
-It needs a Postgres (`PIPELINE_DSN`). See `specs/001-exam-data-aggregation/quickstart.md`.
+It needs a Postgres (`PIPELINE_DSN`), prepared once with `python -m pipeline migrate` on the owner login (`PIPELINE_ADMIN_DSN`); [docs/security.md](docs/security.md#database-logins) explains the logins. See `specs/001-exam-data-aggregation/quickstart.md`.
 
 ### Dagster
 

@@ -9,6 +9,9 @@ second eval exits 4 without touching anything.
 The shared host-slot table stays in the real schema on purpose: eval requests to a real
 host must be spaced against real runs' requests, or the eval could push a real run over
 a site's politeness interval.
+
+The database enforces this too: the eval login (``PIPELINE_EVAL_DSN``) has no rights on
+real tables other than that one (pipeline/grants.sql).
 """
 
 from __future__ import annotations
@@ -16,39 +19,44 @@ from __future__ import annotations
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
-
-import psycopg
-from psycopg import sql
-from psycopg.conninfo import make_conninfo
+from datetime import datetime
 
 from crawler.config import RunConfig
 from crawler.memory import NullMemory
 from crawler.runstate import RunState
-from pipeline.store import apply_schema, connect
+from pipeline.store import (
+    EVAL_LOCK,
+    EVAL_SCHEMA,
+    SchemaOutOfDate,
+    Store,
+    apply_schema,
+    connect,
+    empty_schema,
+    has_schema,
+    in_schema,
+    reserve_host_slot,
+)
 
-EVAL_SCHEMA = "crawler_eval"
-EVAL_LOCK = "crawler_eval"
+EVAL_DSN_ENV = "PIPELINE_EVAL_DSN"
 
 
 class EvalBusy(Exception):
     """Another isolated eval holds the lock (the CLI exits 4)."""
 
 
-@dataclass
+@dataclass(frozen=True)
 class IsolatedStore:
-    """The two connections an eval run needs.
+    """What an eval run may touch.
 
-    ``conn`` sees only the ``crawler_eval`` schema. ``slot_conn`` sees the real one, for
-    the shared host-slot limiter.
+    ``db`` sees only the ``crawler_eval`` schema. ``reserve`` books request slots in the
+    real one, for the shared host-slot limiter.
     """
 
-    conn: psycopg.Connection
-    slot_conn: psycopg.Connection
+    db: Store
+    _slots_db: Store
 
-
-def eval_dsn(dsn: str) -> str:
-    """``dsn`` with its search path pinned to the eval schema."""
-    return make_conninfo(dsn, options=f"-c search_path={EVAL_SCHEMA}")
+    def reserve(self, host: str, interval_s: float) -> tuple[float, datetime]:
+        return reserve_host_slot(self._slots_db, host, interval_s)
 
 
 def eval_run_state(config: RunConfig) -> RunState:
@@ -58,33 +66,22 @@ def eval_run_state(config: RunConfig) -> RunState:
     )
 
 
-def _try_lock(conn: psycopg.Connection) -> bool:
-    row = conn.execute(
-        "SELECT pg_try_advisory_lock(hashtext(%s))", (EVAL_LOCK,)
-    ).fetchone()
-    return bool(row and row[0])
-
-
 @contextmanager
 def isolated_eval(dsn: str) -> Generator[IsolatedStore]:
-    """Take the eval lock, reset ``crawler_eval``, and yield the isolated store.
+    """Take the eval lock, empty ``crawler_eval``, and yield the isolated store.
 
-    Raises ``EvalBusy`` before any write when another eval holds the lock.
+    ``dsn`` is the eval login's, which cannot create the schema: ``pipeline migrate``
+    does. Raises ``EvalBusy`` before any write when another eval holds the lock.
     """
-    lock_conn = connect(dsn)
-    try:
-        if not _try_lock(lock_conn):
+    with connect(dsn) as lock_db:  # closing the session releases the advisory lock
+        if not lock_db.try_lock(EVAL_LOCK):
             raise EvalBusy("another eval is running")
-        lock_conn.execute(
-            sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(
-                sql.Identifier(EVAL_SCHEMA)
+        if not has_schema(lock_db, EVAL_SCHEMA):
+            raise SchemaOutOfDate(
+                f"the database has no {EVAL_SCHEMA} schema: set PIPELINE_ADMIN_DSN and "
+                "run `python -m pipeline migrate`"
             )
-        )
-        lock_conn.execute(
-            sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(EVAL_SCHEMA))
-        )
-        with connect(eval_dsn(dsn)) as conn, connect(dsn) as slot_conn:
-            apply_schema(conn)
-            yield IsolatedStore(conn=conn, slot_conn=slot_conn)
-    finally:
-        lock_conn.close()  # closing the session releases the advisory lock
+        empty_schema(lock_db, EVAL_SCHEMA)
+        with connect(in_schema(dsn, EVAL_SCHEMA)) as db, connect(dsn) as slots_db:
+            apply_schema(db)
+            yield IsolatedStore(db, slots_db)

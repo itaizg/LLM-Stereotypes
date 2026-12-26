@@ -18,7 +18,6 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-import psycopg
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from pipeline.manifests import (
@@ -32,6 +31,7 @@ from pipeline.manifests import (
     source_id_for,
     source_origins,
 )
+from pipeline.store import Store
 
 FORMAT = "crawler-decisions/1"
 # Flags a reviewer must acknowledge before a group that carries one can be approved.
@@ -216,43 +216,39 @@ def _evidence(row: MemberRow) -> list[str]:
     return evidence
 
 
-def _member_rows(
-    conn: psycopg.Connection, decision: Decision, *, lock: bool
-) -> dict[str, MemberRow]:
+def _member_rows(db: Store, decision: Decision, *, lock: bool) -> dict[str, MemberRow]:
     """Each member's current row (locked when ``lock``) and the row it was shown at."""
     ids = [m.proposal_id for m in decision.members]
     if lock:
         # The same per-URL lock ``write_proposal`` takes, then the rows themselves, in
         # a fixed order. Reading the current revisions only after both are held means
         # a revision committed while this waited is seen, and the decision is stale.
-        urls = conn.execute(
+        urls = db.all(
             "SELECT DISTINCT normalised_url FROM crawler_proposals "
             "WHERE proposal_id = ANY(%s) ORDER BY 1",
             (ids,),
-        ).fetchall()
+        )
         for (url,) in urls:
-            conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (url,)
-            )
-        conn.execute(
+            db.run("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (url,))
+        db.run(
             "SELECT 1 FROM crawler_proposals WHERE proposal_id = ANY(%s) "
             "ORDER BY proposal_id, revision FOR UPDATE",
             (ids,),
         )
-    current = conn.execute(
+    current = db.all(
         "SELECT proposal_id, max(revision) FROM crawler_proposals "
         "WHERE proposal_id = ANY(%s) GROUP BY proposal_id",
         (ids,),
-    ).fetchall()
+    )
     latest = {str(pid): int(rev) for pid, rev in current}
     rows: dict[str, MemberRow] = {}
     for member in decision.members:
-        shown = conn.execute(
-            "SELECT url, domain, content_hash, validation_status, review_state, "
+        shown = db.one(
+            "SELECT url, domain, content_hash, validation_status, review_state, "  # noqa: S608 - our constants
             f"labels, checks, {GROUP_KEY_SQL} FROM crawler_proposals "
             "WHERE proposal_id = %s AND revision = %s",
             (member.proposal_id, member.revision),
-        ).fetchone()
+        )
         if shown is None or member.proposal_id not in latest:
             continue
         url, domain, digest, status, review_state, labels, checks, key = shown
@@ -272,9 +268,7 @@ def _member_rows(
     return rows
 
 
-def _require_whole_group(
-    conn: psycopg.Connection, run_id: str, decision: Decision
-) -> None:
+def _require_whole_group(db: Store, run_id: str, decision: Decision) -> None:
     """A decision covers every current member of its group, not a subset (FR-026).
 
     Only *missing* members are an error. A listed member that has since left the group
@@ -282,11 +276,11 @@ def _require_whole_group(
     """
     current = {
         str(pid)
-        for (pid,) in conn.execute(
-            f"SELECT DISTINCT proposal_id FROM crawler_proposals "
+        for (pid,) in db.all(
+            f"SELECT DISTINCT proposal_id FROM crawler_proposals "  # noqa: S608 - our constants
             f"WHERE {GROUP_ROWS_WHERE} AND {GROUP_KEY_SQL} = %s",
             (run_id, decision.content_hash),
-        ).fetchall()
+        )
     }
     missing = sorted(current - {m.proposal_id for m in decision.members})
     if missing:
@@ -296,13 +290,11 @@ def _require_whole_group(
         )
 
 
-def validate_against_store(
-    conn: psycopg.Connection, file: DecisionsFile, catalog: Catalog
-) -> None:
+def validate_against_store(db: Store, file: DecisionsFile, catalog: Catalog) -> None:
     """Every rule that needs the store, checked before anything is written."""
     added: set[str] = set()
     for decision in file.decisions:
-        rows = _member_rows(conn, decision, lock=False)
+        rows = _member_rows(db, decision, lock=False)
         where = decision.decision_id
         for member in decision.members:
             row = rows.get(member.proposal_id)
@@ -313,7 +305,7 @@ def validate_against_store(
                 )
             if row.group_key != decision.content_hash:
                 raise DecisionsError(f"{where}: members must share the group's content")
-        _require_whole_group(conn, file.run_id, decision)
+        _require_whole_group(db, file.run_id, decision)
         for member in decision.members:
             row = rows[member.proposal_id]
             if decision.decision == "approve" and row.validation_status != "passed":
@@ -477,11 +469,9 @@ def _events(
     return events
 
 
-def _set_review_state(
-    conn: psycopg.Connection, decision: Decision, state_name: str
-) -> None:
+def _set_review_state(db: Store, decision: Decision, state_name: str) -> None:
     for member in decision.members:
-        conn.execute(
+        db.run(
             "UPDATE crawler_proposals SET review_state = %s "
             "WHERE proposal_id = %s AND revision = %s",
             (state_name, member.proposal_id, member.revision),
@@ -489,15 +479,15 @@ def _set_review_state(
 
 
 def import_one(
-    conn: psycopg.Connection,
+    db: Store,
     ledger: Path,
     catalog: Catalog,
     decision: Decision,
     at: str,
 ) -> str:
     """One decision in one transaction: stale check under row locks, then one block."""
-    with conn.transaction():
-        rows = _member_rows(conn, decision, lock=True)
+    with db.transaction():
+        rows = _member_rows(db, decision, lock=True)
         if any(r.current_revision != r.shown_revision for r in rows.values()) or len(
             rows
         ) != len(decision.members):
@@ -507,26 +497,26 @@ def import_one(
         target = "approved" if decision.decision == "approve" else "rejected"
         sids = [source_id_for(rows[m.proposal_id].url) for m in decision.members]
         if all(_already(state, sid, decision) for sid in sids):
-            _set_review_state(conn, decision, target)
+            _set_review_state(db, decision, target)
             return "unchanged"
         events = _events(state, view, decision, rows)
         append_events(ledger, events, at=at)
-        _set_review_state(conn, decision, target)
+        _set_review_state(db, decision, target)
     return target
 
 
-def reopen_sweep(conn: psycopg.Connection, ledger: Path, at: str) -> int:
+def reopen_sweep(db: Store, ledger: Path, at: str) -> int:
     """Append ``review_reopened`` for each approved source whose content changed."""
     state = replay_ledger(read_ledger(ledger))
     done = {(e.text("source_id"), e.number("to_revision")) for e in state.reopened}
-    rows = conn.execute(
+    rows = db.all(
         "SELECT p.proposal_id, p.revision, p.url, p.content_hash, "
         "p.labels->>'key_status', prev.revision, prev.content_hash, "
         "prev.labels->>'key_status' FROM crawler_proposals p "
         "JOIN crawler_proposals prev ON prev.proposal_id = p.proposal_id "
         "AND prev.revision = p.revision - 1 "
         "WHERE p.labels->'flags' ? 'reopened_after_approval' ORDER BY p.proposal_id"
-    ).fetchall()
+    )
     count = 0
     for pid, revision, url, digest, key, prev_revision, prev_digest, prev_key in rows:
         sid = source_id_for(url)
@@ -561,7 +551,7 @@ def reopen_sweep(conn: psycopg.Connection, ledger: Path, at: str) -> int:
     return count
 
 
-def full_file_sweep(conn: psycopg.Connection, ledger: Path, at: str) -> int:
+def full_file_sweep(db: Store, ledger: Path, at: str) -> int:
     """Split approved crawler groups whose full files differ; return sources reopened.
 
     A group is formed on the sampled content (FR-023a), which covers only part of a
@@ -591,7 +581,7 @@ def full_file_sweep(conn: psycopg.Connection, ledger: Path, at: str) -> int:
             fetched[source.proposal_id] = (sid, record.sha256.removeprefix("sha256:"))
     if not fetched:
         return 0
-    rows = conn.execute(
+    rows = db.all(
         "SELECT p.proposal_id, p.revision, p.run_id, p.content_hash "
         "FROM crawler_proposals p WHERE p.proposal_id = ANY(%s) "
         "AND p.review_state = 'approved' AND p.full_file_sha256 IS NULL "
@@ -599,7 +589,7 @@ def full_file_sweep(conn: psycopg.Connection, ledger: Path, at: str) -> int:
         "FROM crawler_proposals q WHERE q.proposal_id = p.proposal_id) "
         "ORDER BY p.proposal_id",
         (list(fetched),),
-    ).fetchall()
+    )
     groups: dict[tuple[str, str], list[tuple[str, int]]] = {}
     for pid, revision, run_id, digest in rows:
         groups.setdefault((str(run_id), str(digest)), []).append(
@@ -610,10 +600,10 @@ def full_file_sweep(conn: psycopg.Connection, ledger: Path, at: str) -> int:
         if len({fetched[pid][1] for pid, _ in members}) < 2:
             continue
         events: list[tuple[str, dict[str, object]]] = []
-        with conn.transaction():
+        with db.transaction():
             for pid, revision in members:
                 sid, digest = fetched[pid]
-                conn.execute(
+                db.run(
                     "UPDATE crawler_proposals SET full_file_sha256 = %s, "
                     "review_state = 'unreviewed' WHERE proposal_id = %s "
                     "AND revision = %s",
@@ -637,7 +627,7 @@ def full_file_sweep(conn: psycopg.Connection, ledger: Path, at: str) -> int:
 
 
 def import_decisions(
-    conn: psycopg.Connection,
+    db: Store,
     ledger: Path,
     catalog: Catalog,
     file: DecisionsFile | None,
@@ -647,10 +637,10 @@ def import_decisions(
     summary = ImportSummary()
     if file is not None:
         state = replay_ledger(read_ledger(ledger))
-        validate_against_store(conn, file, catalog_view(catalog, state))
-    summary.reopened = reopen_sweep(conn, ledger, at)
+        validate_against_store(db, file, catalog_view(catalog, state))
+    summary.reopened = reopen_sweep(db, ledger, at)
     for decision in file.decisions if file is not None else ():
-        outcome = import_one(conn, ledger, catalog, decision, at)
+        outcome = import_one(db, ledger, catalog, decision, at)
         summary.lines.append(f"{decision.decision_id} {outcome}")
         if outcome == "approved":
             summary.approved += 1
@@ -663,7 +653,7 @@ def import_decisions(
     return summary
 
 
-def suspended_sources(conn: psycopg.Connection, state: LedgerState) -> frozenset[str]:
+def suspended_sources(db: Store, state: LedgerState) -> frozenset[str]:
     """Crawler sources with a revision newer than the one approved (FR-021b).
 
     ``pipeline fetch`` skips them as soon as the crawler commits the new revision,
@@ -678,11 +668,11 @@ def suspended_sources(conn: psycopg.Connection, state: LedgerState) -> frozenset
     }
     if not crawler:
         return frozenset()
-    rows = conn.execute(
+    rows = db.all(
         "SELECT proposal_id, max(revision) FROM crawler_proposals "
         "WHERE proposal_id = ANY(%s) GROUP BY proposal_id",
         (list(crawler),),
-    ).fetchall()
+    )
     return frozenset(
         crawler[pid][0]
         for pid, latest in rows
@@ -691,7 +681,7 @@ def suspended_sources(conn: psycopg.Connection, state: LedgerState) -> frozenset
 
 
 def origin_counts(
-    conn: psycopg.Connection, state: LedgerState, catalog: Catalog
+    db: Store, state: LedgerState, catalog: Catalog
 ) -> dict[str, dict[str, dict[str, int]]]:
     """Per exam: official and third-party question and key counts (FR-029).
 
@@ -709,7 +699,7 @@ def origin_counts(
             else "SELECT a.source_id, a.edition_id, count(*) FROM answer_keys k "
             "JOIN artifacts a ON a.sha256 = k.artifact_sha256 GROUP BY 1, 2"
         )
-        for sid, edition_id, n in conn.execute(join).fetchall():
+        for sid, edition_id, n in db.all(join):
             exam = edition_exam.get(str(edition_id), str(edition_id).split("-", 1)[0])
             origin = origins.get(str(sid), "official")
             entry = counts.setdefault(exam, {}).setdefault(

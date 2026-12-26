@@ -11,7 +11,8 @@ These are the scenarios that show the feature works. Behaviour details are in
 - **Lexicon:** `crawler/lexicon.yaml` committed and reviewed for en, he, ko, zh, ja and
   pt.
 - **Environment:** `uv sync --locked --extra dev --extra pipeline --extra crawler`.
-- **Postgres:** a local server, with `PIPELINE_DSN` set (and `PIPELINE_TEST_DSN` for
+- **Postgres:** a local server, prepared with `python -m pipeline migrate`
+  ([logins](../../docs/security.md#database-logins)), with `PIPELINE_DSN` set (and `PIPELINE_TEST_DSN` for
   tests). The memory note `dev-environment-quirks` covers pgserver on this Mac.
 - **Live runs only:** `TAVILY_API_KEY` and/or `BRAVE_API_KEY`, and `ANTHROPIC_API_KEY`.
   `XERJ_URL` is optional (for example `http://localhost:9200` for a local

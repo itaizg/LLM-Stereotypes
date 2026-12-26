@@ -8,8 +8,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import psycopg
 import pytest
+from probe_store import ProbeStore
 from psycopg import sql
 
 from pipeline.acquire import review, run_catalog
@@ -236,7 +236,7 @@ class TestCatalogValidation:
     )
     def test_a_failed_validation_writes_nothing(
         self,
-        db: psycopg.Connection,
+        db: ProbeStore,
         dataset: DatasetBuilder,
         breakage: Callable[[DatasetBuilder], None],
         expected: str,
@@ -285,7 +285,7 @@ class TestCatalogValidation:
         assert any("no paper artifact" in line for line in problems(dataset))
 
 
-def count(conn: psycopg.Connection, table: str) -> int:
+def count(conn: ProbeStore, table: str) -> int:
     row = conn.execute(
         sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table))
     ).fetchone()
@@ -298,7 +298,7 @@ def count(conn: psycopg.Connection, table: str) -> int:
 
 class TestCatalogStage:
     def test_it_writes_the_exams_editions_and_sources(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         summary = run_catalog(db, dataset.catalog_path, dataset.ledger_path)
         assert count(db, "exams") == 6
@@ -308,7 +308,7 @@ class TestCatalogStage:
         assert summary.counts.inserted == 6 + 66 + 72
 
     def test_a_second_run_changes_nothing(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         run_catalog(db, dataset.catalog_path, dataset.ledger_path)
         again = run_catalog(db, dataset.catalog_path, dataset.ledger_path)
@@ -316,7 +316,7 @@ class TestCatalogStage:
         assert "inserted=0 updated=0 deleted=0" in again.line()
 
     def test_ingesting_one_edition_writes_only_that_edition(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         run_catalog(db, dataset.catalog_path, dataset.ledger_path)
         dataset.make_ingested(SAT)
@@ -330,7 +330,7 @@ class TestCatalogStage:
         assert roles == [("key",), ("paper",)]
 
     def test_blocking_an_edition_updates_one_row(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         run_catalog(db, dataset.catalog_path, dataset.ledger_path)
         dataset.edition("csat-2018-main").update(
@@ -342,7 +342,7 @@ class TestCatalogStage:
         ).counts == Counts(updated=1)
 
     def test_the_latest_review_and_fetch_decide_the_source_state(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         source = dataset.add_source(
             "https://sat.exams.test/x.pdf", SAT, "paper", fetched=b"%PDF one"
@@ -359,7 +359,7 @@ class TestCatalogStage:
         assert count(db, "artifacts") == 0  # a rejected source yields no artifact
 
     def test_one_key_file_can_serve_two_editions(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         key = dataset.add_source(
             "https://sat.exams.test/keys.pdf", SAT, "key", fetched=b"%PDF shared key"
@@ -376,7 +376,7 @@ class TestCatalogStage:
         ).fetchone() == (1,)
 
     def test_changed_content_at_the_same_url_keeps_both_files(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         source = dataset.add_source(
             "https://sat.exams.test/p.pdf", SAT, "paper", fetched=b"%PDF version one"
@@ -387,7 +387,7 @@ class TestCatalogStage:
         assert count(db, "artifacts") == 2
 
     def test_an_official_english_version_adds_an_artifact_not_an_edition(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         run_catalog(db, dataset.catalog_path, dataset.ledger_path)
         dataset.add_source(
@@ -399,7 +399,7 @@ class TestCatalogStage:
         assert db.execute("SELECT role FROM artifacts").fetchall() == [("english",)]
 
     def test_a_provincial_paper_is_just_another_edition(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         extra = dict(dataset.edition("gaokao-2020-main"))
         extra.update({"edition_id": "gaokao-2020-beijing", "sitting": "beijing"})
@@ -412,7 +412,7 @@ class TestCatalogStage:
         ).fetchone() == (66,)
 
     def test_a_duplicate_ledger_seq_is_refused_before_anything_is_written(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         lines = dataset.ledger_path.read_text(encoding="utf-8").splitlines()
         dataset.ledger_path.write_text(
@@ -711,7 +711,7 @@ class TestCatalogView:
         assert (exam.name, exam.added_by) == ("Hand-written name", None)
 
     def test_view_run_catalog_writes_the_new_exam(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         add_crawler_exam(dataset)
         run_catalog(db, dataset.catalog_path, dataset.ledger_path)
@@ -740,7 +740,7 @@ class TestCatalogView:
         assert "vestibular_x" in capsys.readouterr().out.splitlines()
 
     def test_view_reopened_sources_mark_questions_for_reprocessing(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         from pipeline.acquire import mark_reprocess
         from pipeline.manifests import append_event

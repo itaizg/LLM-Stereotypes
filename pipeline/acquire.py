@@ -21,7 +21,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-import psycopg
 
 from pipeline.blobs import BlobStore
 from pipeline.manifests import (
@@ -44,7 +43,7 @@ from pipeline.manifests import (
     source_id_for,
     validate_catalog,
 )
-from pipeline.store import Counts, StageSummary, apply_schema, reconcile
+from pipeline.store import Counts, StageSummary, Store, reconcile, require_schema
 from pipeline.web import Clock, Fetched, Fetcher, HostLedger, extract_links
 
 __all__ = [
@@ -74,15 +73,13 @@ def _evidence_json(item: EvidenceItem) -> dict[str, str]:
     return body
 
 
-def run_catalog(
-    conn: psycopg.Connection, catalog_path: Path, ledger_path: Path
-) -> StageSummary:
+def run_catalog(db: Store, catalog_path: Path, ledger_path: Path) -> StageSummary:
     """Validate, then reconcile exams, editions, sources, and artifacts.
 
     Validation runs first and writes nothing on failure. The reconcile runs in
     one transaction, so the catalog tables are all old or all new.
     """
-    apply_schema(conn)
+    require_schema(db)
     state = replay_ledger(read_ledger(ledger_path))
     # catalog.yaml plus exams and domains added by approved crawler decisions
     # (spec 003).
@@ -141,19 +138,19 @@ def run_catalog(
     artifacts = artifact_rows(state)
 
     counts = Counts()
-    with conn.transaction():
+    with db.transaction():
         for table, key, rows in (
             ("exams", ["exam_id"], exams),
             ("exam_editions", ["edition_id"], editions),
             ("sources", ["source_id"], sources),
             ("artifacts", ["sha256", "edition_id"], artifacts),
         ):
-            counts += reconcile(conn, table, key=key, scope={}, rows=rows)
-        mark_reprocess(conn, state)
+            counts += reconcile(db, table, key=key, scope={}, rows=rows)
+        mark_reprocess(db, state)
     return StageSummary("catalog", editions=len(catalog.editions), counts=counts)
 
 
-def mark_reprocess(conn: psycopg.Connection, state: LedgerState) -> int:
+def mark_reprocess(db: Store, state: LedgerState) -> int:
     """Flag every question and key from a reopened source for reprocessing (FR-021b).
 
     A ``review_reopened`` event names the source; its fetched files name the questions
@@ -172,12 +169,11 @@ def mark_reprocess(conn: psycopg.Connection, state: LedgerState) -> int:
         return 0
     flagged = 0
     for table in ("questions", "answer_keys"):
-        cursor = conn.execute(
-            f"UPDATE {table} SET needs_reprocess = true "
+        flagged += db.run(
+            f"UPDATE {table} SET needs_reprocess = true "  # noqa: S608 - the names above
             "WHERE artifact_sha256 = ANY(%s) AND NOT needs_reprocess",
             (hashes,),
         )
-        flagged += cursor.rowcount
     return flagged
 
 

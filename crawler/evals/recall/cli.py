@@ -22,6 +22,7 @@ from pydantic import ValidationError
 
 from crawler.evals.recall.isolate import EvalBusy
 from crawler.evals.recall.recordings import DUMPS_DIR, RecordingError
+from pipeline.store import SchemaOutOfDate
 
 REPO = Path(__file__).resolve().parents[3]
 RESULTS = REPO / "results" / "crawler" / "evals"
@@ -242,7 +243,7 @@ def run_eval(
     except EvalBusy as error:
         print(f"crawler eval {name}: {error}; nothing was touched", file=sys.stderr)
         return EXIT_BUSY
-    except (Precondition, RecordingError, ValidationError) as error:
+    except (Precondition, RecordingError, SchemaOutOfDate, ValidationError) as error:
         print(f"crawler eval {name}: {error}", file=sys.stderr)
         return EXIT_PRECONDITION
     except Regression as error:

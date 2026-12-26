@@ -6,9 +6,9 @@ import json
 import re
 from typing import Any
 
-import psycopg
 import pytest
 from crawler_fakes import add_proposal, add_run
+from probe_store import ProbeStore
 from pydantic import ValidationError
 
 from crawler.review import Group, decision_skeletons, load_groups, merge_choices, render
@@ -18,7 +18,7 @@ RUN_ID = "cr_20261123T101500_a3f9"
 
 
 @pytest.fixture
-def groups(crawler_db: psycopg.Connection) -> list[Group]:
+def groups(crawler_db: ProbeStore) -> list[Group]:
     add_run(crawler_db)
     add_proposal(
         crawler_db, "https://board.test/p.pdf", digest="sha256:g", origin="official"

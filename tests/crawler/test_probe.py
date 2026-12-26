@@ -7,7 +7,6 @@ import dataclasses
 from datetime import timedelta
 from pathlib import Path
 
-import psycopg
 import pytest
 from crawler_fakes import (
     NOW,
@@ -19,6 +18,7 @@ from crawler_fakes import (
     make_services,
     make_state,
 )
+from probe_store import ProbeStore
 
 from crawler.consent import Consent, load_consent
 from crawler.contracts import (
@@ -37,7 +37,7 @@ URL = "https://exams.example/papers/p.pdf"
 
 def probe(
     web: ReplayWeb,
-    conn: psycopg.Connection,
+    conn: ProbeStore,
     state: RunState,
     url: str = URL,
     consent: Consent | None = None,
@@ -53,7 +53,7 @@ def probe(
 
 
 def test_a_reachable_page_passes_and_unlocks_sampling(
-    web: ReplayWeb, crawler_db: psycopg.Connection
+    web: ReplayWeb, crawler_db: ProbeStore
 ) -> None:
     web.add(
         URL,
@@ -73,7 +73,7 @@ def test_a_reachable_page_passes_and_unlocks_sampling(
 
 
 def test_a_disallowed_path_is_blocked_without_requesting_it(
-    web: ReplayWeb, crawler_db: psycopg.Connection
+    web: ReplayWeb, crawler_db: ProbeStore
 ) -> None:
     web.add("https://exams.example/robots.txt", "User-agent: *\nDisallow: /papers/\n")
     web.add(URL, b"secret")
@@ -84,7 +84,7 @@ def test_a_disallowed_path_is_blocked_without_requesting_it(
 
 
 def test_a_redirect_into_a_disallowed_path_is_blocked(
-    web: ReplayWeb, crawler_db: psycopg.Connection
+    web: ReplayWeb, crawler_db: ProbeStore
 ) -> None:
     web.add("https://exams.example/robots.txt", "User-agent: *\nDisallow: /private/\n")
     web.redirect(URL, "https://exams.example/private/p.pdf")
@@ -107,7 +107,7 @@ def test_a_redirect_into_a_disallowed_path_is_blocked(
 )
 def test_signals_and_errors_become_reason_codes(
     web: ReplayWeb,
-    crawler_db: psycopg.Connection,
+    crawler_db: ProbeStore,
     status: int,
     body: bytes,
     reason: ReasonCode,
@@ -118,7 +118,7 @@ def test_signals_and_errors_become_reason_codes(
     assert (result.reachable, result.reason) == (CheckResult.FAILED, reason)
 
 
-def test_the_read_is_bounded(web: ReplayWeb, crawler_db: psycopg.Connection) -> None:
+def test_the_read_is_bounded(web: ReplayWeb, crawler_db: ProbeStore) -> None:
     web.add(URL, b"x" * 200_000)
     result = probe(web, crawler_db, make_state())
     assert isinstance(result, ProbeResult) and result.reachable is CheckResult.PASSED
@@ -147,7 +147,7 @@ def test_the_recheck_policy() -> None:
 
 
 def test_a_permanent_failure_is_refused_without_a_request(
-    web: ReplayWeb, crawler_db: psycopg.Connection
+    web: ReplayWeb, crawler_db: ProbeStore
 ) -> None:
     crawler_db.execute(
         "INSERT INTO crawler_url_status VALUES (%s, 'blocked', 'permanent', 0, %s)",
@@ -160,7 +160,7 @@ def test_a_permanent_failure_is_refused_without_a_request(
 
 
 def test_a_dead_host_is_skipped_unless_refresh(
-    web: ReplayWeb, crawler_db: psycopg.Connection
+    web: ReplayWeb, crawler_db: ProbeStore
 ) -> None:
     state = make_state()
     state.dead_hosts.add("exams.example")
@@ -172,9 +172,7 @@ def test_a_dead_host_is_skipped_unless_refresh(
     assert state.skips == ["dead_host:exams.example"] and web.log == []
 
 
-def test_an_unchanged_file_is_marked_so(
-    web: ReplayWeb, crawler_db: psycopg.Connection
-) -> None:
+def test_an_unchanged_file_is_marked_so(web: ReplayWeb, crawler_db: ProbeStore) -> None:
     crawler_db.execute(
         "INSERT INTO crawler_url_status VALUES (%s, NULL, NULL, 0, %s, 8, %s)",
         (URL, NOW - timedelta(days=30), '"v1"'),
@@ -196,7 +194,7 @@ RESTRICTIVE = (
 
 
 def test_a_site_whose_terms_need_consent_is_never_requested(
-    web: ReplayWeb, crawler_db: psycopg.Connection
+    web: ReplayWeb, crawler_db: ProbeStore
 ) -> None:
     web.add("https://exams.example/terms", RESTRICTIVE)
     web.add(URL, b"%PDF-1.7", headers={"content-type": "application/pdf"})
@@ -213,7 +211,7 @@ def test_a_site_whose_terms_need_consent_is_never_requested(
 
 
 def test_recorded_consent_lets_the_probe_through(
-    web: ReplayWeb, crawler_db: psycopg.Connection
+    web: ReplayWeb, crawler_db: ProbeStore
 ) -> None:
     web.add("https://exams.example/terms", RESTRICTIVE)
     web.add(URL, b"%PDF-1.7", headers={"content-type": "application/pdf"})
@@ -230,7 +228,7 @@ def test_recorded_consent_lets_the_probe_through(
 
 
 def test_a_redirect_to_a_site_that_needs_consent_does_not_pass(
-    web: ReplayWeb, crawler_db: psycopg.Connection
+    web: ReplayWeb, crawler_db: ProbeStore
 ) -> None:
     web.redirect(URL, "https://board.example/papers/p.pdf")
     web.add("https://board.example/papers/p.pdf", b"%PDF-1.7")
@@ -279,7 +277,7 @@ def test_an_approved_url_is_skipped_unless_refresh() -> None:
 
 
 def test_an_approved_url_is_refused_without_a_request(
-    web: ReplayWeb, crawler_db: psycopg.Connection
+    web: ReplayWeb, crawler_db: ProbeStore
 ) -> None:
     add_run(crawler_db)
     add_proposal(crawler_db, URL)
@@ -298,7 +296,7 @@ def test_an_approved_url_is_refused_without_a_request(
 
 
 def test_a_reopened_url_is_checked_again(
-    web: ReplayWeb, crawler_db: psycopg.Connection
+    web: ReplayWeb, crawler_db: ProbeStore
 ) -> None:
     """Only the current revision counts: a newer unreviewed one is not approved."""
     add_run(crawler_db)

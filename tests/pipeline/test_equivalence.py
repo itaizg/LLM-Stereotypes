@@ -15,8 +15,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import psycopg
 import pytest
+from probe_store import probe
 from psycopg import sql
 
 import pipeline.__main__ as cli
@@ -72,7 +72,7 @@ def _events(ledger: Path) -> Counter[str]:
 
 def _row_counts(dsn: str) -> dict[str, int]:
     counts: dict[str, int] = {}
-    with psycopg.connect(dsn, autocommit=True) as conn:
+    with probe(dsn) as conn:
         tables = [
             row[0]
             for row in conn.execute(

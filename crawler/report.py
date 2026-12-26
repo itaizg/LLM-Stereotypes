@@ -25,11 +25,10 @@ from pathlib import Path
 from string import Template
 from typing import Any
 
-import psycopg
-
 from crawler.contracts import ReasonCode, redact_url
 from crawler.graph import NOT_FAILURES
 from crawler.review import _e, _is_inert_flag, _link, _sha256
+from pipeline.store import Store
 
 # What each code means for the maintainer, in a sentence. A test keeps it complete.
 REASON_TEXT: Mapping[str, str] = {
@@ -123,22 +122,22 @@ class Steps:
     output_tokens: int = 0
 
 
-def load_run(conn: psycopg.Connection, run_id: str) -> RunRecord:
-    row = conn.execute(
+def load_run(db: Store, run_id: str) -> RunRecord:
+    row = db.one(
         "SELECT config, approved_by, started_at, ended_at FROM crawler_runs "
         "WHERE run_id = %s",
         (run_id,),
-    ).fetchone()
+    )
     if row is None:
         return RunRecord()
     config, approved_by, started_at, ended_at = row
-    proposals = conn.execute(
+    proposals = db.all(
         "SELECT url, domain, validation_status, reason, review_state, checks, labels "
         "FROM crawler_proposals WHERE run_id = %s "
         "AND review_state <> 'stale_superseded' "
         "ORDER BY validation_status DESC, reason NULLS FIRST, domain, url",
         (run_id,),
-    ).fetchall()
+    )
     return RunRecord(
         budget=(config or {}).get("budget", {}),
         approved_by=approved_by,

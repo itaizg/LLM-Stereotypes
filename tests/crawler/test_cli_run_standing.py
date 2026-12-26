@@ -13,6 +13,7 @@ import psycopg
 import pytest
 from crawler_fakes import FakeClassifier, FakeDetector, FakeResolver, VirtualClock
 from langchain_core.messages import BaseMessage
+from probe_store import probe
 from test_crawler_cli import NOW, SECRET, Done
 
 from crawler import approval, cli
@@ -80,7 +81,7 @@ def standing(env: Mapping[str, str], factory: cli.Factory, *extra: str) -> int:
 
 def approve(dsn: str, by: str = "someone-else") -> str:
     config = RunConfig.model_validate({"run_id": RUN_ID})
-    with psycopg.connect(dsn, autocommit=True) as conn:
+    with probe(dsn) as conn:
         return approval.create(conn, config, by, NOW).approval_id
 
 
@@ -113,7 +114,7 @@ def test_a_busy_lock_exits_four_and_writes_no_row(
     env: dict[str, str], results: Path
 ) -> None:
     approve(env["PIPELINE_DSN"])
-    with psycopg.connect(env["PIPELINE_DSN"], autocommit=True) as holder:
+    with probe(env["PIPELINE_DSN"]) as holder:
         holder.execute("SELECT pg_advisory_lock(hashtext('crawler.run'))")
         assert standing(env, build(never)) == 4
     assert rows(env["PIPELINE_DSN"]) == []

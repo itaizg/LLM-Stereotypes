@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 
-import psycopg
 from crawler_fakes import NOW, FakeResolver, VirtualClock, make_services, make_state
+from probe_store import ProbeStore
 
 from crawler.contracts import (
     CheckResult,
@@ -83,7 +83,7 @@ def sampled(
 
 
 def write(
-    conn: psycopg.Connection, state: RunState, **args: object
+    conn: ProbeStore, state: RunState, **args: object
 ) -> HandoffTicket | ToolError:
     async def go() -> HandoffTicket | ToolError:
         import httpx
@@ -98,14 +98,14 @@ def write(
     return asyncio.run(go())
 
 
-def rows(conn: psycopg.Connection) -> list[tuple[int, str, str]]:
+def rows(conn: ProbeStore) -> list[tuple[int, str, str]]:
     return conn.execute(
         "SELECT revision, validation_status, review_state FROM crawler_proposals "
         "ORDER BY revision"
     ).fetchall()
 
 
-def ready(conn: psycopg.Connection) -> RunState:
+def ready(conn: ProbeStore) -> RunState:
     conn.execute(
         "INSERT INTO crawler_runs (run_id, config, approved_by, approved_at, status, "
         "started_at) VALUES ('cr_20261123T101500_a3f9', '{}', 't', now(), 'running', "
@@ -118,7 +118,7 @@ def ready(conn: psycopg.Connection) -> RunState:
 
 
 def test_revision_one_and_its_ticket_are_written_together(
-    crawler_db: psycopg.Connection,
+    crawler_db: ProbeStore,
 ) -> None:
     state = ready(crawler_db)
     ticket = write(crawler_db, state)
@@ -130,14 +130,14 @@ def test_revision_one_and_its_ticket_are_written_together(
     assert count == (1,)
 
 
-def test_a_retry_returns_the_existing_ticket(crawler_db: psycopg.Connection) -> None:
+def test_a_retry_returns_the_existing_ticket(crawler_db: ProbeStore) -> None:
     state = ready(crawler_db)
     first = write(crawler_db, state)
     again = write(crawler_db, state)
     assert first == again and len(rows(crawler_db)) == 1
 
 
-def test_a_confidence_shift_is_not_material(crawler_db: psycopg.Connection) -> None:
+def test_a_confidence_shift_is_not_material(crawler_db: ProbeStore) -> None:
     state = ready(crawler_db)
     write(crawler_db, state)
     sampled(state, confidence=0.75, observed_offset_s=60)
@@ -146,7 +146,7 @@ def test_a_confidence_shift_is_not_material(crawler_db: psycopg.Connection) -> N
 
 
 def test_a_material_change_writes_the_next_revision(
-    crawler_db: psycopg.Connection,
+    crawler_db: ProbeStore,
 ) -> None:
     state = ready(crawler_db)
     write(crawler_db, state)
@@ -159,7 +159,7 @@ def test_a_material_change_writes_the_next_revision(
     ]
 
 
-def test_a_changed_reason_is_material(crawler_db: psycopg.Connection) -> None:
+def test_a_changed_reason_is_material(crawler_db: ProbeStore) -> None:
     state = ready(crawler_db)
     probed(state, ok=False, reason=ReasonCode.TIMEOUT)
     write(crawler_db, state)
@@ -171,7 +171,7 @@ def test_a_changed_reason_is_material(crawler_db: psycopg.Connection) -> None:
     assert reasons == [("timeout",), ("blocked",)]
 
 
-def test_an_older_observation_writes_nothing(crawler_db: psycopg.Connection) -> None:
+def test_an_older_observation_writes_nothing(crawler_db: ProbeStore) -> None:
     state = ready(crawler_db)
     sampled(state, observed_offset_s=600)
     write(crawler_db, state)
@@ -183,7 +183,7 @@ def test_an_older_observation_writes_nothing(crawler_db: psycopg.Connection) -> 
 
 
 def test_a_change_to_an_approved_source_reopens_it(
-    crawler_db: psycopg.Connection,
+    crawler_db: ProbeStore,
 ) -> None:
     state = ready(crawler_db)
     write(crawler_db, state)
@@ -195,7 +195,7 @@ def test_a_change_to_an_approved_source_reopens_it(
 
 
 def test_the_recheck_record_is_kept_on_every_call(
-    crawler_db: psycopg.Connection,
+    crawler_db: ProbeStore,
 ) -> None:
     state = ready(crawler_db)
     probed(state, ok=False, reason=ReasonCode.TIMEOUT)
@@ -216,7 +216,7 @@ def test_the_recheck_record_is_kept_on_every_call(
 
 
 def test_unprobed_urls_fail_and_unsampled_ones_are_refused(
-    crawler_db: psycopg.Connection,
+    crawler_db: ProbeStore,
 ) -> None:
     state = ready(crawler_db)
     state.probes.clear()
@@ -230,7 +230,7 @@ def test_unprobed_urls_fail_and_unsampled_ones_are_refused(
     assert isinstance(refused, ToolError) and refused.error is ToolErrorCode.BAD_INPUT
 
 
-def test_a_guessed_exam_name_is_dropped(crawler_db: psycopg.Connection) -> None:
+def test_a_guessed_exam_name_is_dropped(crawler_db: ProbeStore) -> None:
     state = ready(crawler_db)
     ticket = write(crawler_db, state, exam_name_stated="ENEM", exam_year_stated=2024)
     assert isinstance(ticket, HandoffTicket)
@@ -243,7 +243,7 @@ def test_a_guessed_exam_name_is_dropped(crawler_db: psycopg.Connection) -> None:
     )
 
 
-def test_flags_come_from_the_run(crawler_db: psycopg.Connection) -> None:
+def test_flags_come_from_the_run(crawler_db: ProbeStore) -> None:
     state = ready(crawler_db)
     state.terms["exams.example"] = TermsResult(
         domain="exams.example",
@@ -256,7 +256,7 @@ def test_flags_come_from_the_run(crawler_db: psycopg.Connection) -> None:
     assert set(ticket.output.flags) == {"restrictive_terms", "memory_unavailable"}
 
 
-def test_a_failed_mcq_check_records_its_reason(crawler_db: psycopg.Connection) -> None:
+def test_a_failed_mcq_check_records_its_reason(crawler_db: ProbeStore) -> None:
     state = ready(crawler_db)
     sampled(state, mcq=CheckResult.FAILED)
     ticket = write(crawler_db, state)
@@ -265,3 +265,30 @@ def test_a_failed_mcq_check_records_its_reason(crawler_db: psycopg.Connection) -
         "not_mcq_structure",
         "permanent",
     )
+
+
+def test_sql_in_crawled_text_is_stored_as_text(crawler_db: ProbeStore) -> None:
+    """Every crawled value the crawler stores, holding SQL that would drop the table."""
+    hostile = "x'); DROP TABLE crawler_proposals; --"
+    url = "https://exams.example/p.pdf?q=x');DROP TABLE crawler_proposals;--"
+    norm = normalise_url(url)
+    state = ready(crawler_db)
+    state.probes[norm] = state.probes[NORM].model_copy(
+        update={"url": url, "final_url": url, "etag": hostile}
+    )
+    shown = state.samples[NORM]
+    state.samples[norm] = Sampled(
+        shown.result.model_copy(update={"url": url, "title": hostile}),
+        shown.observed_at,
+        normalise(hostile),
+    )
+    state.terms["exams.example"] = TermsResult(
+        domain="exams.example", terms_url=url, excerpt=hostile, restrictive=True
+    )
+    ticket = write(crawler_db, state, url=url, exam_name_stated=hostile)
+    assert isinstance(ticket, HandoffTicket)
+    assert crawler_db.all(
+        "SELECT url, labels->>'exam_name_stated', labels->>'terms_excerpt', "
+        "labels->>'terms_url' FROM crawler_proposals"
+    ) == [(url, hostile, hostile, url)]
+    assert crawler_db.one("SELECT last_etag FROM crawler_url_status") == (hostile,)

@@ -24,9 +24,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 
-import psycopg
-
-from pipeline.store import reserve_host_slot
+from pipeline.store import Store, reserve_host_slot
 from pipeline.web import Clock
 
 Reserve = Callable[[str, float], tuple[float, datetime]]
@@ -35,11 +33,11 @@ LATE_TOLERANCE_S = 1.0
 MAX_REBOOKS = 3
 
 
-def postgres_reserve(conn: psycopg.Connection) -> Reserve:
+def postgres_reserve(db: Store) -> Reserve:
     """A ``Reserve`` over one connection, timed by the database clock."""
 
     def reserve(host: str, interval_s: float) -> tuple[float, datetime]:
-        return reserve_host_slot(conn, host, interval_s)
+        return reserve_host_slot(db, host, interval_s)
 
     return reserve
 
