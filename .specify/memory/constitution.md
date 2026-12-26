@@ -1,10 +1,18 @@
 <!--
 Sync Impact Report
 ==================
-Version change: 1.5.1 → 1.5.2 (DRAFT, for the maintainer to review in the PR)
+Version change: 1.5.2 → 1.6.0 (DRAFT, for the maintainer to review in the PR)
+Bump rationale: MINOR. Adds a mandatory rule under "Project Constraints": logging for evaluation
+  and development scripts. Found when a live `crawler eval dump --only hubs` ran for 16 minutes
+  with no output, so nobody could tell a slow run from a stuck one. The rule is new guidance and
+  no principle or gate is removed or redefined. The existing eval and dev scripts do not all meet
+  it yet; bringing them in line is follow-up work, tracked outside this amendment.
+The 1.5.2 draft below was never ratified and rides in the same PR; 1.6.0 folds it in.
+
+Version change (previous, draft): 1.5.1 → 1.5.2
 Also in this draft: adds the subsection "Untrusted input and unsafe content" under "Constraints for
   agentic work" (spec 003 guardrails, research R16). By this file's convention a new rule is a
-  MINOR change, so the maintainer may prefer to rename this draft 1.6.0 when reviewing.
+  MINOR change, which is why the two drafts are now released together as 1.6.0.
 Bump rationale: PATCH. Clarifies the HITL rule under "Agent loops and termination":
   a standing approval, given in advance by a person, time-limited and bound to the exact
   models and prices, counts as the human approval before spending (spec 004, analysis D2).
@@ -308,6 +316,20 @@ how that claim stays true as the code grows.
 - Device handling: detect MPS → CUDA → CPU at runtime; never hardcode a device. Record
   device and backend in every run manifest.
 - Secrets: environment variables only; never committed, never printed or logged.
+- Logs for evaluation and development scripts (MANDATORY): every evaluation or development
+  script, and every CLI command that fetches, calls a model, records data or runs longer than a
+  few seconds (for example `crawler eval dump`, `record`, `e2`, `e3`), MUST write a log that lets
+  a person who is watching the terminal tell progress from a hang. At minimum it logs: (1) at
+  start, the command, its arguments and the plan or budget it is working to; (2) one line per
+  unit of work (URL, query, file, case) with its outcome and elapsed time; (3) a count against
+  the total (`n of N`) whenever the total is known; (4) every failure, skip or retry, with the
+  reason; (5) at the end, a summary with counts and total elapsed time. While it works it MUST
+  print a line at least every 30 seconds, so silence means a hang. Logs go to stderr and, when
+  the script writes artifacts, also to a log file beside them; stdout stays for the result. Use
+  the standard `logging` module (no new dependency). Logs never contain secrets, keys or page
+  text from the files the pipeline handles (Secrets rule above); log URLs after `redact_url()`.
+  Tests for such a script MUST check, offline, that these lines appear (for example with
+  `caplog`).
 - `legacy/` is preserved untouched and is exempt from Principles I, II, and V.
 
 ## Governance
@@ -327,4 +349,4 @@ how that claim stays true as the code grows.
 - Spec Kit plans (`/speckit-plan`) MUST include a Constitution Check that evaluates the
   design against these principles before implementation begins.
 
-**Version**: 1.5.2 | **Ratified**: 2026-11-03 | **Last Amended**: 2026-11-25
+**Version**: 1.6.0 (DRAFT) | **Ratified**: 2026-11-03 | **Last Amended**: 2026-12-15
