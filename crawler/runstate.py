@@ -20,7 +20,6 @@ from datetime import UTC, datetime
 from typing import Protocol, TypeVar
 
 import httpx
-import psycopg
 
 from crawler.config import RunConfig
 from crawler.consent import Consent, load_consent
@@ -37,20 +36,21 @@ from crawler.lexicon import Lexicon
 from crawler.memory import CrawlerMemory, NullMemory
 from crawler.netsafe import SafeClient
 from crawler.tracing import Tracing
+from pipeline.store import Store
 
 T = TypeVar("T")
 
 
 class Database:
-    """One connection, used from worker threads one call at a time."""
+    """One session, used from worker threads one call at a time."""
 
-    def __init__(self, conn: psycopg.Connection) -> None:
-        self.conn = conn
+    def __init__(self, db: Store) -> None:
+        self._db = db
         self._lock = asyncio.Lock()
 
-    async def call(self, fn: Callable[[psycopg.Connection], T]) -> T:
+    async def call(self, fn: Callable[[Store], T]) -> T:
         async with self._lock:
-            return await asyncio.to_thread(fn, self.conn)
+            return await asyncio.to_thread(fn, self._db)
 
 
 @dataclass(frozen=True)
@@ -198,3 +198,7 @@ class Services:
     detector: LanguageDetector
     safety: Safety = field(default_factory=load_safety)
     consent: Consent = field(default_factory=load_consent)
+
+    async def in_store(self, fn: Callable[[Store], T]) -> T:
+        """Run ``fn`` on the store; tools ask for this, not for the session itself."""
+        return await self.db.call(fn)

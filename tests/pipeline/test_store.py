@@ -15,6 +15,7 @@ import psycopg
 import pytest
 from botocore.exceptions import ClientError
 from botocore.stub import Stubber
+from probe_store import ProbeStore, probe
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
@@ -229,7 +230,7 @@ EXAM_ROW = {
 }
 
 
-def _count(conn: psycopg.Connection, table: str) -> int:
+def _count(conn: ProbeStore, table: str) -> int:
     row = conn.execute(
         sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table))
     ).fetchone()
@@ -239,7 +240,7 @@ def _count(conn: psycopg.Connection, table: str) -> int:
 
 class TestStore:
     def test_apply_schema_adds_host_requests_to_an_older_database(
-        self, db: psycopg.Connection
+        self, db: ProbeStore
     ) -> None:
         db.execute("DROP TABLE host_requests")
         db.execute("DROP TABLE schema_version")  # a store from before spec 003
@@ -247,7 +248,7 @@ class TestStore:
         assert db.execute("SELECT count(*) FROM host_requests").fetchone() == (0,)
         assert apply_schema(db) is False
 
-    def test_host_requests_round_trip_and_upsert(self, db: psycopg.Connection) -> None:
+    def test_host_requests_round_trip_and_upsert(self, db: ProbeStore) -> None:
         record_host_request(db, "a.test", 1_700_000_000.5)
         record_host_request(db, "a.test", 1_700_000_010.25)
         record_host_request(db, "b.test", 1_700_000_001.0)
@@ -256,9 +257,7 @@ class TestStore:
             "b.test": 1_700_000_001.0,
         }
 
-    def test_host_request_time_never_moves_backwards(
-        self, db: psycopg.Connection
-    ) -> None:
+    def test_host_request_time_never_moves_backwards(self, db: ProbeStore) -> None:
         record_host_request(db, "a.test", 1_700_000_100.0)
         record_host_request(db, "a.test", 1_700_000_050.0)  # the clock was set back
         assert load_host_requests(db) == {"a.test": 1_700_000_100.0}
@@ -269,7 +268,7 @@ class TestStore:
             admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
             try:
                 dsn = make_conninfo(test_dsn, options=f"-c search_path={schema}")
-                with psycopg.connect(dsn, autocommit=True) as conn:
+                with probe(dsn) as conn:
                     assert apply_schema(conn) is True
                     assert apply_schema(conn) is False
                     assert _count(conn, "exam_editions") == 0
@@ -282,8 +281,8 @@ class TestStore:
         self, schema_dsn: str
     ) -> None:
         with (
-            psycopg.connect(schema_dsn, autocommit=True) as first,
-            psycopg.connect(schema_dsn, autocommit=True) as second,
+            probe(schema_dsn) as first,
+            probe(schema_dsn) as second,
         ):
             with (
                 write_lock(first),
@@ -294,9 +293,7 @@ class TestStore:
             with write_lock(second):  # released when the first command ends
                 pass
 
-    def test_reconcile_reports_counts_and_is_idempotent(
-        self, db: psycopg.Connection
-    ) -> None:
+    def test_reconcile_reports_counts_and_is_idempotent(self, db: ProbeStore) -> None:
         rows = [
             EXAM_ROW,
             {**EXAM_ROW, "exam_id": "enem", "domains": ["enem.exams.test"]},
@@ -314,9 +311,7 @@ class TestStore:
         ) == Counts(deleted=1)
         assert _count(db, "exams") == 1
 
-    def test_a_failure_midway_leaves_the_scope_unchanged(
-        self, db: psycopg.Connection
-    ) -> None:
+    def test_a_failure_midway_leaves_the_scope_unchanged(self, db: ProbeStore) -> None:
         reconcile(db, "exams", key=["exam_id"], scope={}, rows=[EXAM_ROW])
         bad = [{**EXAM_ROW, "name": "Changed"}, {**EXAM_ROW, "exam_id": "Bogus-Key"}]
         with pytest.raises(psycopg.errors.CheckViolation):
@@ -326,7 +321,7 @@ class TestStore:
         assert _count(db, "exams") == 1
 
     def test_retire_marks_instead_of_deleting_and_unretires(
-        self, db: psycopg.Connection, seed_edition: Callable[..., str]
+        self, db: ProbeStore, seed_edition: Callable[..., str]
     ) -> None:
         edition = seed_edition(db)
 
@@ -371,7 +366,7 @@ class TestStore:
         ).fetchone() == (False,)
 
     def test_insert_if_new_adds_nothing_the_second_time(
-        self, db: psycopg.Connection, seed_edition: Callable[..., str]
+        self, db: ProbeStore, seed_edition: Callable[..., str]
     ) -> None:
         reconcile(db, "exams", key=["exam_id"], scope={}, rows=[EXAM_ROW])
         edition = seed_edition(db, year=2021)
@@ -387,7 +382,7 @@ class TestStore:
         assert insert_if_new(db, "sources", [source]) == 0
 
     def test_sql_injection_payloads_are_stored_and_scoped_as_data(
-        self, db: psycopg.Connection, seed_edition: Callable[..., str]
+        self, db: ProbeStore, seed_edition: Callable[..., str]
     ) -> None:
         edition = seed_edition(db)
         payloads = ["x' OR 1=1 --", "x'); DROP TABLE questions; --"]
@@ -436,9 +431,7 @@ class TestStore:
         assert counts == Counts()
         assert _count(db, "questions") == 2
 
-    def test_unknown_tables_and_columns_are_refused(
-        self, db: psycopg.Connection
-    ) -> None:
+    def test_unknown_tables_and_columns_are_refused(self, db: ProbeStore) -> None:
         with pytest.raises(ValueError, match="unknown table"):
             reconcile(db, "exams; DROP TABLE exams", key=["exam_id"], scope={}, rows=[])
         with pytest.raises(ValueError, match="unknown columns"):
@@ -545,11 +538,11 @@ SAT_EDITION = "sat-2020-main"
 @pytest.fixture
 def cli_env(
     monkeypatch: pytest.MonkeyPatch, schema_dsn: str, tmp_path: Path
-) -> psycopg.Connection:
+) -> ProbeStore:
     """Point the CLI at the per-test schema and a throwaway blob root."""
     monkeypatch.setenv("PIPELINE_DSN", schema_dsn)
     monkeypatch.setenv("PIPELINE_BLOB_ROOT", str(tmp_path / "blobs"))
-    return psycopg.connect(schema_dsn, autocommit=True)
+    return probe(schema_dsn)
 
 
 def run_cli(dataset: DatasetBuilder, *argv: str) -> int:
@@ -569,7 +562,7 @@ def run_cli(dataset: DatasetBuilder, *argv: str) -> int:
 class TestAcquisitionCli:
     def test_catalog_loads_a_valid_catalog(
         self,
-        cli_env: psycopg.Connection,
+        cli_env: ProbeStore,
         dataset: DatasetBuilder,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
@@ -580,7 +573,7 @@ class TestAcquisitionCli:
 
     def test_catalog_refuses_an_invalid_catalog_and_writes_nothing(
         self,
-        cli_env: psycopg.Connection,
+        cli_env: ProbeStore,
         dataset: DatasetBuilder,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
@@ -593,12 +586,12 @@ class TestAcquisitionCli:
 
     def test_a_second_writer_exits_4_and_writes_nothing(
         self,
-        cli_env: psycopg.Connection,
+        cli_env: ProbeStore,
         schema_dsn: str,
         dataset: DatasetBuilder,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        with psycopg.connect(schema_dsn, autocommit=True) as holder, write_lock(holder):
+        with probe(schema_dsn) as holder, write_lock(holder):
             assert run_cli(dataset, "catalog") == cli.EXIT_LOCKED
         assert "another pipeline command is running" in capsys.readouterr().err
         assert cli_env.execute("SELECT count(*) FROM exam_editions").fetchone() == (0,)
@@ -611,7 +604,7 @@ class TestAcquisitionCli:
 
     def test_review_shows_the_candidate_then_records_the_decision(
         self,
-        cli_env: psycopg.Connection,
+        cli_env: ProbeStore,
         dataset: DatasetBuilder,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
@@ -642,7 +635,7 @@ class TestAcquisitionCli:
         ],
     )
     def test_review_with_bad_arguments_is_a_usage_error(
-        self, cli_env: psycopg.Connection, dataset: DatasetBuilder, extra: list[str]
+        self, cli_env: ProbeStore, dataset: DatasetBuilder, extra: list[str]
     ) -> None:
         source = dataset.add_source(
             "https://sat.exams.test/c.pdf", SAT_EDITION, "paper", approve=False
@@ -650,7 +643,7 @@ class TestAcquisitionCli:
         assert run_cli(dataset, "review", source, *extra) == cli.EXIT_USAGE
 
     def test_review_of_an_unknown_candidate_is_a_usage_error(
-        self, cli_env: psycopg.Connection, dataset: DatasetBuilder
+        self, cli_env: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         assert run_cli(dataset, "review", "src_nope", "--reject", "--reason", "x") == (
             cli.EXIT_USAGE
@@ -658,7 +651,7 @@ class TestAcquisitionCli:
 
     def test_discover_add_url_needs_an_edition_and_is_idempotent(
         self,
-        cli_env: psycopg.Connection,
+        cli_env: ProbeStore,
         dataset: DatasetBuilder,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
@@ -671,7 +664,7 @@ class TestAcquisitionCli:
         assert "already known" in capsys.readouterr().out
 
     def test_fetch_of_an_unknown_candidate_is_a_usage_error(
-        self, cli_env: psycopg.Connection, dataset: DatasetBuilder
+        self, cli_env: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         assert run_cli(dataset, "fetch", "src_nope") == cli.EXIT_USAGE
 
@@ -681,7 +674,7 @@ class TestAcquisitionCli:
 SCHEMA_V2 = Path(__file__).parent / "fixtures" / "schema_v2.sql"
 
 
-def _shape(conn: psycopg.Connection) -> dict[str, object]:
+def _shape(conn: ProbeStore) -> dict[str, object]:
     """Tables, columns and CHECK constraints of the connection's schema."""
     columns = conn.execute(
         "SELECT table_name, column_name, data_type, is_nullable, column_default "
@@ -697,14 +690,14 @@ def _shape(conn: psycopg.Connection) -> dict[str, object]:
 
 
 @pytest.fixture
-def v2_store(test_dsn: str) -> Generator[psycopg.Connection]:
+def v2_store(test_dsn: str) -> Generator[ProbeStore]:
     """A fresh schema holding the spec 002 store, as existing databases do."""
     schema = f"t_{uuid.uuid4().hex}"
     with psycopg.connect(test_dsn, autocommit=True) as admin:
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
         try:
             dsn = make_conninfo(test_dsn, options=f"-c search_path={schema}")
-            with psycopg.connect(dsn, autocommit=True) as conn:
+            with probe(dsn) as conn:
                 conn.execute(
                     cast("LiteralString", SCHEMA_V2.read_text(encoding="utf-8"))
                 )
@@ -717,20 +710,18 @@ def v2_store(test_dsn: str) -> Generator[psycopg.Connection]:
 
 class TestSchemaVersion3:
     def test_a_spec_002_store_migrates_to_the_fresh_schema(
-        self, v2_store: psycopg.Connection, db: psycopg.Connection
+        self, v2_store: ProbeStore, db: ProbeStore
     ) -> None:
         assert schema_version(v2_store) == 0
         assert apply_schema(v2_store) is True
         assert schema_version(v2_store) == SCHEMA_VERSION
         assert _shape(v2_store) == _shape(db)
 
-    def test_a_current_store_is_left_alone(self, db: psycopg.Connection) -> None:
+    def test_a_current_store_is_left_alone(self, db: ProbeStore) -> None:
         assert schema_version(db) == SCHEMA_VERSION
         assert apply_schema(db) is False
 
-    def test_a_version_3_store_migrates_to_the_latest(
-        self, db: psycopg.Connection
-    ) -> None:
+    def test_a_version_3_store_migrates_to_the_latest(self, db: ProbeStore) -> None:
         """Spec 004: a spec 003 store gains the approvals table and approval_id."""
         fresh = _shape(db)
         db.execute("ALTER TABLE crawler_runs DROP COLUMN approval_id")
@@ -741,9 +732,7 @@ class TestSchemaVersion3:
         assert schema_version(db) == SCHEMA_VERSION
         assert _shape(db) == fresh
 
-    def test_a_version_4_store_gains_the_full_file_column(
-        self, db: psycopg.Connection
-    ) -> None:
+    def test_a_version_4_store_gains_the_full_file_column(self, db: ProbeStore) -> None:
         """Spec 003 FR-023b."""
         fresh = _shape(db)
         db.execute("ALTER TABLE crawler_proposals DROP COLUMN full_file_sha256")
@@ -752,9 +741,7 @@ class TestSchemaVersion3:
         assert schema_version(db) == 5
         assert _shape(db) == fresh
 
-    def test_the_migration_keeps_existing_rows(
-        self, v2_store: psycopg.Connection
-    ) -> None:
+    def test_the_migration_keeps_existing_rows(self, v2_store: ProbeStore) -> None:
         v2_store.execute(
             "INSERT INTO host_requests VALUES ('a.test', to_timestamp(1700000000))"
         )
@@ -765,9 +752,7 @@ class TestSchemaVersion3:
         ("exam_id", "ok"),
         [("abc_1", True), ("enem", True), ("Bad-Key", False), ("1abc", False)],
     )
-    def test_the_exam_key_rule(
-        self, db: psycopg.Connection, exam_id: str, ok: bool
-    ) -> None:
+    def test_the_exam_key_rule(self, db: ProbeStore, exam_id: str, ok: bool) -> None:
         row = {**EXAM_ROW, "exam_id": exam_id}
         if ok:
             reconcile(db, "exams", key=["exam_id"], scope={}, rows=[row])
@@ -775,7 +760,7 @@ class TestSchemaVersion3:
             with pytest.raises(psycopg.errors.CheckViolation):
                 reconcile(db, "exams", key=["exam_id"], scope={}, rows=[row])
 
-    def test_crawler_is_a_discovery_method(self, db: psycopg.Connection) -> None:
+    def test_crawler_is_a_discovery_method(self, db: ProbeStore) -> None:
         db.execute(
             "INSERT INTO sources (source_id, url, domain, discovery_method) "
             "VALUES ('src_1', 'https://a.test/p.pdf', 'a.test', 'crawler')"
@@ -789,27 +774,25 @@ class TestHostSlots:
     """spec 003 FR-010, research R6: one atomic reservation per request."""
 
     def test_the_first_slot_is_now_and_the_next_waits_an_interval(
-        self, db: psycopg.Connection
+        self, db: ProbeStore
     ) -> None:
         wait, slot = reserve_host_slot(db, "a.test", 5.0, at_epoch=EPOCH)
         assert (wait, slot.timestamp()) == (0.0, EPOCH)
         wait, slot = reserve_host_slot(db, "a.test", 5.0, at_epoch=EPOCH + 1)
         assert (wait, slot.timestamp()) == (4.0, EPOCH + 5)
 
-    def test_reservations_queue_behind_each_other(self, db: psycopg.Connection) -> None:
+    def test_reservations_queue_behind_each_other(self, db: ProbeStore) -> None:
         slots = [
             reserve_host_slot(db, "a.test", 5.0, at_epoch=EPOCH)[1].timestamp()
             for _ in range(4)
         ]
         assert slots == [EPOCH, EPOCH + 5, EPOCH + 10, EPOCH + 15]
 
-    def test_another_host_is_independent(self, db: psycopg.Connection) -> None:
+    def test_another_host_is_independent(self, db: ProbeStore) -> None:
         reserve_host_slot(db, "a.test", 5.0, at_epoch=EPOCH)
         assert reserve_host_slot(db, "b.test", 5.0, at_epoch=EPOCH)[0] == 0.0
 
-    def test_a_time_far_in_the_future_is_clock_skew(
-        self, db: psycopg.Connection
-    ) -> None:
+    def test_a_time_far_in_the_future_is_clock_skew(self, db: ProbeStore) -> None:
         record_host_request(db, "a.test", EPOCH + 3600)
         wait, _slot = reserve_host_slot(db, "a.test", 5.0, at_epoch=EPOCH)
         assert wait == 5.0
@@ -817,8 +800,8 @@ class TestHostSlots:
     def test_two_connections_never_share_a_slot(self, schema_dsn: str) -> None:
         """Two processes reserving one host in a tight loop, by the database clock."""
         with (
-            psycopg.connect(schema_dsn, autocommit=True) as first,
-            psycopg.connect(schema_dsn, autocommit=True) as second,
+            probe(schema_dsn) as first,
+            probe(schema_dsn) as second,
         ):
             slots = [
                 reserve_host_slot(conn, "a.test", 5.0)[1]
@@ -830,9 +813,7 @@ class TestHostSlots:
         gaps = [(b - a).total_seconds() for a, b in pairwise(ordered)]
         assert all(gap >= 5.0 for gap in gaps)
 
-    def test_the_ledger_asks_for_the_reserved_wait(
-        self, db: psycopg.Connection
-    ) -> None:
+    def test_the_ledger_asks_for_the_reserved_wait(self, db: ProbeStore) -> None:
         now = [EPOCH]
         ledger = PostgresHostLedger(db, lambda: now[0])
         assert ledger.reserve("a.test", 5.0) == 0.0

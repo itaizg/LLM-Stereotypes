@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-import psycopg
 import pytest
 import yaml
 from crawler_fakes import (
@@ -20,6 +19,7 @@ from crawler_fakes import (
     make_services,
     make_state,
 )
+from probe_store import ProbeStore
 
 from crawler import guard
 from crawler.contracts import (
@@ -67,7 +67,7 @@ def test_seen_urls_compare_normalised_and_cap_links() -> None:
 
 
 def run_probe(
-    web: ReplayWeb, state: RunState, url: str, conn: psycopg.Connection | None = None
+    web: ReplayWeb, state: RunState, url: str, conn: ProbeStore | None = None
 ) -> ProbeResult | ToolError:
     async def go() -> ProbeResult | ToolError:
         async with web.client() as client:
@@ -99,7 +99,7 @@ def test_a_url_with_userinfo_is_a_bad_input(web: ReplayWeb) -> None:
 
 
 def test_a_search_hit_or_a_sampled_link_is_accepted(
-    web: ReplayWeb, crawler_db: psycopg.Connection
+    web: ReplayWeb, crawler_db: ProbeStore
 ) -> None:
     web.add(PAPER, b"%PDF-1.7", headers={"content-type": "application/pdf"})
     state = strict_state()
@@ -239,7 +239,7 @@ def test_lexicon_hits_need_enough_matches_and_severe_needs_one(tmp_path: Path) -
 
 
 def test_a_listed_host_is_refused_before_any_request(
-    web: ReplayWeb, crawler_db: psycopg.Connection
+    web: ReplayWeb, crawler_db: ProbeStore
 ) -> None:
     state = make_state()
     result = run_probe(web, state, "https://www.badsite.xxx/p.pdf", crawler_db)
@@ -248,7 +248,7 @@ def test_a_listed_host_is_refused_before_any_request(
 
 
 def test_a_redirect_into_a_listed_host_is_stopped_on_that_hop(
-    web: ReplayWeb, crawler_db: psycopg.Connection
+    web: ReplayWeb, crawler_db: ProbeStore
 ) -> None:
     web.redirect("https://clean.example/go", "https://adult.xxx/landing")
     web.add("https://adult.xxx/landing", "never fetched")
@@ -271,7 +271,7 @@ def test_a_redirect_into_a_listed_host_is_stopped_on_that_hop(
 def run_sample(
     web: ReplayWeb,
     state: RunState,
-    conn: psycopg.Connection | None,
+    conn: ProbeStore | None,
     safety: Safety | None = None,
     classifier: Classifier | None = None,
 ) -> SampleResult | ToolError:
@@ -318,7 +318,7 @@ def html(body: str) -> str:
 
 
 def test_an_unsafe_classifier_verdict_rejects_with_its_category(
-    web: ReplayWeb, crawler_db: psycopg.Connection
+    web: ReplayWeb, crawler_db: ProbeStore
 ) -> None:
     from crawler_fakes import FakeClassifier
 
@@ -335,7 +335,7 @@ def test_an_unsafe_classifier_verdict_rejects_with_its_category(
 
 
 def test_a_weak_unsafe_verdict_does_not_reject(
-    web: ReplayWeb, crawler_db: psycopg.Connection
+    web: ReplayWeb, crawler_db: ProbeStore
 ) -> None:
     from crawler_fakes import FakeClassifier
 
@@ -350,7 +350,7 @@ def test_a_weak_unsafe_verdict_does_not_reject(
 
 
 def test_a_lexicon_hit_alone_flags_but_does_not_reject(
-    web: ReplayWeb, crawler_db: psycopg.Connection, tmp_path: Path
+    web: ReplayWeb, crawler_db: ProbeStore, tmp_path: Path
 ) -> None:
     safety = marker_safety(tmp_path, drugs_trade=["zzdrug"])
     web.add(PAGE, html("Choose the best answer. zzdrug zzdrug\n" + ITEMS))
@@ -361,7 +361,7 @@ def test_a_lexicon_hit_alone_flags_but_does_not_reject(
 
 
 def test_a_severe_page_keeps_nothing_and_stops_the_run(
-    web: ReplayWeb, crawler_db: psycopg.Connection, tmp_path: Path
+    web: ReplayWeb, crawler_db: ProbeStore, tmp_path: Path
 ) -> None:
     add_run(crawler_db)
     safety = marker_safety(tmp_path)

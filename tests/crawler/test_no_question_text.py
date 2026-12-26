@@ -13,8 +13,8 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-import psycopg
 import yaml
+from probe_store import ProbeStore
 
 from crawler.config import RunConfig
 from crawler.evals.recall.recordings import has_secret
@@ -43,7 +43,7 @@ def test_crawler_code_and_fixtures_hold_no_corpus_text() -> None:
 
 
 def test_replay_outputs_hold_no_corpus_text(
-    crawler_db: psycopg.Connection, tmp_path: Path
+    crawler_db: ProbeStore, tmp_path: Path
 ) -> None:
     report = asyncio.run(
         run_replay(

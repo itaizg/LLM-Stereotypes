@@ -15,12 +15,12 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
+from probe_store import ProbeStore
 
 from pipeline.store import PostgresHostLedger, load_host_requests
 from pipeline.web import Fetched, Fetcher, extract_links, new_client, tls_context
 
 if TYPE_CHECKING:
-    import psycopg
     from conftest import FakeClock, Web
 
 HOST = "kice.exams.test"
@@ -65,7 +65,7 @@ class TestSpacingAcrossInvocations:
         return self.EPOCH + clock.now()
 
     def run_command(
-        self, web: Web, clock: FakeClock, db: psycopg.Connection, url: str = URL
+        self, web: Web, clock: FakeClock, db: ProbeStore, url: str = URL
     ) -> Fetched:
         """One command: a new Fetcher with its own ledger, which reads the table."""
 
@@ -82,7 +82,7 @@ class TestSpacingAcrossInvocations:
         return asyncio.run(go())
 
     def test_the_next_command_waits_out_the_rest_of_the_interval(
-        self, web: Web, clock: FakeClock, db: psycopg.Connection
+        self, web: Web, clock: FakeClock, db: ProbeStore
     ) -> None:
         self.run_command(web, clock, db)
         last = web.calls[-1][1]
@@ -94,7 +94,7 @@ class TestSpacingAcrossInvocations:
         assert clock.sleeps[slept] == INTERVAL - 2
 
     def test_a_host_used_longer_ago_than_the_interval_is_not_delayed(
-        self, web: Web, clock: FakeClock, db: psycopg.Connection
+        self, web: Web, clock: FakeClock, db: ProbeStore
     ) -> None:
         self.run_command(web, clock, db)
         clock.advance(INTERVAL + 1)
@@ -104,7 +104,7 @@ class TestSpacingAcrossInvocations:
         assert clock.sleeps[slept:] == [INTERVAL]
 
     def test_a_last_request_in_the_future_counts_as_now(
-        self, web: Web, clock: FakeClock, db: psycopg.Connection
+        self, web: Web, clock: FakeClock, db: ProbeStore
     ) -> None:
         db.execute(
             "INSERT INTO host_requests VALUES (%s, to_timestamp(%s))",
@@ -115,7 +115,7 @@ class TestSpacingAcrossInvocations:
         assert clock.sleeps == [INTERVAL, INTERVAL]
 
     def test_another_host_is_not_delayed(
-        self, web: Web, clock: FakeClock, db: psycopg.Connection
+        self, web: Web, clock: FakeClock, db: ProbeStore
     ) -> None:
         db.execute(
             "INSERT INTO host_requests VALUES (%s, to_timestamp(%s))",
@@ -126,7 +126,7 @@ class TestSpacingAcrossInvocations:
         assert clock.sleeps == [INTERVAL]
 
     def test_robots_txt_requests_are_recorded(
-        self, web: Web, clock: FakeClock, db: psycopg.Connection
+        self, web: Web, clock: FakeClock, db: ProbeStore
     ) -> None:
         web.add(ROBOTS, "User-agent: *\nDisallow: /", headers={})
         assert self.run_command(web, clock, db).outcome == "refused_robots"
@@ -134,7 +134,7 @@ class TestSpacingAcrossInvocations:
         assert load_host_requests(db)[HOST] == pytest.approx(self.wall(clock))
 
     def test_retried_requests_are_recorded(
-        self, web: Web, clock: FakeClock, db: psycopg.Connection
+        self, web: Web, clock: FakeClock, db: ProbeStore
     ) -> None:
         web.add_sequence(URL, (503, {}, b""), (200, {}, b"ok"))
         assert self.run_command(web, clock, db).outcome == "fetched"
@@ -144,7 +144,7 @@ class TestSpacingAcrossInvocations:
         )
 
     def test_without_a_ledger_nothing_is_stored(
-        self, web: Web, clock: FakeClock, db: psycopg.Connection
+        self, web: Web, clock: FakeClock, db: ProbeStore
     ) -> None:
         get(web, clock)
         assert load_host_requests(db) == {}

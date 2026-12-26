@@ -5,20 +5,18 @@ These tests need the loopback Postgres (``PIPELINE_TEST_DSN``) and skip without 
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-
-import psycopg
 import pytest
+from probe_store import probe
 from psycopg import sql
 
 from crawler.config import RunConfig
 from crawler.evals.recall.isolate import (
-    EVAL_SCHEMA,
     EvalBusy,
     eval_run_state,
     isolated_eval,
 )
 from crawler.memory import NullMemory
+from pipeline.store import EVAL_SCHEMA, SchemaOutOfDate, Store
 
 RUN = RunConfig(run_id="cr_20261209T100000_a3f9")
 INSERT = (
@@ -28,63 +26,59 @@ INSERT = (
 )
 
 
-@pytest.fixture(autouse=True)
-def _clean_eval_schema(crawler_dsn: str, test_dsn: str) -> Iterator[None]:
-    yield
-    with psycopg.connect(test_dsn, autocommit=True) as admin:
-        admin.execute(
-            sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(
-                sql.Identifier(EVAL_SCHEMA)
-            )
-        )
+pytestmark = pytest.mark.usefixtures("eval_schema")
 
 
-def count(conn: psycopg.Connection, table: str) -> int:
-    row = conn.execute(
-        sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table))
-    ).fetchone()
+def count(db: Store, table: str) -> int:
+    row = db.one(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table)))
     assert row is not None
     return int(row[0])
 
 
 def test_eval_writes_land_in_the_eval_schema_only(crawler_dsn: str) -> None:
-    with (
-        psycopg.connect(crawler_dsn, autocommit=True) as real,
-        isolated_eval(crawler_dsn) as store,
-    ):
-        store.conn.execute(INSERT)
-        assert count(store.conn, "crawler_url_status") == 1
+    with probe(crawler_dsn) as real, isolated_eval(crawler_dsn) as store:
+        store.db.run(INSERT)
+        assert count(store.db, "crawler_url_status") == 1
         assert count(real, "crawler_url_status") == 0
         assert count(real, "crawler_proposals") == 0
-        schema = store.conn.execute("SELECT current_schema()").fetchone()
-        assert schema is not None and schema[0] == EVAL_SCHEMA
+        assert store.db.one("SELECT current_schema()") == (EVAL_SCHEMA,)
 
 
-def test_slot_connection_uses_the_real_schema(crawler_dsn: str) -> None:
-    with isolated_eval(crawler_dsn) as store:
-        row = store.slot_conn.execute("SELECT current_schema()").fetchone()
-        assert row is not None and row[0] != EVAL_SCHEMA
-        store.slot_conn.execute("SELECT count(*) FROM host_requests")
+def test_slots_are_booked_in_the_real_schema(crawler_dsn: str) -> None:
+    with probe(crawler_dsn) as real, isolated_eval(crawler_dsn) as store:
+        store.reserve("a.example", 5.0)
+        assert count(real, "host_requests") == 1
+        assert count(store.db, "host_requests") == 0
 
 
 def test_each_eval_starts_from_an_empty_schema(crawler_dsn: str) -> None:
     with isolated_eval(crawler_dsn) as store:
-        store.conn.execute(INSERT)
+        store.db.run(INSERT)
     with isolated_eval(crawler_dsn) as store:
-        assert count(store.conn, "crawler_url_status") == 0
+        assert count(store.db, "crawler_url_status") == 0
+
+
+def test_without_the_eval_schema_it_says_to_migrate(crawler_dsn: str) -> None:
+    with probe(crawler_dsn) as admin:
+        admin.execute("DROP SCHEMA crawler_eval CASCADE")
+    with (
+        pytest.raises(SchemaOutOfDate, match="pipeline migrate"),
+        isolated_eval(crawler_dsn),
+    ):
+        pytest.fail("the eval must not start")
 
 
 def test_second_concurrent_eval_is_refused_and_touches_nothing(
     crawler_dsn: str,
 ) -> None:
     with isolated_eval(crawler_dsn) as first:
-        first.conn.execute(INSERT)
+        first.db.run(INSERT)
         with (
             pytest.raises(EvalBusy, match="another eval is running"),
             isolated_eval(crawler_dsn),
         ):
             pytest.fail("the second eval must not start")
-        assert count(first.conn, "crawler_url_status") == 1
+        assert count(first.db, "crawler_url_status") == 1
 
 
 def test_lock_is_released_when_the_eval_ends(crawler_dsn: str) -> None:

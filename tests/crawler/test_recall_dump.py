@@ -577,7 +577,7 @@ def dump_env(tmp_path: Path, domains: int) -> dict[str, str]:
     return {
         "CRAWLER_EVAL_DUMPS": str(root),
         "PIPELINE_CATALOG": str(catalog),
-        "PIPELINE_DSN": "postgresql://unused",
+        "PIPELINE_EVAL_DSN": "postgresql://unused",
         "TAVILY_API_KEY": "t",
         "BRAVE_API_KEY": "b",
     }
@@ -637,7 +637,7 @@ def test_a_search_only_dump_needs_no_database(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     env = dump_env(tmp_path, 1)
-    del env["PIPELINE_DSN"]
+    del env["PIPELINE_EVAL_DSN"]
     assert run_cli(env, "--only", "search") == 3  # reaches the approval, not exit 7
 
 
@@ -645,9 +645,9 @@ def test_a_site_dump_without_a_database_exits_7_before_any_request(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     env = dump_env(tmp_path, 1)
-    del env["PIPELINE_DSN"]
+    del env["PIPELINE_EVAL_DSN"]
     assert run_cli(env, "--only", "sites") == 7
-    assert "PIPELINE_DSN" in capsys.readouterr().err
+    assert "PIPELINE_EVAL_DSN" in capsys.readouterr().err
 
 
 def test_a_rejected_request_names_the_query_page_and_the_providers_reason(
@@ -928,9 +928,9 @@ def test_a_hub_dump_needs_no_search_keys_but_needs_the_database(
     del env["TAVILY_API_KEY"], env["BRAVE_API_KEY"]
     assert run_cli(env, "--only", "hubs") == 3  # reaches the approval
     assert "hub pages: 2 selected" in capsys.readouterr().out
-    del env["PIPELINE_DSN"]
+    del env["PIPELINE_EVAL_DSN"]
     assert run_cli(env, "--only", "hubs") == 7
-    assert "PIPELINE_DSN" in capsys.readouterr().err
+    assert "PIPELINE_EVAL_DSN" in capsys.readouterr().err
 
 
 def test_a_hub_dump_for_an_exam_with_no_hub_exits_7(

@@ -22,6 +22,7 @@ import httpx
 import psycopg
 import pytest
 import yaml
+from probe_store import ProbeStore, probe
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
@@ -55,7 +56,7 @@ def fresh_schema(test_dsn: str) -> Generator[str]:
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
     dsn = make_conninfo(test_dsn, options=f"-c search_path={schema}")
     try:
-        with psycopg.connect(dsn, autocommit=True) as conn:
+        with probe(dsn) as conn:
             conn.execute(cast("LiteralString", SCHEMA_SQL.read_text(encoding="utf-8")))
         yield dsn
     finally:
@@ -80,9 +81,9 @@ def new_schema(test_dsn: str) -> Generator[Callable[[], str]]:
 
 
 @pytest.fixture
-def db(schema_dsn: str) -> Generator[psycopg.Connection]:
+def db(schema_dsn: str) -> Generator[ProbeStore]:
     """A connection to the fresh test schema, with the pipeline schema applied."""
-    with psycopg.connect(schema_dsn, autocommit=True) as conn:
+    with probe(schema_dsn) as conn:
         yield conn
 
 
@@ -197,7 +198,7 @@ def _minimal_pdf(
 
 
 def _seed_edition(
-    conn: psycopg.Connection,
+    conn: ProbeStore,
     *,
     exam_id: str = "sat",
     year: int = 2020,

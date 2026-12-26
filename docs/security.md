@@ -32,9 +32,49 @@ maintainer's). See "Not covered" before relying on any of it.
 | Credentials in a URL leaking to Langfuse or a report | Userinfo removed and credential-looking query values masked (`token`, `key`, `sig`, `x-amz-*`, `x-goog-*`, ...) in trace content and review text; stored URLs are intact at rest | `contracts.py` (`redact_url`), `tracing.py`, `review.py` | `test_contracts.py`, `test_tracing_export.py`, `test_review.py` | `***` in the value |
 | Secrets in traces and logs | API keys and headers are redacted when an attribute is set, so every sink gets the redacted value | `tracing.py` | `tests/crawler/test_tracing.py` | `***` |
 | Script or link injection in the review page | Every crawled string is escaped; a strict CSP blocks remote loads; a link is clickable only for a public http(s) URL without userinfo, and never for evidence or for a flagged proposal | `review.py` | `test_review.py` | the URL as text |
+| SQL in crawled text, a file or a command-line value | Values travel separately from the query; only `pipeline/store.py` may use the database driver, and its methods do not accept a plain `str`, so a query with text pasted in fails the type check; ruff's S608 rule flags SQL built from strings; the login a run uses cannot drop a table (below) | `pipeline/store.py`, `pipeline/access.py` | `test_proposals.py` (`test_sql_in_crawled_text_is_stored_as_text`), `tests/pipeline/test_store.py`, `tests/test_store_boundary.py`, `tests/crawler/test_access.py` | the text, as text |
 | A decision that leaves a mirror undecided | An import must list every current member of the group | `pipeline/decisions.py` | `tests/pipeline/test_decisions.py` | import error naming the missing proposal |
 | A recordings manifest path that would write outside the recordings folder | Absolute paths and `..` are refused; then every path is resolved, links included, and must still be inside the folder. Both run before anything is downloaded | `pipeline/bucket.py` (`manifest_files`, `pull_recordings`) | `tests/pipeline/test_bucket.py` (`test_a_manifest_path_cannot_leave_the_tree`, `test_pull_does_not_follow_a_link_out_of_the_tree`) | `unsafe path in MANIFEST.json`, or `a link inside the recordings folder leads out of it` |
 | A file in the data bucket, or on its way there, that was altered or damaged | The blob store refuses bytes that do not match the SHA-256 they are stored under, so such a file is never written to the checkout; the evals check every recording against `MANIFEST.json` again before using it | `pipeline/blobs.py`, `crawler/evals/recall/recordings.py` (`verify_manifest`) | `tests/pipeline/test_bucket.py` (`test_an_altered_file_in_the_bucket_is_not_downloaded`, `test_a_damaged_file_is_refused`), `tests/crawler/test_recall_recordings.py` (`test_manifest_hash_mismatch_is_refused`) | `FAILED BlobCorruptionError` in the log |
+
+## Database logins
+
+Parameterized queries are the first layer against SQL injection. The logins are the layer
+behind it: what an injected query could still do depends on who runs it.
+
+| Login | Variable | Used by | May |
+|---|---|---|---|
+| `pipeline` (owner) | `PIPELINE_ADMIN_DSN` | `python -m pipeline migrate` only | everything in the pipeline database |
+| `pipeline_app` | `PIPELINE_DSN` | the pipeline and the crawler | read and write rows; not create, alter, truncate or drop a table |
+| `pipeline_eval` | `PIPELINE_EVAL_DSN` | `crawler eval dump`, `crawler.evals.live` | use the scratch schema `crawler_eval`; read and write the shared request times (`host_requests`); nothing else |
+
+`pipeline/grants.sql` is the whole list of rights, set again by every `migrate`. Only
+`migrate` changes the schema: any other command that finds it missing or old stops and
+says to run it. A run on a login that could still drop tables prints a warning and goes
+on.
+
+`pipeline_app` can still delete and change rows, because the pipeline does.
+
+**Setting up.** With compose, fill in the two new passwords in `orchestration/.env`; the
+`pipeline-migrate` service does the rest on a new volume. On a volume made earlier, create
+the logins once, before starting the rest:
+
+```bash
+docker compose -f orchestration/docker-compose.yaml up -d postgres
+docker compose -f orchestration/docker-compose.yaml exec postgres \
+  bash /docker-entrypoint-initdb.d/20-pipeline-logins.sh
+```
+
+On another Postgres, create the two roles as its superuser and grant them `CONNECT` on
+the database, then run:
+
+```bash
+PIPELINE_ADMIN_DSN=... uv run --extra pipeline python -m pipeline migrate
+```
+
+`migrate` refuses (exit 3) while either limited login is a superuser, may create roles or
+databases, or belongs to another role, because the grants would then limit nothing. It
+exits 1 when a login does not exist yet.
 
 ## Not covered
 

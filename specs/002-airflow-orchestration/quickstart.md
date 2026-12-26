@@ -47,7 +47,9 @@ uv run pytest tests/pipeline/test_guard.py -q # harness/pipeline never import Da
 # Postgres: only its compose service (fill orchestration/.env first; set
 # PIPELINE_PG_PORT there if 5432 is already used by another container).
 docker compose -f orchestration/docker-compose.yaml up -d postgres
-export PIPELINE_DSN="postgresql://pipeline:<PIPELINE_DB_PASSWORD>@localhost:5432/pipeline"
+PIPELINE_ADMIN_DSN="postgresql://pipeline:<PIPELINE_DB_PASSWORD>@localhost:5432/pipeline" \
+  uv run python -m pipeline migrate   # once, and after a schema change
+export PIPELINE_DSN="postgresql://pipeline_app:<PIPELINE_APP_DB_PASSWORD>@localhost:5432/pipeline"
 orchestration/dev.sh
 ```
 

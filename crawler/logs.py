@@ -192,5 +192,8 @@ class RunLog:
     def info(self, message: str) -> None:
         self._line(logging.INFO, message, "ok")
 
+    def warning(self, message: str) -> None:
+        self._line(logging.WARNING, message, "ok")
+
     def error(self, message: str) -> None:
         self._line(logging.ERROR, message, "error")

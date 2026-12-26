@@ -14,11 +14,10 @@ import secrets
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-import psycopg
-from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
 from crawler.config import Budget, RunConfig
+from pipeline.store import Jsonb, Store
 
 APPROVAL_DAYS = 30
 
@@ -99,9 +98,7 @@ def new_approval_id(now: datetime, token: str | None = None) -> str:
     return f"ap-{now:%Y%m%dT%H%M%S}-{token or secrets.token_hex(2)}"
 
 
-def create(
-    conn: psycopg.Connection, config: RunConfig, approved_by: str, now: datetime
-) -> Approval:
+def create(db: Store, config: RunConfig, approved_by: str, now: datetime) -> Approval:
     """Insert a new approval and revoke any earlier one, in one transaction."""
     approval = Approval(
         approval_id=new_approval_id(now),
@@ -111,13 +108,13 @@ def create(
         limits=Limits.of(config.budget),
         pricing_fingerprint=pricing_fingerprint(config),
     )
-    with conn.transaction():
-        conn.execute(
+    with db.transaction():
+        db.run(
             "UPDATE crawler_budget_approvals SET revoked_at = %s "
             "WHERE revoked_at IS NULL",
             (now,),
         )
-        conn.execute(
+        db.run(
             "INSERT INTO crawler_budget_approvals (approval_id, approved_by, "
             "approved_at, expires_at, limits, pricing_fingerprint, pricing) "
             "VALUES (%s, %s, %s, %s, %s, %s, %s)",
@@ -134,23 +131,21 @@ def create(
     return approval
 
 
-def revoke(conn: psycopg.Connection, now: datetime) -> bool:
+def revoke(db: Store, now: datetime) -> bool:
     """Revoke the active approval. True when there was one."""
-    cursor = conn.execute(
+    revoked = db.run(
         "UPDATE crawler_budget_approvals SET revoked_at = %s WHERE revoked_at IS NULL",
         (now,),
     )
-    return cursor.rowcount > 0
+    return revoked > 0
 
 
-def check(
-    conn: psycopg.Connection, config: RunConfig, now: datetime
-) -> Approval | Refusal:
+def check(db: Store, config: RunConfig, now: datetime) -> Approval | Refusal:
     """The active approval if it covers this run, else why it does not."""
-    row = conn.execute(
+    row = db.one(
         "SELECT approval_id, approved_by, approved_at, expires_at, limits, "
         "pricing_fingerprint FROM crawler_budget_approvals WHERE revoked_at IS NULL"
-    ).fetchone()
+    )
     if row is None:
         return Refusal(reason=RefusalReason.NONE_ACTIVE)
     approval = Approval(

@@ -8,9 +8,9 @@ import json
 import re
 from pathlib import Path
 
-import psycopg
 import pytest
 from crawler_fakes import add_proposal, add_run
+from probe_store import ProbeStore
 
 from crawler import cli
 from crawler.review import (
@@ -29,7 +29,7 @@ INJECTION = "<script>alert('x')</script><img src=x onerror=alert(1)>"
 
 
 @pytest.fixture
-def seeded(crawler_db: psycopg.Connection) -> psycopg.Connection:
+def seeded(crawler_db: ProbeStore) -> ProbeStore:
     """12 passed groups (one with three mirrors) and 30 failed proposals."""
     add_run(crawler_db)
     add_proposal(crawler_db, "https://mirror-a.test/p.pdf", digest="sha256:same")
@@ -56,7 +56,7 @@ def seeded(crawler_db: psycopg.Connection) -> psycopg.Connection:
     return crawler_db
 
 
-def test_only_passed_groups_appear_one_row_each(seeded: psycopg.Connection) -> None:
+def test_only_passed_groups_appear_one_row_each(seeded: ProbeStore) -> None:
     groups = load_groups(seeded, RUN_ID)
     assert len(groups) == 12
     page = render(RUN_ID, groups)
@@ -64,7 +64,7 @@ def test_only_passed_groups_appear_one_row_each(seeded: psycopg.Connection) -> N
     assert "bad0.test" not in page
 
 
-def test_mirrors_group_under_the_official_primary(seeded: psycopg.Connection) -> None:
+def test_mirrors_group_under_the_official_primary(seeded: ProbeStore) -> None:
     group = next(
         g for g in load_groups(seeded, RUN_ID) if g.content_hash == "sha256:same"
     )
@@ -78,7 +78,7 @@ def test_mirrors_group_under_the_official_primary(seeded: psycopg.Connection) ->
     assert page.count('class="alt"') == 2
 
 
-def test_flags_terms_and_checks_are_shown(seeded: psycopg.Connection) -> None:
+def test_flags_terms_and_checks_are_shown(seeded: ProbeStore) -> None:
     page = render(RUN_ID, load_groups(seeded, RUN_ID))
     assert '<span class="flag">restrictive_terms</span>' in page
     assert '<span class="flag">lexicon_missing</span>' in page
@@ -86,7 +86,7 @@ def test_flags_terms_and_checks_are_shown(seeded: psycopg.Connection) -> None:
     assert "mcq: passed (9 items)" in page
 
 
-def test_crawled_text_is_inert(seeded: psycopg.Connection) -> None:
+def test_crawled_text_is_inert(seeded: ProbeStore) -> None:
     """Story 2, scenario 3: markup in crawled text is escaped, never executed."""
     page = render(RUN_ID, load_groups(seeded, RUN_ID))
     assert INJECTION not in page
@@ -133,7 +133,7 @@ def test_answer_key_evidence_is_never_a_link() -> None:
     "flag", ["prompt_injection_suspected", "active_pdf", "unsafe_adult"]
 )
 def test_a_guardrail_flagged_proposal_shows_its_url_as_text(
-    crawler_db: psycopg.Connection, flag: str
+    crawler_db: ProbeStore, flag: str
 ) -> None:
     add_run(crawler_db)
     add_proposal(crawler_db, "https://flagged.test/p.pdf", flags=(flag,))
@@ -144,7 +144,7 @@ def test_a_guardrail_flagged_proposal_shows_its_url_as_text(
 
 
 def test_a_flagged_row_offers_the_acknowledgement_an_unflagged_row_does_not(
-    crawler_db: psycopg.Connection,
+    crawler_db: ProbeStore,
 ) -> None:
     add_run(crawler_db)
     add_proposal(
@@ -161,7 +161,7 @@ def sha(source: str) -> str:
     )
 
 
-def test_the_policy_allows_only_the_pages_own_code(seeded: psycopg.Connection) -> None:
+def test_the_policy_allows_only_the_pages_own_code(seeded: ProbeStore) -> None:
     page = render(RUN_ID, load_groups(seeded, RUN_ID))
     policy = re.search(r'Content-Security-Policy" content="([^"]+)"', page)
     assert policy is not None
@@ -174,7 +174,7 @@ def test_the_policy_allows_only_the_pages_own_code(seeded: psycopg.Connection) -
 
 
 def test_the_cli_writes_the_page_and_refuses_unknown_runs(
-    seeded: psycopg.Connection,
+    seeded: ProbeStore,
     crawler_dsn: str,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -201,7 +201,7 @@ def test_the_cli_writes_the_page_and_refuses_unknown_runs(
 
 
 def test_sites_waiting_for_consent_are_listed_with_nothing_to_decide(
-    crawler_db: psycopg.Connection, tmp_path: Path
+    crawler_db: ProbeStore, tmp_path: Path
 ) -> None:
     """FR-012a: listed so the maintainer can ask for consent; no decision controls."""
     add_run(crawler_db)
@@ -226,7 +226,7 @@ def test_sites_waiting_for_consent_are_listed_with_nothing_to_decide(
     assert 'type="radio"' not in section.split("</section>", 1)[0]
 
 
-def test_no_consent_section_when_nothing_waits(seeded: psycopg.Connection) -> None:
+def test_no_consent_section_when_nothing_waits(seeded: ProbeStore) -> None:
     assert "Waiting for consent" not in render(RUN_ID, load_groups(seeded, RUN_ID))
 
 
@@ -244,7 +244,7 @@ def test_a_linked_file_is_shown_as_text() -> None:
 
 
 def test_a_group_split_by_its_full_files_shows_why(
-    crawler_db: psycopg.Connection,
+    crawler_db: ProbeStore,
 ) -> None:
     """FR-023b: members whose full files differ come back as rows of their own."""
     add_run(crawler_db)

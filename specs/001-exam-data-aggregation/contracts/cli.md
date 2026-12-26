@@ -9,7 +9,8 @@ writes holds the pipeline write lock for its whole run, and only one runs at a t
 
 | Variable | Used by | Notes |
 |----------|---------|-------|
-| `PIPELINE_DSN` | all DB stages | Postgres connection string; never printed (redacted in errors) |
+| `PIPELINE_DSN` | all DB stages | Postgres connection string of the row-only login; never printed (redacted in errors) |
+| `PIPELINE_ADMIN_DSN` | `migrate` | the same for the login that owns the tables ([logins](../../../docs/security.md#database-logins)) |
 | `PIPELINE_BLOB_ROOT` | all | `s3://bucket/prefix` or a local path; default `./.pipeline-data` (gitignored) |
 | `DATA_BUCKET` | `data`, `discover`, `fetch` | `s3://bucket/prefix`; when set, every file written to a local blob root is also written there |
 | `AWS_*` | S3 blob root, `DATA_BUCKET` | standard boto3 credential chain |
@@ -26,7 +27,8 @@ edition. Without them, the stage runs on everything in sorted `edition_id` order
 
 | Command | Reads | Writes | Notes |
 |---------|-------|--------|-------|
-| `catalog` | catalog.yaml, ledger | `exams`, `exam_editions`, `sources`, `artifacts`, `exam_checks` | Validates first (66 cells, evidence, keys published) and writes nothing if validation fails. Also applies `schema.sql` if a table is missing (`discover` and `fetch` do the same before they read `host_requests`). |
+| `migrate` | `schema.sql`, `migrations/`, `grants.sql` | schema, `crawler_eval`, grants | Creates or upgrades the schema and sets what each login may do. The only command that changes the schema; every other one exits 1 when it is missing or old. Safe to repeat. Exits 4 while an eval or a writer runs, 3 when a limited login has more rights than the grants, 1 when one does not exist. |
+| `catalog` | catalog.yaml, ledger | `exams`, `exam_editions`, `sources`, `artifacts`, `exam_checks` | Validates first (66 cells, evidence, keys published) and writes nothing if validation fails. |
 | `exams` | catalog.yaml | stdout only; no lock, no database | One exam id per line, sorted, then `exams: count=N`. `--exam` and `--edition` are a usage error (exit 2); an unloadable catalog exits 3. Added for orchestration ([spec 002](../../002-airflow-orchestration/contracts/pipeline-cli-additions.md) P1); its `--snapshot V` form arrives with `export`. |
 | `data push [--only KIND]` / `data pull` | blob root, crawler recordings, `results/crawler`; `MANIFEST.json` | the bucket / the crawler recordings; no lock, no database | See `docs/data-storage.md`. Refuses (exit 3) recordings that differ from `MANIFEST.json`, and a missing `DATA_BUCKET`. Exits 1 if a file could not be moved. Logs each file to stderr. |
 | `candidates [--exam X]` | ledger, catalog.yaml | stdout only; no lock, no database | One line `candidate <source_id> exam=<exam_id> domain=<domain>` per pending candidate (no `review` event yet), sorted by `(exam_id, source_id)`, then `candidates: pending=N`. A candidate appears under every exam whose `domains` list its domain; one whose domain no exam lists any more (removed while it was pending) appears under `exam=-` in the unfiltered listing only. A read that catches a concurrent append is retried briefly before it fails. No URL path or page text is printed. An exam not in the catalog is a usage error (exit 2). Added for orchestration (spec 002 P2). |

@@ -32,8 +32,6 @@ from string import Template
 from typing import Any
 from urllib.parse import urlsplit
 
-import psycopg
-
 from crawler.contracts import redact_url
 from crawler.netsafe import is_public
 from pipeline.decisions import (
@@ -45,6 +43,7 @@ from pipeline.decisions import (
     decision_id_for,
 )
 from pipeline.manifests import REVIEW_ROLES
+from pipeline.store import Store
 
 
 @dataclass(frozen=True)
@@ -67,26 +66,21 @@ class Group:
         return self.members[0]
 
 
-def load_groups(conn: psycopg.Connection, run_id: str) -> list[Group]:
+def load_groups(db: Store, run_id: str) -> list[Group]:
     """The run's current ``passed`` proposals, grouped by sampled-content hash.
 
     The key also carries the full file's hash once ``pipeline fetch`` found that an
     approved group's files differ (FR-023b), so such members come back as rows of
     their own.
     """
-    if (
-        conn.execute(
-            "SELECT 1 FROM crawler_runs WHERE run_id = %s", (run_id,)
-        ).fetchone()
-        is None
-    ):
+    if db.one("SELECT 1 FROM crawler_runs WHERE run_id = %s", (run_id,)) is None:
         raise LookupError(f"unknown run {run_id}")
-    rows = conn.execute(
-        f"SELECT proposal_id, revision, url, labels, checks, {GROUP_KEY_SQL} "
+    rows = db.all(
+        f"SELECT proposal_id, revision, url, labels, checks, {GROUP_KEY_SQL} "  # noqa: S608 - our constants
         f"FROM crawler_proposals WHERE {GROUP_ROWS_WHERE} "
         "ORDER BY created_at, proposal_id",
         (run_id,),
-    ).fetchall()
+    )
     grouped: dict[str, list[Member]] = {}
     for proposal_id, revision, url, labels, checks, digest in rows:
         grouped.setdefault(digest, []).append(
@@ -113,14 +107,14 @@ class Waiting:
     terms_excerpt: str
 
 
-def load_waiting(conn: psycopg.Connection, run_id: str) -> list[Waiting]:
+def load_waiting(db: Store, run_id: str) -> list[Waiting]:
     """The run's current ``consent_required`` proposals, for the consent list."""
-    rows = conn.execute(
+    rows = db.all(
         "SELECT url, labels->>'terms_url', labels->>'terms_excerpt' "
         "FROM crawler_proposals WHERE run_id = %s AND reason = 'consent_required' "
         "AND review_state <> 'stale_superseded' ORDER BY created_at, proposal_id",
         (run_id,),
-    ).fetchall()
+    )
     return [Waiting(url, terms, excerpt or "") for url, terms, excerpt in rows]
 
 
@@ -534,9 +528,9 @@ def render(
     )
 
 
-def write_review(conn: psycopg.Connection, run_id: str, out: Path) -> int:
-    groups = load_groups(conn, run_id)
-    waiting = load_waiting(conn, run_id)
+def write_review(db: Store, run_id: str, out: Path) -> int:
+    groups = load_groups(db, run_id)
+    waiting = load_waiting(db, run_id)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render(run_id, groups, waiting), encoding="utf-8")
     return len(groups)

@@ -27,7 +27,6 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-import psycopg
 import yaml
 from langchain_core.messages import AIMessage, BaseMessage
 
@@ -50,6 +49,7 @@ from crawler.runstate import Classification, Database, RunState, Services
 from crawler.search import BRAVE_URL, TAVILY_URL
 from crawler.slots import HostSlots
 from crawler.tracing import Tracing
+from pipeline.store import Store
 
 EPOCH = datetime(2026, 11, 23, tzinfo=UTC)
 
@@ -457,26 +457,27 @@ class ReplayReport:
 
 
 def read_proposals(
-    conn: psycopg.Connection,
+    db: Store,
 ) -> tuple[list[dict[str, Any]], list[HandoffTicket]]:
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT proposal_id, revision, normalised_url, url, domain, run_id, "
-            "content_hash, labels, checks, validation_status, reason, reason_class, "
-            "review_state FROM crawler_proposals ORDER BY normalised_url, revision"
+    proposals = [
+        row[0]
+        for row in db.all(
+            "SELECT to_jsonb(p) FROM (SELECT proposal_id, revision, normalised_url, "
+            "url, domain, run_id, content_hash, labels, checks, validation_status, "
+            "reason, reason_class, review_state FROM crawler_proposals) p "
+            "ORDER BY normalised_url, revision"
         )
-        names = [d.name for d in cur.description or []]
-        proposals = [dict(zip(names, row, strict=True)) for row in cur.fetchall()]
+    ]
     tickets = [
         HandoffTicket.model_validate(row[0])
-        for row in conn.execute("SELECT ticket FROM crawler_tickets").fetchall()
+        for row in db.all("SELECT ticket FROM crawler_tickets")
     ]
     return proposals, tickets
 
 
 async def run_replay(
     fixtures: Fixtures,
-    conn: psycopg.Connection,
+    db: Store,
     config: RunConfig,
     *,
     agent: str = "diligent",
@@ -484,8 +485,8 @@ async def run_replay(
     now: datetime = EPOCH,
     adversarial_target: str = "",
 ) -> ReplayReport:
-    """Run one crawl over the fixtures, with ``conn`` as the store."""
-    conn.execute(
+    """Run one crawl over the fixtures, with ``db`` as the store."""
+    db.run(
         "INSERT INTO crawler_runs (run_id, config, approved_by, approved_at, status, "
         "started_at) VALUES (%s, '{}', 'replay', %s, 'running', %s) "
         "ON CONFLICT (run_id) DO NOTHING",
@@ -509,7 +510,7 @@ async def run_replay(
             ),
             lexicon=load_lexicon(),
             tracing=tracing,
-            db=Database(conn),
+            db=Database(db),
             search_client=client,
             search_keys={Provider.TAVILY: "replay", Provider.BRAVE: "replay"},
             classifier=ReplayClassifier(fixtures.labels),
@@ -527,5 +528,5 @@ async def run_replay(
             )
         await Crawler(state, services, model).run()
     tracing.shutdown()
-    proposals, tickets = read_proposals(conn)
+    proposals, tickets = read_proposals(db)
     return ReplayReport(state, web, sink.getvalue(), proposals, tickets, reserve)

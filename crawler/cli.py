@@ -32,8 +32,6 @@ from types import FrameType
 from typing import Any
 
 import httpx
-import psycopg
-from psycopg.types.json import Jsonb
 
 from crawler import approval
 from crawler.config import (
@@ -55,7 +53,17 @@ from crawler.runstate import Classifier, Database, LanguageDetector, RunState, S
 from crawler.slots import HostSlots, postgres_reserve
 from crawler.tracing import TraceExport, open_trace, redact_secrets, secret_values
 from pipeline.manifests import DEFAULT_CATALOG, load_catalog
-from pipeline.store import ConnectionFailed, apply_schema, connect
+from pipeline.store import (
+    OWNER_LOGIN_WARNING,
+    ConnectionFailed,
+    Jsonb,
+    SchemaOutOfDate,
+    Store,
+    StoreError,
+    can_change_schema,
+    connect,
+    require_schema,
+)
 from pipeline.web import SystemClock, new_client
 
 REPO = Path(__file__).resolve().parent.parent
@@ -230,12 +238,12 @@ def _status_of(state: RunState) -> tuple[RunStatus, int]:
     return RunStatus.COMPLETED, EXIT_OK
 
 
-def reopened_count(conn: psycopg.Connection, run_id: str) -> int:
-    row = conn.execute(
+def reopened_count(db: Store, run_id: str) -> int:
+    row = db.one(
         "SELECT count(*) FROM crawler_proposals WHERE run_id = %s "
         "AND labels->'flags' ? 'reopened_after_approval'",
         (run_id,),
-    ).fetchone()
+    )
     return int(row[0]) if row else 0
 
 
@@ -244,8 +252,8 @@ async def _crawl(
     config: RunConfig,
     env: Mapping[str, str],
     factory: Factory,
-    conn: psycopg.Connection,
-    slot_conn: psycopg.Connection,
+    db: Store,
+    slots_db: Store,
     keys: dict[Provider, str],
     out_dir: Path,
     exports: list[TraceExport],
@@ -258,7 +266,7 @@ async def _crawl(
         ):
             clock = factory.clock()
             slots = HostSlots(
-                postgres_reserve(slot_conn),
+                postgres_reserve(slots_db),
                 clock,
                 config.host_interval_s,
                 config.concurrency,
@@ -267,7 +275,7 @@ async def _crawl(
                 safe=SafeClient(client, factory.resolver(), slots),
                 lexicon=load_lexicon(),
                 tracing=tracing,
-                db=Database(conn),
+                db=Database(db),
                 search_client=search_client,
                 search_keys=keys,
                 classifier=factory.classifier(config, env),
@@ -281,13 +289,11 @@ async def _crawl(
         exports.append(tracing.export_status())
 
 
-def _load_record(
-    log: RunLog, conn: psycopg.Connection, run_id: str
-) -> RunRecord | None:
+def _load_record(log: RunLog, db: Store, run_id: str) -> RunRecord | None:
     """The report's database part, or ``None``: a finished run keeps its summary."""
     try:
-        return load_run(conn, run_id)
-    except psycopg.Error as error:
+        return load_run(db, run_id)
+    except StoreError as error:
         log.error(f"crawler: report has no proposals: {type(error).__name__}")
         return None
 
@@ -320,13 +326,6 @@ def _refuse(
     summary = refusal_summary(run_id, status, reason)
     write_summary(out_dir, summary)
     _write_report(log, out_dir, summary)
-
-
-def _try_run_lock(conn: psycopg.Connection) -> bool:
-    row = conn.execute(
-        "SELECT pg_try_advisory_lock(hashtext(%s))", (RUN_LOCK,)
-    ).fetchone()
-    return bool(row and row[0])
 
 
 def _install_sigterm() -> Callable[[], None]:
@@ -364,26 +363,25 @@ def cmd_run(
     print(describe(config), file=sys.stderr)
     secrets = secret_values(env)
     try:
-        conn = connect(env["PIPELINE_DSN"])
-        slot_conn = connect(env["PIPELINE_DSN"])
+        db = connect(env["PIPELINE_DSN"])
+        slots_db = connect(env["PIPELINE_DSN"])
     except ConnectionFailed as error:
         log.error(f"crawler: {error}")
         return EXIT_FAILED
     out_dir = results_root(env) / run_id
-    with conn, slot_conn:
-        apply_schema(conn)
+    with db, slots_db:
+        require_schema(db)
+        if can_change_schema(db):
+            log.warning(f"crawler: {OWNER_LOGIN_WARNING}")
         # Before any refusal: it writes into the run's folder, which is that run's.
-        if (
-            args.run_id
-            and conn.execute(
-                "SELECT 1 FROM crawler_runs WHERE run_id = %s", (run_id,)
-            ).fetchone()
+        if args.run_id and db.one(
+            "SELECT 1 FROM crawler_runs WHERE run_id = %s", (run_id,)
         ):
             log.error(f"crawler: run {run_id} already exists")
             return EXIT_USAGE
         approval_id: str | None = None
         if standing:
-            checked = approval.check(conn, config, now())
+            checked = approval.check(db, config, now())
             if isinstance(checked, approval.Refusal):
                 _refuse(
                     env,
@@ -410,7 +408,7 @@ def cmd_run(
                 return EXIT_NOT_APPROVED
             approved_at = now()
             approved_by = env.get("USER") or getpass.getuser()
-        if not _try_run_lock(conn):
+        if not db.try_lock(RUN_LOCK):
             _refuse(
                 env,
                 log,
@@ -424,7 +422,7 @@ def cmd_run(
             update={"approved_by": approved_by, "approved_at": approved_at}
         )
         memory = factory.memory(env)
-        conn.execute(
+        db.run(
             "INSERT INTO crawler_runs (run_id, config, approved_by, approved_at, "
             "status, memory_available, started_at, approval_id) "
             "VALUES (%s, %s, %s, %s, 'running', %s, %s, %s)",
@@ -448,7 +446,7 @@ def cmd_run(
         try:
             asyncio.run(
                 _crawl(
-                    state, config, env, factory, conn, slot_conn, keys, out_dir, exports
+                    state, config, env, factory, db, slots_db, keys, out_dir, exports
                 )
             )
             status, code = _status_of(state)
@@ -457,7 +455,7 @@ def cmd_run(
             log.error(f"crawler: failed: {redact_secrets(repr(error), secrets)}")
         finally:
             restore_sigterm()
-        conn.execute(
+        db.run(
             "UPDATE crawler_runs SET status = %s, stop_limit = %s, queries_used = %s, "
             "iterations_used = %s, cost_usd = %s, completeness = %s, "
             "provider_switches = %s, ended_at = %s WHERE run_id = %s",
@@ -473,8 +471,8 @@ def cmd_run(
                 run_id,
             ),
         )
-        reopened = reopened_count(conn, run_id)
-        record = _load_record(log, conn, run_id)
+        reopened = reopened_count(db, run_id)
+        record = _load_record(log, db, run_id)
     export = exports[0] if exports else TraceExport(mode="off", endpoint_set=False)
     summary = {
         "run_id": run_id,
@@ -521,9 +519,9 @@ def cmd_approve(
         print("crawler: PIPELINE_DSN is not set", file=sys.stderr)
         return EXIT_USAGE
     if args.revoke:
-        with connect(env["PIPELINE_DSN"]) as conn:
-            apply_schema(conn)
-            revoked = approval.revoke(conn, now())
+        with connect(env["PIPELINE_DSN"]) as db:
+            require_schema(db)
+            revoked = approval.revoke(db, now())
         print("revoked: standing approval" if revoked else "revoked: none was active")
         return EXIT_OK
     try:
@@ -538,11 +536,9 @@ def cmd_approve(
     if (answer or "").strip().lower() != "y":
         print("crawler: not approved; nothing was stored", file=sys.stderr)
         return EXIT_NOT_APPROVED
-    with connect(env["PIPELINE_DSN"]) as conn:
-        apply_schema(conn)
-        made = approval.create(
-            conn, config, env.get("USER") or getpass.getuser(), now()
-        )
+    with connect(env["PIPELINE_DSN"]) as db:
+        require_schema(db)
+        made = approval.create(db, config, env.get("USER") or getpass.getuser(), now())
     print(f"approval_id: {made.approval_id}")
     print(f"expires_at: {made.expires_at.isoformat()}")
     return EXIT_OK
@@ -552,23 +548,23 @@ def cmd_status(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     if not env.get("PIPELINE_DSN"):
         print("crawler: PIPELINE_DSN is not set", file=sys.stderr)
         return EXIT_USAGE
-    with connect(env["PIPELINE_DSN"]) as conn:
-        apply_schema(conn)
+    with connect(env["PIPELINE_DSN"]) as db:
+        require_schema(db)
         if args.run_id is None:
-            rows = conn.execute(
+            rows = db.all(
                 "SELECT run_id, status, stop_limit, queries_used, cost_usd, "
                 "completeness "
                 "FROM crawler_runs ORDER BY started_at DESC LIMIT 20"
-            ).fetchall()
+            )
             for row in rows:
                 print("\t".join("" if v is None else str(v) for v in row))
             print(f"runs: count={len(rows)}")
             return EXIT_OK
-        run = conn.execute(
+        run = db.one(
             "SELECT status, stop_limit, queries_used, iterations_used, cost_usd, "
             "completeness, memory_available FROM crawler_runs WHERE run_id = %s",
             (args.run_id,),
-        ).fetchone()
+        )
         if run is None:
             print(f"crawler: unknown run {args.run_id}", file=sys.stderr)
             return EXIT_USAGE
@@ -583,11 +579,11 @@ def cmd_status(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         )
         for name, value in zip(names, run, strict=True):
             print(f"{name}: {value}")
-        counts = conn.execute(
+        counts = db.all(
             "SELECT validation_status, coalesce(reason, '-'), count(*) "
             "FROM crawler_proposals WHERE run_id = %s GROUP BY 1, 2 ORDER BY 1, 2",
             (args.run_id,),
-        ).fetchall()
+        )
         for status, reason, count in counts:
             print(f"{status}\t{reason}\t{count}")
     return EXIT_OK
@@ -599,15 +595,15 @@ def cmd_review(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     if not env.get("PIPELINE_DSN"):
         print("crawler: PIPELINE_DSN is not set", file=sys.stderr)
         return EXIT_USAGE
-    with connect(env["PIPELINE_DSN"]) as conn:
-        apply_schema(conn)
+    with connect(env["PIPELINE_DSN"]) as db:
+        require_schema(db)
         out = (
             Path(args.out)
             if args.out
             else results_root(env) / args.run_id / "review.html"
         )
         try:
-            groups = write_review(conn, args.run_id, out)
+            groups = write_review(db, args.run_id, out)
         except LookupError as error:
             print(f"crawler: {error}", file=sys.stderr)
             return EXIT_USAGE
@@ -629,11 +625,11 @@ def cmd_report(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     record: RunRecord | None = None
     if env.get("PIPELINE_DSN"):
         try:
-            with connect(env["PIPELINE_DSN"]) as conn:
-                record = load_run(conn, args.run_id)
+            with connect(env["PIPELINE_DSN"]) as db:
+                record = load_run(db, args.run_id)
         except ConnectionFailed as error:
             print(f"crawler: {error}; the report has no proposals", file=sys.stderr)
-        except psycopg.Error as error:
+        except StoreError as error:
             print(
                 f"crawler: {type(error).__name__}; the report has no proposals",
                 file=sys.stderr,
@@ -689,6 +685,20 @@ def main(
         args = parser().parse_args(argv)
     except SystemExit as stop:
         return EXIT_USAGE if stop.code else EXIT_OK
+    try:
+        return _dispatch(args, environment, ask, factory, now)
+    except SchemaOutOfDate as error:
+        print(f"crawler: {error}", file=sys.stderr)
+        return EXIT_FAILED
+
+
+def _dispatch(
+    args: argparse.Namespace,
+    environment: Mapping[str, str],
+    ask: Callable[[str], str | None],
+    factory: Factory,
+    now: Callable[[], datetime],
+) -> int:
     if args.command == "run":
         return cmd_run(args, environment, ask, factory, now)
     if args.command == "approve":

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from probe_store import ProbeStore, probe
 
 from pipeline.decisions import (
     MAX_FILE_BYTES,
@@ -189,7 +190,7 @@ def pid(url: str) -> str:
 
 
 def seed(
-    conn: psycopg.Connection,
+    conn: ProbeStore,
     url: str,
     *,
     revision: int = 1,
@@ -261,7 +262,7 @@ def group(
 
 
 def do_import(
-    conn: psycopg.Connection, ds: DatasetBuilder, *decisions: dict[str, object]
+    conn: ProbeStore, ds: DatasetBuilder, *decisions: dict[str, object]
 ) -> ImportSummary:
     file = parse_decisions(document(*decisions)) if decisions else None
     return import_decisions(
@@ -280,7 +281,7 @@ def events(ds: DatasetBuilder, kind: str | None = None) -> list[LedgerEvent]:
 
 class TestImport:
     def test_import_approves_and_allowlists_third_party_mirrors(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         seed(db, OFFICIAL_URL)
         seed(db, MIRROR_URL)
@@ -306,7 +307,7 @@ class TestImport:
         assert states == [("approved",), ("approved",)]
 
     def test_import_twice_changes_nothing(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         seed(db, OFFICIAL_URL)
         decision = group((OFFICIAL_URL, 1, "official"))
@@ -317,7 +318,7 @@ class TestImport:
         assert dataset.ledger_path.read_bytes() == before
 
     def test_import_a_changed_decision_adds_one_review(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         seed(db, OFFICIAL_URL)
         do_import(db, dataset, group((OFFICIAL_URL, 1, "official")))
@@ -338,7 +339,7 @@ class TestImport:
         assert (source.decision, source.decision_reason) == ("rejected", "wrong paper")
 
     def test_import_a_superseded_revision_is_stale(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         """Story 3, scenario 1: decided on revision 2 while 3 is current."""
         seed(db, OFFICIAL_URL)
@@ -350,7 +351,7 @@ class TestImport:
         assert len(events(dataset)) == before
 
     def test_import_adds_a_new_exam_once(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         url = "https://vest.example/prova.pdf"
         other = "https://vest.example/prova2.pdf"
@@ -387,7 +388,7 @@ class TestImport:
         "problem", ["failed", "superseded_hash", "no_key", "existing_new", "unknown"]
     )
     def test_import_refuses_rule_breaks_before_writing(
-        self, db: psycopg.Connection, dataset: DatasetBuilder, problem: str
+        self, db: ProbeStore, dataset: DatasetBuilder, problem: str
     ) -> None:
         url = "https://vest.example/prova.pdf"
         seed(
@@ -416,7 +417,7 @@ class TestImport:
         assert len(events(dataset)) == before
 
     def test_import_refuses_a_decision_that_covers_part_of_a_group(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         """FR-026: a group is decided whole; a missing mirror must not slip past."""
         seed(db, OFFICIAL_URL)
@@ -427,7 +428,7 @@ class TestImport:
         assert len(events(dataset)) == before
 
     def test_import_a_full_group_still_imports(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         seed(db, OFFICIAL_URL)
         seed(db, MIRROR_URL)
@@ -439,7 +440,7 @@ class TestImport:
         assert summary.approved == 1
 
     def test_import_does_not_require_a_superseded_member(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         seed(db, OFFICIAL_URL)
         seed(db, MIRROR_URL)
@@ -452,7 +453,7 @@ class TestImport:
         assert summary.approved == 1
 
     def test_import_concurrent_crawler_write_serialises_with_the_import(
-        self, db: psycopg.Connection, dataset: DatasetBuilder, schema_dsn: str
+        self, db: ProbeStore, dataset: DatasetBuilder, schema_dsn: str
     ) -> None:
         """Either order is safe: a lock held by a crawler write makes the import wait,
         and once the new revision commits, the old decision is stale."""
@@ -491,7 +492,7 @@ class TestImport:
 
     def test_import_a_crash_before_the_review_is_completed_by_a_rerun(
         self,
-        db: psycopg.Connection,
+        db: ProbeStore,
         dataset: DatasetBuilder,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -521,9 +522,7 @@ class TestImport:
 
 
 class TestReopen:
-    def approved_then_changed(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
-    ) -> None:
+    def approved_then_changed(self, db: ProbeStore, dataset: DatasetBuilder) -> None:
         seed(db, MIRROR_URL)
         do_import(db, dataset, group((MIRROR_URL, 1, "third_party")))
         seed(
@@ -531,7 +530,7 @@ class TestReopen:
         )
 
     def test_reopen_sweep_runs_once_per_revision(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         self.approved_then_changed(db, dataset)
         assert do_import(db, dataset).reopened == 1
@@ -544,7 +543,7 @@ class TestReopen:
         assert source.decision == "pending"
 
     def test_reopen_suspends_fetch_until_reviewed(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         self.approved_then_changed(db, dataset)
         state = replay_ledger(read_ledger(dataset.ledger_path))
@@ -555,7 +554,7 @@ class TestReopen:
 
     def test_reopen_only_cli(
         self,
-        db: psycopg.Connection,
+        db: ProbeStore,
         dataset: DatasetBuilder,
         schema_dsn: str,
         monkeypatch: pytest.MonkeyPatch,
@@ -578,7 +577,7 @@ class TestFullFileSweep:
     """FR-023b: a group approved on its sample is split when its full files differ."""
 
     def approve_and_fetch(
-        self, db: psycopg.Connection, dataset: DatasetBuilder, mirror_sha: str
+        self, db: ProbeStore, dataset: DatasetBuilder, mirror_sha: str
     ) -> None:
         seed(db, OFFICIAL_URL)
         seed(db, MIRROR_URL)
@@ -602,18 +601,18 @@ class TestFullFileSweep:
                 at="2026-11-25T00:00:00Z",
             )
 
-    def sweep(self, db: psycopg.Connection, dataset: DatasetBuilder) -> int:
+    def sweep(self, db: ProbeStore, dataset: DatasetBuilder) -> int:
         return full_file_sweep(db, dataset.ledger_path, "2026-11-25T01:00:00Z")
 
     def test_identical_files_stay_approved(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         self.approve_and_fetch(db, dataset, "a" * 64)
         assert self.sweep(db, dataset) == 0
         assert events(dataset, "review_reopened") == []
 
     def test_differing_files_are_reopened_once_and_reviewed_apart(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         self.approve_and_fetch(db, dataset, "b" * 64)
         assert self.sweep(db, dataset) == 2
@@ -623,7 +622,7 @@ class TestFullFileSweep:
         state = replay_ledger(read_ledger(dataset.ledger_path))
         assert state.sources[source_id_for(MIRROR_URL)].decision == "pending"
         keys = db.execute(
-            f"SELECT {GROUP_KEY_SQL} FROM crawler_proposals ORDER BY 1"
+            f"SELECT {GROUP_KEY_SQL} FROM crawler_proposals ORDER BY 1"  # noqa: S608
         ).fetchall()
         assert [k for (k,) in keys] == [
             "sha256:abc+aaaaaaaaaaaaaaaa",
@@ -645,7 +644,7 @@ class TestFullFileSweep:
 class TestImportCli:
     def test_cli_exit_codes(
         self,
-        db: psycopg.Connection,
+        db: ProbeStore,
         dataset: DatasetBuilder,
         schema_dsn: str,
         tmp_path: Path,
@@ -668,7 +667,7 @@ class TestImportCli:
         bad = tmp_path / "bad.json"
         bad.write_text("{}", encoding="utf-8")
         assert pipeline_cli.main(["import-decisions", str(bad), *args]) == 2
-        with psycopg.connect(schema_dsn, autocommit=True) as other:
+        with probe(schema_dsn) as other:
             from pipeline.store import write_lock
 
             with write_lock(other):
@@ -677,7 +676,7 @@ class TestImportCli:
 
 class TestOrigins:
     def test_origin_counts_follow_the_source(
-        self, db: psycopg.Connection, dataset: DatasetBuilder, seed_edition: SeedEdition
+        self, db: ProbeStore, dataset: DatasetBuilder, seed_edition: SeedEdition
     ) -> None:
         seed(db, MIRROR_URL)
         do_import(db, dataset, group((MIRROR_URL, 1, "third_party")))
@@ -713,7 +712,7 @@ class TestOrigins:
 
 class TestFlaggedGroups:
     def test_approving_a_flagged_group_needs_acknowledgement(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         seed(db, OFFICIAL_URL, flags=("prompt_injection_suspected",))
         before = len(events(dataset))
@@ -722,7 +721,7 @@ class TestFlaggedGroups:
         assert len(events(dataset)) == before
 
     def test_an_acknowledged_flagged_group_imports(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         seed(db, OFFICIAL_URL, flags=("prompt_injection_suspected",))
         summary = do_import(
@@ -733,7 +732,7 @@ class TestFlaggedGroups:
         assert summary.approved == 1
 
     def test_rejecting_a_flagged_group_needs_no_acknowledgement(
-        self, db: psycopg.Connection, dataset: DatasetBuilder
+        self, db: ProbeStore, dataset: DatasetBuilder
     ) -> None:
         seed(db, OFFICIAL_URL, flags=("prompt_injection_suspected",))
         reject: dict[str, object] = {

@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime
 
-import psycopg
 from crawler_fakes import EPOCH, FakeReserve, VirtualClock
+from probe_store import ProbeStore
 
 from crawler.slots import MAX_REBOOKS, HostSlots, postgres_reserve
 
@@ -55,7 +55,7 @@ def test_concurrency_is_capped(clock: VirtualClock) -> None:
     assert peak == 2
 
 
-def test_the_postgres_reservation_is_used_as_is(crawler_db: psycopg.Connection) -> None:
+def test_the_postgres_reservation_is_used_as_is(crawler_db: ProbeStore) -> None:
     reserve = postgres_reserve(crawler_db)
     wait, first = reserve("a.test", 5.0)
     wait2, second = reserve("a.test", 5.0)

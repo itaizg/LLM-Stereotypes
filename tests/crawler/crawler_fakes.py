@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 import httpx
-import psycopg
+from probe_store import ProbeStore
 from psycopg.types.json import Jsonb
 
 from crawler.config import RunConfig
@@ -186,7 +186,7 @@ def make_services(
     client: httpx.AsyncClient,
     resolver: FakeResolver,
     clock: VirtualClock,
-    conn: psycopg.Connection | None = None,
+    conn: ProbeStore | None = None,
     *,
     classifier: Classifier | None = None,
     detector: LanguageDetector | None = None,
@@ -197,7 +197,7 @@ def make_services(
         safe=SafeClient(client, resolver, slots, monotonic=clock.now),
         lexicon=load_lexicon(),
         tracing=Tracing(RUN_ID, io.StringIO(), env={}),
-        db=Database(cast("psycopg.Connection", conn)),
+        db=Database(cast("ProbeStore", conn)),
         search_client=client,
         search_keys=keys
         if keys is not None
@@ -210,7 +210,7 @@ def make_services(
 # --- seeded proposals for review and import tests -------------------------------------
 
 
-def add_run(conn: psycopg.Connection, run_id: str = RUN_ID) -> None:
+def add_run(conn: ProbeStore, run_id: str = RUN_ID) -> None:
     conn.execute(
         "INSERT INTO crawler_runs (run_id, config, approved_by, approved_at, status, "
         "started_at) VALUES (%s, '{}', 't', now(), 'completed', now())",
@@ -219,7 +219,7 @@ def add_run(conn: psycopg.Connection, run_id: str = RUN_ID) -> None:
 
 
 def add_proposal(
-    conn: psycopg.Connection,
+    conn: ProbeStore,
     url: str,
     *,
     status: str = "passed",

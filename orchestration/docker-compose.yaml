@@ -26,6 +26,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD in orchestration/.env}
       DAGSTER_DB_PASSWORD: ${DAGSTER_DB_PASSWORD}
       PIPELINE_DB_PASSWORD: ${PIPELINE_DB_PASSWORD:?set PIPELINE_DB_PASSWORD in orchestration/.env}
+      PIPELINE_APP_DB_PASSWORD: ${PIPELINE_APP_DB_PASSWORD:?set PIPELINE_APP_DB_PASSWORD in orchestration/.env}
+      PIPELINE_EVAL_DB_PASSWORD: ${PIPELINE_EVAL_DB_PASSWORD:?set PIPELINE_EVAL_DB_PASSWORD in orchestration/.env}
     ports:
       # Host port for `dagster dev` on the Mac; set PIPELINE_PG_PORT if 5432 is taken.
       - "127.0.0.1:${PIPELINE_PG_PORT:-5432}:5432"
@@ -48,6 +50,21 @@ services:
     volumes:
       - *repo-mount
       - ./docker/dagster.yaml:/opt/dagster_home/dagster.yaml:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  pipeline-migrate:
+    <<: *dagster-image
+    user: *dagster-user
+    # The one service that holds the owner login: it creates or upgrades the pipeline's
+    # tables, sets what the other logins may do, and exits.
+    environment:
+      PIPELINE_ADMIN_DSN: postgresql://pipeline:${PIPELINE_DB_PASSWORD}@postgres:5432/pipeline
+    working_dir: /opt/project
+    command: ["python", "-m", "pipeline", "migrate"]
+    volumes:
+      - *repo-mount
     depends_on:
       postgres:
         condition: service_healthy
@@ -78,10 +95,10 @@ services:
     <<: *dagster-image
     user: *dagster-user
     # The daemon launches the runs, which run the pipeline, so this is the one service
-    # that holds the pipeline's DSN and any API key.
+    # that holds the pipeline's row-only login and any API key.
     environment:
       <<: *dagster-env
-      PIPELINE_DSN: postgresql://pipeline:${PIPELINE_DB_PASSWORD}@postgres:5432/pipeline
+      PIPELINE_DSN: postgresql://pipeline_app:${PIPELINE_APP_DB_PASSWORD}@postgres:5432/pipeline
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     command: ["dagster-daemon", "run", "-w", "/opt/dagster_home/workspace.yaml"]
     volumes:
@@ -90,6 +107,8 @@ services:
       - ./docker/workspace.yaml:/opt/dagster_home/workspace.yaml:ro
     depends_on:
       dagster-init:
+        condition: service_completed_successfully
+      pipeline-migrate:
         condition: service_completed_successfully
     restart: unless-stopped
 

@@ -15,7 +15,7 @@
    `cost_usd` and completeness, and `trace.jsonl`.
 
 **Environment:**
-- `PIPELINE_DSN` (as the pipeline);
+- `PIPELINE_DSN` (as the pipeline; evals that use the database take `PIPELINE_EVAL_DSN`);
 - the key of the primary provider, at least one of `TAVILY_API_KEY` and
   `BRAVE_API_KEY`;
 - `ANTHROPIC_API_KEY`;
