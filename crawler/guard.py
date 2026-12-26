@@ -25,6 +25,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 import yaml
@@ -332,6 +333,9 @@ def host_only(url: str) -> str:
 PDF_PARSE_TIMEOUT_S = 10.0
 PDF_MAX_TEXT_CHARS = 200_000
 WORKER = Path(__file__).with_name("pdf_worker.py")
+# The worker's exit codes besides 0 (see pdf_worker.py); anything else is an abort.
+WORKER_UNPARSABLE = 3
+WORKER_PASSWORD = 4
 
 # Magic numbers of what the crawler never reads: executables, archives, media.
 _REFUSED_MAGIC = (
@@ -361,7 +365,9 @@ _MARKUP = re.compile(rb"^\s*(?:<!doctype\s+html|<html|<head|<body|<\?xml|<!--)",
 
 # Names whose presence makes a PDF active content. ``/OpenAction`` and ``/AA`` are not
 # listed: ordinary PDFs use them to open at a page, and what they could *run* is one of
-# the names below.
+# the names below. ``/Encrypt`` is not listed either: official papers are often
+# encrypted only to restrict copying and printing, and open with no password. Whether
+# a password is needed is decided by opening the file (``ParsedPdf.password_required``).
 _ACTIVE_PDF_NAMES = (
     "JavaScript",
     "JS",
@@ -370,7 +376,6 @@ _ACTIVE_PDF_NAMES = (
     "RichMedia",
     "SubmitForm",
     "ImportData",
-    "Encrypt",
 )
 _NAME_ESCAPE = re.compile(rb"#([0-9a-fA-F]{2})")
 
@@ -396,14 +401,72 @@ def detect_type(body: bytes, content_type: str) -> str:
     return "disallowed"
 
 
+_STREAM_START = re.compile(rb"(?<![A-Za-z])stream\r?\n")
+_STREAM_DICT_LOOKBACK = 4096
+_METADATA = re.compile(rb"/Type\s*/Metadata(?![A-Za-z0-9])")
+_OBJECT_HEADER = re.compile(rb"\d[\s\x00]+obj(?![A-Za-z0-9])")
+
+
+def _is_opaque(dictionary: bytes, data: bytes) -> bool:
+    """Whether a stream's data is not PDF syntax, so a name in it means nothing.
+
+    True for filtered data, which is binary, and for a metadata stream: XML that may
+    embed a base64 thumbnail, or be encrypted though it has no filter. A file could
+    label a stream as metadata and point an object into it, so one whose data holds an
+    object header is still scanned.
+    """
+    if b"/Filter" in dictionary:
+        return True
+    return bool(_METADATA.search(dictionary)) and not _OBJECT_HEADER.search(data)
+
+
+def _without_opaque_streams(body: bytes) -> bytes:
+    """``body`` with the data of every filtered or metadata stream removed.
+
+    A stream's dictionary is the text between its object header (``N 0 obj``) and the
+    ``stream`` keyword. Any other stream is kept: it is not binary, and an
+    uncompressed object stream could carry dictionaries.
+
+    Each stream is passed over whole, kept or not. So a ``stream`` keyword inside one
+    never counts as the start of another, and the search for ``endstream`` reads each
+    byte once: a crafted file cannot make the scan quadratic.
+    """
+    kept: list[bytes] = []
+    position = 0
+    for match in _STREAM_START.finditer(body):
+        if match.start() < position:
+            continue
+        end = body.find(b"endstream", match.end())
+        if end < 0:
+            break
+        head = body[
+            max(position, match.start() - _STREAM_DICT_LOOKBACK) : match.start()
+        ]
+        obj = head.rfind(b" obj")
+        dictionary = head[obj:] if obj >= 0 else head
+        opaque = _is_opaque(dictionary, body[match.end() : end])
+        kept.append(body[position : match.end() if opaque else end])
+        position = end
+    kept.append(body[position:])
+    return b"".join(kept)
+
+
 def pdf_active_markers(body: bytes) -> tuple[str, ...]:
     """Active-content names found in the raw PDF bytes, sorted.
 
     ``#xx`` escapes inside names are decoded first (``/J#61vaScript``). Markers inside
-    compressed object streams are not visible here; the parser never executes anything,
-    and runs in a limited child process, so this layer is a refusal of the obvious.
+    compressed object streams are not visible here: ``parse_pdf_isolated`` looks there,
+    because decompressing untrusted data belongs in its limited child process.
+
+    The bodies of compressed (``/Filter``) streams are skipped: they are binary, so
+    ``/JS`` turns up in them by chance (18 of 194 approved papers were refused for it),
+    and a name hidden there was never visible to this scan anyway. Metadata streams are
+    skipped too: two more approved papers were refused for a ``/JS`` in a base64
+    thumbnail and in encrypted XML.
     """
-    decoded = _NAME_ESCAPE.sub(lambda m: bytes([int(m.group(1), 16)]), body)
+    decoded = _NAME_ESCAPE.sub(
+        lambda m: bytes([int(m.group(1), 16)]), _without_opaque_streams(body)
+    )
     return tuple(
         name
         for name in sorted(_ACTIVE_PDF_NAMES)
@@ -411,16 +474,28 @@ def pdf_active_markers(body: bytes) -> tuple[str, ...]:
     )
 
 
+class ParsedPdf(NamedTuple):
+    """What the limited child process made of a PDF.
+
+    Pages in ``text`` are separated by a form feed (``\\f``). ``aborted`` is true when
+    the child timed out, died or hit its memory limit; a PDF that merely fails to parse
+    is ``parsed = False`` and ``aborted = False``, and one that opens only with a
+    password is also ``password_required = True``. ``active`` names the active content
+    found in compressed object streams; such a file is refused, so it is not ``parsed``.
+    """
+
+    text: str
+    pages: int
+    parsed: bool
+    aborted: bool
+    password_required: bool = False
+    active: tuple[str, ...] = ()
+
+
 def parse_pdf_isolated(
     body: bytes, max_pages: int, timeout_s: float = PDF_PARSE_TIMEOUT_S
-) -> tuple[str, int, bool, bool]:
-    """``(text, pages, parsed, aborted)`` from a limited child process.
-
-    Pages in ``text`` are separated by a form feed (``\\f``).
-
-    ``aborted`` is true when the child timed out, died or hit its memory limit; a PDF
-    that merely fails to parse is ``parsed = False`` and ``aborted = False``.
-    """
+) -> ParsedPdf:
+    """Parse ``body`` in a limited child process (FR-008b)."""
     import json
     import subprocess
     import sys
@@ -433,6 +508,7 @@ def parse_pdf_isolated(
                 str(WORKER),
                 str(max_pages),
                 str(PDF_MAX_TEXT_CHARS),
+                ",".join(_ACTIVE_PDF_NAMES),
             ],
             input=body,
             capture_output=True,
@@ -440,15 +516,19 @@ def parse_pdf_isolated(
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return "", 0, False, True
+        return ParsedPdf("", 0, parsed=False, aborted=True)
     except OSError:
-        return "", 0, False, True
-    if done.returncode == 3:
-        return "", 0, False, False
+        return ParsedPdf("", 0, parsed=False, aborted=True)
+    if done.returncode == WORKER_UNPARSABLE:
+        return ParsedPdf("", 0, parsed=False, aborted=False)
+    if done.returncode == WORKER_PASSWORD:
+        return ParsedPdf("", 0, parsed=False, aborted=False, password_required=True)
     if done.returncode != 0:
-        return "", 0, False, True
+        return ParsedPdf("", 0, parsed=False, aborted=True)
     try:
         data = json.loads(done.stdout)
-        return str(data["text"]), int(data["pages"]), True, False
-    except (ValueError, KeyError, TypeError):
-        return "", 0, False, True
+        if active := tuple(map(str, data.get("active", ()))):
+            return ParsedPdf("", 0, parsed=False, aborted=False, active=active)
+        return ParsedPdf(str(data["text"]), int(data["pages"]), True, False)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return ParsedPdf("", 0, parsed=False, aborted=True)

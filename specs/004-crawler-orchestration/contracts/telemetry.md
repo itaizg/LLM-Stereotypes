@@ -44,6 +44,10 @@ Secrets are redacted **when the attribute is set**, so every sink gets redacted 
 
 URLs inside `full`-mode content (`langfuse.observation.input` / `output`) have userinfo removed and credential-looking query values masked (`token`, `key`, `sig`, `x-amz-*`, `x-goog-*`, ...) by `crawler.contracts.redact_urls_in_text`. The stored proposal and ticket URLs are not changed: redacted on egress, intact at rest.
 
+## Langfuse links
+
+A trace is at `{host}/project/{project_id}/traces/{trace_id}` (from Langfuse's docs). `summary.json` `trace_export.trace_url` holds it, the `crawler.run` start line prints it, and every tool line and `report.html` row adds `?observation=<span_id>` (an undocumented but working UI parameter; the plain trace link is the one to rely on). The project id comes from `LANGFUSE_PROJECT_ID`, else from `GET /api/public/projects` with the export's own `Authorization` header. Tool spans carry `url` (redacted by `redact_url`) and `reason`; search queries are never recorded.
+
 ## Export failure (FR-012)
 
 - The OTLP exporter is wrapped to count exported and failed spans, and to keep the first error class name.
@@ -69,5 +73,7 @@ Fields:
 - `tool` is empty for non-tool spans.
 - `outcome` is the span's `outcome` attribute, or `ok`/`error` from its status.
 - A line never contains CONTENT_KEYS or secret values.
+
+When a trace link exists, a line ends with ` trace_url=<url>` (JSON: a `trace_url` field).
 
 Run-level lines (approval result, the summary, reopened sources) go through the same logger, with `step=crawler.cli`.

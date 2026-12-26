@@ -384,6 +384,13 @@ def test_a_severe_page_keeps_nothing_and_stops_the_run(
 import ast  # noqa: E402
 import gzip  # noqa: E402
 import ssl  # noqa: E402
+import zlib  # noqa: E402
+
+from pdf_fixtures import (  # noqa: E402
+    ACTIVE_IN_ENCRYPTED_OBJECT_STREAM,
+    PASSWORD_REQUIRED,
+    RESTRICTED_NO_PASSWORD,
+)
 
 from crawler.evals.replay import minimal_pdf  # noqa: E402
 from crawler.netsafe import SafeClient, SafeResponse  # noqa: E402
@@ -417,21 +424,158 @@ def test_active_pdf_markers_are_found_even_when_the_name_is_escaped() -> None:
     clean = b"%PDF-1.4\n1 0 obj << /OpenAction [3 0 R /Fit] /Type /Catalog >> endobj"
     assert guard.pdf_active_markers(plain) == ("JS", "JavaScript")
     assert guard.pdf_active_markers(hidden) == ("JavaScript",)
-    assert guard.pdf_active_markers(b"%PDF /Launch /Encrypt 5 0 R") == (
-        "Encrypt",
-        "Launch",
-    )
+    # Encryption alone is not active content: it is decided by opening the file.
+    assert guard.pdf_active_markers(b"%PDF /Launch /Encrypt 5 0 R") == ("Launch",)
     assert guard.pdf_active_markers(clean) == ()
     assert guard.pdf_active_markers(minimal_pdf(["a"])) == ()
 
 
+def test_a_name_inside_compressed_stream_data_is_not_a_marker() -> None:
+    """Compressed data is binary: "/JS" turns up in it by chance (18 real papers)."""
+    filtered = (
+        b"%PDF-1.4\n4 0 obj << /Length 9 /Filter /FlateDecode >> stream\n"
+        b"\x9c/JS\x01\x02\nendstream endobj"
+    )
+    assert guard.pdf_active_markers(filtered) == ()
+    # An action dictionary outside the stream is still found.
+    assert guard.pdf_active_markers(filtered + b" 5 0 obj << /S /JavaScript >>") == (
+        "JavaScript",
+    )
+    # An unfiltered stream is not binary and could hold dictionaries: still scanned.
+    plain = b"%PDF-1.4\n4 0 obj << /Length 9 >> stream\n<< /JS (x) >>\nendstream"
+    assert guard.pdf_active_markers(plain) == ("JS",)
+    # A "stream" keyword inside that data does not start a stream of its own.
+    nested = (
+        b"%PDF-1.4\n4 0 obj << /Length 9 >> stream\n"
+        b"/Filter stream\n<< /JS (x) >>\nendstream"
+    )
+    assert guard.pdf_active_markers(nested) == ("JS",)
+
+
+def test_a_name_inside_a_metadata_stream_is_not_a_marker() -> None:
+    """Two real papers: "/JS" in a base64 thumbnail and in encrypted XML."""
+    head = b"%PDF-1.4\n4 0 obj <</Length 9/Subtype/XML/Type/Metadata>>stream\r\n"
+    tail = b"\nendstream endobj"
+    assert guard.pdf_active_markers(head + b"<xmp>bEDs/JS+x</xmp>" + tail) == ()
+    assert guard.pdf_active_markers(head + b"\xce/JS\xaa\xb1" + tail) == ()
+    # What follows the stream is still scanned, and so is an object hidden inside it.
+    after = head + b"<xmp/>" + tail + b" 5 0 obj << /S /JavaScript >>"
+    assert guard.pdf_active_markers(after) == ("JavaScript",)
+    hidden = head + b"5 0 obj << /S /Launch >> endobj" + tail
+    assert guard.pdf_active_markers(hidden) == ("Launch",)
+
+
+def test_many_stream_keywords_are_scanned_in_linear_time() -> None:
+    import time
+
+    body = b"%PDF-1.4\n" + b"1 0 obj <<>> stream\n" * 100_000 + b"x" * 4_000_000
+    started = time.perf_counter()
+    assert guard.pdf_active_markers(body + b"endstream") == ()
+    assert guard.pdf_active_markers(body) == ()
+    assert time.perf_counter() - started < 5
+
+
 def test_a_pdf_is_parsed_in_a_child_process() -> None:
-    text, pages, parsed, aborted = guard.parse_pdf_isolated(minimal_pdf(["hello"]), 3)
-    assert (text, pages, parsed, aborted) == ("hello", 1, True, False)
+    result = guard.parse_pdf_isolated(minimal_pdf(["hello"]), 3)
+    assert result == guard.ParsedPdf("hello", 1, parsed=True, aborted=False)
+
+
+def object_stream_pdf(extra: bytes, gap: bytes = b" ") -> bytes:
+    """A PDF whose dictionaries sit in a compressed object stream, ``extra`` last.
+
+    ``gap`` goes between the page tree and ``extra``, where no object's offset points.
+    """
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R /OpenAction 4 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>" + gap,
+        extra,
+    ]
+    offsets = [sum(len(o) + 1 for o in objects[:i]) for i in range(len(objects))]
+    header = b" ".join(b"%d %d" % (n, at) for n, at in enumerate(offsets, 1)) + b" "
+    data = zlib.compress(header + b" ".join(objects))
+    out = b"%PDF-1.5\n"
+    stream_at = len(out)
+    out += (
+        b"5 0 obj\n<< /Type /ObjStm /N 4 /First %d /Length %d /Filter /FlateDecode >>"
+        b"\nstream\n" % (len(header), len(data)) + data + b"\nendstream\nendobj\n"
+    )
+    xref_at = len(out)
+    entries = [(0, 0, 0), *((2, 5, i) for i in range(4)), (1, stream_at, 0)]
+    entries.append((1, xref_at, 0))
+    table = b"".join(
+        bytes([kind]) + a.to_bytes(4, "big") + bytes([b]) for kind, a, b in entries
+    )
+    return out + (
+        b"6 0 obj\n<< /Type /XRef /Size 7 /W [1 4 1] /Root 1 0 R /Length %d >>\n"
+        b"stream\n"
+        % len(table)
+        + table
+        + b"\nendstream\nendobj\nstartxref\n%d\n%%%%EOF\n" % xref_at
+    )
+
+
+@pytest.mark.parametrize(
+    ("body", "names"),
+    [
+        (object_stream_pdf(b"<< /S /JavaScript /JS (x) >>"), ("JS", "JavaScript")),
+        (object_stream_pdf(b"<< /S /L#61unch >>"), ("Launch",)),
+        # Junk between objects, which a reader never looks at, does not hide the next.
+        (object_stream_pdf(b"<< /S /Launch >>", gap=b" ("), ("Launch",)),
+        (ACTIVE_IN_ENCRYPTED_OBJECT_STREAM, ("JS", "JavaScript")),
+    ],
+    ids=["plain", "escaped", "junk_before", "encrypted"],
+)
+def test_active_content_in_a_compressed_object_stream_is_refused(
+    web: ReplayWeb, body: bytes, names: tuple[str, ...]
+) -> None:
+    assert guard.pdf_active_markers(body) == ()  # the raw bytes do not show it
+    result = guard.parse_pdf_isolated(body, 3)
+    assert result.active == names and not result.parsed
+    sampled = sample_body(web, body, "application/pdf")
+    assert sampled.reason is ReasonCode.ACTIVE_PDF
+    assert sampled.downloadable is CheckResult.FAILED
+
+
+def test_an_object_stream_without_active_content_is_read() -> None:
+    body = object_stream_pdf(b"[3 0 R /Fit /JSX]")
+    result = guard.parse_pdf_isolated(body, 3)
+    assert result.parsed and result.pages == 1 and result.active == ()
+
+
+def test_binary_stream_data_is_never_searched_for_names() -> None:
+    """The false refusal of real papers: "/JS" by chance in an image or a font."""
+    body = minimal_pdf(["hello"]).replace(
+        b"xref\n0 6",
+        b"9 0 obj\n<< /Length 5 /Filter /DCTDecode >>\nstream\n\x9c/JS\x01\n"
+        b"endstream\nendobj\nxref\n0 6",
+        1,
+    )
+    assert guard.pdf_active_markers(body) == ()
+    result = guard.parse_pdf_isolated(body, 3)
+    assert result.parsed and result.active == ()
 
 
 def test_a_pdf_that_does_not_parse_is_not_an_abort() -> None:
-    assert guard.parse_pdf_isolated(b"%PDF-1.4 garbage", 3) == ("", 0, False, False)
+    assert guard.parse_pdf_isolated(b"%PDF-1.4 garbage", 3) == guard.ParsedPdf(
+        "", 0, parsed=False, aborted=False
+    )
+
+
+def test_a_pdf_restricted_without_a_password_is_read() -> None:
+    """Copy and print restrictions encrypt the file, but it opens with no password."""
+    body = RESTRICTED_NO_PASSWORD
+    result = guard.parse_pdf_isolated(body, 3)
+    assert result.parsed and "Which is right?" in result.text
+    assert not result.password_required
+
+
+def test_a_pdf_that_needs_a_password_is_reported_as_such() -> None:
+    body = PASSWORD_REQUIRED
+    result = guard.parse_pdf_isolated(body, 3)
+    assert result == guard.ParsedPdf(
+        "", 0, parsed=False, aborted=False, password_required=True
+    )
 
 
 def test_a_parser_that_hangs_or_dies_is_an_abort(
@@ -472,6 +616,22 @@ def test_a_refused_file_is_never_parsed(
     result = sample_body(web, body, content_type)
     assert result.reason is reason and result.downloadable is CheckResult.FAILED
     assert result.item_count == 0 and result.content_hash is None
+
+
+def test_a_restricted_pdf_is_sampled_not_refused(web: ReplayWeb) -> None:
+    body = RESTRICTED_NO_PASSWORD
+    result = sample_body(web, body, "application/pdf")
+    assert result.reason is not ReasonCode.ACTIVE_PDF
+    assert result.downloadable is CheckResult.PASSED and result.pages_read == 1
+
+
+def test_a_pdf_that_needs_a_password_fails_with_its_own_reason(
+    web: ReplayWeb,
+) -> None:
+    body = PASSWORD_REQUIRED
+    result = sample_body(web, body, "application/pdf")
+    assert result.reason is ReasonCode.PASSWORD_REQUIRED
+    assert result.downloadable is CheckResult.FAILED and result.content_hash is None
 
 
 def test_a_hung_pdf_parser_fails_the_sample_as_parse_aborted(

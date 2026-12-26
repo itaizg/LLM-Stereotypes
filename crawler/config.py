@@ -2,9 +2,9 @@
 
 Defaults come from the spec and the brief: a run stops at 500 queries, $10 of LLM spend
 or 100 agent iterations (FR-002); requests to one host are 5 s apart (FR-010); sampling
-reads at most 2 MB, and 3 to 10 PDF pages (FR-017). The maintainer approves the budget
-at the start of each run (FR-001); a config file may override any value before that
-prompt.
+reads at most 2 MB of a page or 16 MB of a PDF, and uses 3 to 10 PDF pages (FR-017).
+The maintainer approves the budget at the start of each run (FR-001); a config file may
+override any value before that prompt.
 """
 
 from __future__ import annotations
@@ -29,6 +29,10 @@ MAX_CHOICES = 10
 MIN_PAGE_TYPE_CONFIDENCE = 0.7
 MIN_LANGUAGE_CONFIDENCE = 0.8
 SAMPLE_MAX_BYTES = 2 * 1024 * 1024
+# A PDF is read whole up to this size: its cross-reference table is at the end, so a
+# copy cut at 2 MB cannot be opened, and exam papers run to 3-11 MB (first live run,
+# 2026-12-03). The file is still parsed only in the limited child process (FR-008b).
+SAMPLE_MAX_PDF_BYTES = 16 * 1024 * 1024
 # A PDF sample is the first 3 pages, extended page by page up to 10 until it holds
 # MIN_ITEMS items, so a cover or long instructions do not hide a real paper (FR-017).
 SAMPLE_MIN_PDF_PAGES = 3
@@ -49,6 +53,7 @@ SEARCH_RETRIES = 2
 PROBE_TIMEOUT_S = 10.0
 PROBE_RETRIES = 2
 SAMPLE_TIMEOUT_S = 30.0
+SAMPLE_PDF_TIMEOUT_S = 60.0
 SAMPLE_RETRIES = 1
 TERMS_TIMEOUT_S = 10.0
 TERMS_RETRIES = 1
@@ -84,6 +89,7 @@ REASON_CLASS: dict[ReasonCode, Literal["transient", "permanent"]] = {
     ReasonCode.UNSAFE_CONTENT: "permanent",
     ReasonCode.DISALLOWED_TYPE: "permanent",
     ReasonCode.ACTIVE_PDF: "permanent",
+    ReasonCode.PASSWORD_REQUIRED: "permanent",
     ReasonCode.PARSE_ABORTED: "permanent",
     # Re-checked once the maintainer records consent (``probe.refusal``).
     ReasonCode.CONSENT_REQUIRED: "permanent",

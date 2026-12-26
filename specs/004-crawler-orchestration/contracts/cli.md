@@ -17,6 +17,10 @@ Changes to spec 003's [CLI contract](../../003-crawler-agent/contracts/cli.md). 
 
 Serves the [run trigger API](trigger-api.md).
 
+## `python -m crawler report RUN_ID`
+
+Rebuilds `<results>/<run_id>/report.html` from the run's `summary.json`, `trace.jsonl` and the database. Every `run` writes this report itself, including refused runs; a failure to write it never changes the exit code. The page is self-contained, with a CSP that allows only its own style, and shows the status, a Langfuse trace link, the budget, the reason table, every proposal and every traced tool call.
+
 ## Exit codes (changes)
 
 | Exit | Meaning |
@@ -36,5 +40,7 @@ Exits 0, 1, 5 and 6 are unchanged. SIGTERM makes the run end as `failed`, with `
 | `CRAWLER_TRACE_CONTENT` | `full` | `full` or `metadata` (FR-010a) |
 | `CRAWLER_LOG_FORMAT` | `text` | `text` or `json` (FR-014) |
 | `CRAWLER_RESULTS_DIR` | `results/crawler` | run artifact root (FR-005a) |
+| `LANGFUSE_PROJECT_ID` | looked up | Project id for trace links. If unset, the crawler asks `GET /api/public/projects` with the export's own `Authorization` header. If that fails, console lines carry no link and the log says to set this variable. |
+| `LANGFUSE_BASE_URL` | the OTLP endpoint's origin | Host used to build trace links |
 
 If `OTEL_EXPORTER_OTLP_ENDPOINT` is set but the exporter can't be loaded, the run continues. The console gets an error line, and `summary.json` gets `trace_export.error` (FR-012). Today that case is silently skipped.

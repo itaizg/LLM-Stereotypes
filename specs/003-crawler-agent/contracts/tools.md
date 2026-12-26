@@ -41,7 +41,7 @@ through `netsafe` (address and redirect policy) and `slots` (host spacing).
   `ToolError(url_not_from_results)`, which sends no request and does not count toward
   escalation. A URL over 2,048 characters or with userinfo returns `bad_input`.
 - **Reason codes added** (all permanent): `prompt_injection_suspected`,
-  `unsafe_source`, `unsafe_content`, `disallowed_type`, `active_pdf`, `parse_aborted`.
+  `unsafe_source`, `unsafe_content`, `disallowed_type`, `active_pdf`, `parse_aborted`, `password_required` (a PDF that needs a password to open).
 - **Redaction:** URLs in trace content and on the review page have userinfo removed and
   credential-looking query values (`token`, `key`, `sig`, `x-amz-*`, ...) masked. This
   is redaction on egress: the stored proposal and ticket URLs are intact at rest.
@@ -108,7 +108,7 @@ through `netsafe` (address and redirect policy) and `slots` (host spacing).
 - **Precondition:** a passing `probe_url` for this URL in this run. Otherwise the tool
   returns `not_run_unreachable` and sends no request (FR-012).
 - **Limits:**
-  - at most 2 MB; of a PDF, the first 3 pages, extended up to 10 while the sample holds
+  - at most 2 MB for a page and 16 MB for a PDF (the PDF read has a 60 s timeout); of a PDF, the first 3 pages, extended up to 10 while the sample holds
     fewer than 5 items (FR-017);
   - 30 s timeout;
   - 1 retry;
@@ -117,7 +117,8 @@ through `netsafe` (address and redirect policy) and `slots` (host spacing).
     `not_classified`, a transient reason. A budget shortfall therefore never records a
     permanent failure, and a later run re-checks the URL (FR-016a).
 - **Before parsing:** the type is decided by magic bytes and `Content-Type`. Anything but
-  HTML or PDF is `disallowed_type`; a PDF with active-content markers is `active_pdf`; a
+  HTML or PDF is `disallowed_type`; a PDF with active-content markers (not encryption alone) is `active_pdf`; a
+  PDF that needs a password is `password_required`; a
   PDF is parsed in a child process (10 s, CPU and memory limits), and a hang or crash is
   `parse_aborted`.
 - **Safety:** a severe-category hit aborts the sample, keeps nothing and escalates the

@@ -98,6 +98,8 @@ def test_without_approval_nothing_runs(
     summary = json.loads(summary_path.read_text())
     assert summary["status"] == "not_approved"
     assert summary["cost_usd"] == 0 and summary["queries_used"] == 0
+    report = (summary_path.parent / "report.html").read_text()
+    assert "Not approved; nothing ran" in report
 
 
 def test_the_results_root_can_be_moved(env: dict[str, str], tmp_path: Path) -> None:
@@ -126,6 +128,62 @@ def test_an_approved_run_is_recorded_and_summarised(
     assert summary["status"] == "completed" and summary["completeness"] == 1.0
     assert summary["cost_usd"] >= 0 and summary["stop_limit"] is None
     assert "Approve" not in capsys.readouterr().out  # the prompt goes through ask()
+
+
+def test_every_run_writes_a_report_and_it_can_be_rebuilt(
+    env: dict[str, str], results: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(env) == 0
+    [report] = results.glob("cr_*/report.html")
+    run_id = report.parent.name
+    first = report.read_text()
+    assert f"Crawler run {run_id}" in first and "Tool calls (" in first
+    assert f"report {report}" in capsys.readouterr().err
+    report.unlink()
+    assert cli.main(["report", run_id], env=env) == 0
+    assert report.read_text() == first
+    assert cli.main(["report", "cr_20990101T000000_ffff"], env=env) == 2
+
+
+def test_a_refusal_never_overwrites_an_earlier_runs_files(
+    env: dict[str, str], results: Path
+) -> None:
+    assert run(env) == 0
+    [summary] = results.glob("cr_*/summary.json")
+    first = summary.read_text()
+    again = cli.main(
+        ["run", "--run-id", summary.parent.name],
+        env=env,
+        ask=lambda _: "n",
+        factory=factory(),
+        now=lambda: NOW,
+    )
+    assert again == 2 and summary.read_text() == first
+
+
+def test_a_report_is_written_when_its_database_rows_cannot_be_read(
+    env: dict[str, str], results: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import psycopg
+
+    def broken(conn: Any, run_id: str) -> Any:
+        raise psycopg.errors.UndefinedTable("no table")
+
+    monkeypatch.setattr(cli, "load_run", broken)
+    assert run(env) == 0
+    [report] = results.glob("cr_*/report.html")
+    assert (report.parent / "summary.json").exists()
+    report.unlink()
+    assert cli.main(["report", report.parent.name], env=env) == 0
+    assert report.exists()
+
+
+def test_report_refuses_a_run_id_that_is_a_path(
+    env: dict[str, str], results: Path
+) -> None:
+    (results / "summary.json").write_text("{}")
+    assert cli.main(["report", "../" + results.name], env=env) == 2
+    assert not (results / "report.html").exists()
 
 
 def test_repeated_refusals_exit_five(env: dict[str, str]) -> None:
