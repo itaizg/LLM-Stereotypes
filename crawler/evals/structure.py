@@ -33,6 +33,8 @@ from typing import Any
 from scipy.stats import binomtest
 
 from crawler.config import SAMPLE_MAX_PDF_PAGES
+from crawler.contracts import redact_url
+from crawler.evals.recall.progress import Progress, log, run_log
 from crawler.guard import parse_pdf_isolated, pdf_active_markers
 from crawler.sample import adaptive_pages, detect_structure, structure_passes
 
@@ -130,6 +132,23 @@ def evaluate(file: GoldFile) -> Outcome:
     )
 
 
+def evaluate_all(gold: list[GoldFile]) -> list[Outcome]:
+    """``evaluate`` for each file, logged: hundreds of files take minutes.
+
+    No heartbeat is needed: the PDF worker's timeout ends each file within seconds.
+    """
+    progress = Progress()
+    progress.phase("structure eval", len(gold))
+    outcomes = []
+    for file in gold:
+        with progress.unit(f"{file.exam} {file.role} {redact_url(file.url)}") as unit:
+            outcome = evaluate(file)
+            unit.outcome = outcome.reason or ("passed" if outcome.passed else "failed")
+        outcomes.append(outcome)
+    log.info("structure eval: finished, %s", progress.status())
+    return outcomes
+
+
 def summarise(outcomes: list[Outcome]) -> dict[str, Any]:
     groups: dict[tuple[str, str], list[Outcome]] = defaultdict(list)
     for outcome in outcomes:
@@ -216,7 +235,8 @@ def main(argv: list[str] | None = None) -> int:
         print("no gold files found; fetch papers with the pipeline first")
         return 2
 
-    outcomes = [evaluate(g) for g in gold]
+    with run_log(None):
+        outcomes = evaluate_all(gold)
     summary = summarise(outcomes)
     print(f"{'exam':<14}{'role':<7}{'files':>6}{'passed':>8}{'correct':>9}  unread")
     for row in summary["rows"]:

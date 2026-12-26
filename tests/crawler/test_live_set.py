@@ -91,3 +91,7 @@ def test_the_live_eval_needs_approval_and_writes_its_report(
     data = json.loads(report.read_text(encoding="utf-8"))
     assert data["metrics"]["recall"] == 0.0 and data["metrics"]["precision"] is None
     assert [row["got"] for row in data["rows"]] == ["failed", "failed"]
+    [written] = (tmp_path / "evals").glob("cr_*/eval.log")
+    logged = written.read_text(encoding="utf-8")
+    assert "live eval 1 of 2  https://a.test/p.pdf  failed, expected passed" in logged
+    assert "live eval 2 of 2" in logged and "live eval: finished" in logged

@@ -55,6 +55,9 @@ PROBE_RETRIES = 2
 SAMPLE_TIMEOUT_S = 30.0
 SAMPLE_PDF_TIMEOUT_S = 60.0
 HUB_TIMEOUT_S = 60.0  # a hub page is read whole, so it gets as long as a PDF
+# Not a cut: a hub page over this is refused, never read in part. It is far above any
+# real page and stops a compressed body from filling memory before the timeout.
+HUB_MAX_BYTES = 16 * 1024 * 1024
 SAMPLE_RETRIES = 1
 TERMS_TIMEOUT_S = 10.0
 TERMS_RETRIES = 1

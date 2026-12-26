@@ -45,6 +45,7 @@ from crawler.contracts import (
     domain_of,
     normalise_url,
 )
+from crawler.evals.recall.intervals import intervals, shown
 from crawler.evals.recall.progress import Progress, log, run_log
 from crawler.evals.recall.recordings import (
     E0Group,
@@ -57,6 +58,7 @@ from crawler.evals.recall.recordings import (
     redact_url,
 )
 from crawler.evals.replay import FixedResolver, VirtualClock, VirtualReserve
+from crawler.evals.structure import rate
 from crawler.guard import SeenUrls
 from crawler.harvest import is_document_url
 from crawler.lexicon import load_lexicon
@@ -483,10 +485,6 @@ def _probe_reason(probe: ProbeResult) -> str:
 # --- the run --------------------------------------------------------------------------
 
 
-def _rate(numerator: int, denominator: int) -> float | None:
-    return round(numerator / denominator, 4) if denominator else None
-
-
 @dataclass
 class E0Run:
     result: EvalResult
@@ -578,15 +576,20 @@ async def run_e0(
             )
         )
     misses.sort(key=lambda m: (m.role, m.url))
+    measured = {
+        "paper_recall": rate(passes["paper"], totals["paper"]),
+        "key_false_pass_rate": rate(passes["key"], totals["key"]),
+        "index_false_pass_rate": rate(passes["index_page"], totals["index_page"]),
+        "language_accuracy": rate(paper_language[1], paper_language[0]),
+        "key_located_rate": rate(keys_located[1], keys_located[0]),
+        "index_harvest_recall": rate(harvest[1], harvest[0]),
+    }
+    rates = {name: r for name, r in measured.items() if r is not None}
     metrics = E0Metrics(
         groups=tuple(group_rows),
         misses=tuple(misses),
-        paper_recall=_rate(passes["paper"], totals["paper"]),
-        key_false_pass_rate=_rate(passes["key"], totals["key"]),
-        index_false_pass_rate=_rate(passes["index_page"], totals["index_page"]),
-        language_accuracy=_rate(paper_language[1], paper_language[0]),
-        key_located_rate=_rate(keys_located[1], keys_located[0]),
-        index_harvest_recall=_rate(harvest[1], harvest[0]),
+        **{name: round(r.value, 4) for name, r in rates.items()},
+        intervals=intervals(measured),
         classifier=mode,
         classifier_missing=len(excluded),
     )
@@ -677,7 +680,9 @@ def table(run: E0Run, *, misses: bool) -> str:
         "key_located_rate",
         "index_harvest_recall",
     ):
-        lines.append(f"{name:<24}{getattr(metrics, name)}")
+        lines.append(
+            f"{name:<24}{shown(getattr(metrics, name), metrics.intervals.get(name))}"
+        )
     if metrics.classifier_missing:
         lines.append(
             f"classifier_missing: {metrics.classifier_missing} files left out of every "
