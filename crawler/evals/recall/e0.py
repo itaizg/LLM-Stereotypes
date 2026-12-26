@@ -45,13 +45,13 @@ from crawler.contracts import (
     domain_of,
     normalise_url,
 )
+from crawler.evals.recall.intervals import intervals, shown
 from crawler.evals.recall.progress import Progress, log, run_log
 from crawler.evals.recall.recordings import (
     E0Group,
     E0Metrics,
     E0Miss,
     EvalResult,
-    RateInterval,
     RecordingError,
     Role,
     dumps_lock,
@@ -589,12 +589,7 @@ async def run_e0(
         groups=tuple(group_rows),
         misses=tuple(misses),
         **{name: round(r.value, 4) for name, r in rates.items()},
-        intervals={
-            name: RateInterval(
-                part=r.part, whole=r.whole, low=round(r.low, 4), high=round(r.high, 4)
-            )
-            for name, r in rates.items()
-        },
+        intervals=intervals(measured),
         classifier=mode,
         classifier_missing=len(excluded),
     )
@@ -663,19 +658,6 @@ LEDGER_ENV = "PIPELINE_LEDGER"
 CATALOG_ENV = "PIPELINE_CATALOG"
 
 
-def _with_interval(metrics: E0Metrics, name: str) -> str:
-    """One rate as printed: never a bare number when it was measured."""
-    value, found = getattr(metrics, name), metrics.intervals.get(name)
-    if value is None:
-        return "not measured"
-    if found is None:
-        return f"{value} (recorded without an interval)"
-    return (
-        f"{value} (95% CI {found.low:.3f} to {found.high:.3f}, "
-        f"{found.part}/{found.whole})"
-    )
-
-
 def table(run: E0Run, *, misses: bool) -> str:
     """The printed report: counts per exam and role, then the overall rates."""
     metrics = cast("E0Metrics", run.result.metrics)
@@ -698,7 +680,9 @@ def table(run: E0Run, *, misses: bool) -> str:
         "key_located_rate",
         "index_harvest_recall",
     ):
-        lines.append(f"{name:<24}{_with_interval(metrics, name)}")
+        lines.append(
+            f"{name:<24}{shown(getattr(metrics, name), metrics.intervals.get(name))}"
+        )
     if metrics.classifier_missing:
         lines.append(
             f"classifier_missing: {metrics.classifier_missing} files left out of every "

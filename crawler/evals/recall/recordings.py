@@ -519,6 +519,8 @@ class E1Metrics(Contract):
     methods: tuple[E1Method, ...] = ()
     all_methods: dict[str, float | int | bool | None] = Field(default_factory=dict)
     filter_misses: tuple[E1FilterMiss, ...] = ()
+    # Per rate above, by name, such as "sat.verified_share". Empty in older results.
+    intervals: dict[str, RateInterval] = Field(default_factory=dict)
     labels_complete: bool = True
 
 
@@ -531,12 +533,15 @@ class E2Hub(Contract):
     precision: float | None = None
     by_hop: dict[str, int] = Field(default_factory=dict)
     outcome: Literal["ok", "blocked", "unreachable"]
+    # Of recall and precision, when measured. Empty in older results.
+    intervals: dict[str, RateInterval] = Field(default_factory=dict)
 
 
 class E2Metrics(Contract):
     hubs: tuple[E2Hub, ...] = ()
     recall: float | None = None
     precision: float | None = None
+    intervals: dict[str, RateInterval] = Field(default_factory=dict)
     blocked: tuple[str, ...] = ()
 
 
