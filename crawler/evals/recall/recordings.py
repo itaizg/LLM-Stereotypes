@@ -447,6 +447,15 @@ class E0Miss(Contract):
     choice_counts: tuple[int, ...] | None = None
 
 
+class RateInterval(Contract):
+    """The counts behind one rate and its 95% Wilson interval."""
+
+    part: int = Field(ge=0)
+    whole: int = Field(gt=0)
+    low: float = Field(ge=0, le=1)
+    high: float = Field(ge=0, le=1)
+
+
 class E0Metrics(Contract):
     groups: tuple[E0Group, ...] = ()
     misses: tuple[E0Miss, ...] = ()
@@ -456,6 +465,8 @@ class E0Metrics(Contract):
     language_accuracy: float | None = None
     key_located_rate: float | None = None
     index_harvest_recall: float | None = None
+    # Rate name -> its interval; a rate with nothing to measure has no entry.
+    intervals: dict[str, RateInterval] = Field(default_factory=dict)
     classifier: Literal["cached", "live", "assumed"]
     classifier_missing: int = Field(default=0, ge=0)
 
@@ -692,6 +703,11 @@ def verify_manifest(root: Path) -> dict[str, Any]:
     manifest: dict[str, Any] = _shaped(raw, dict, "MANIFEST.json")
     expected: dict[str, str] = _shaped(manifest.get("files", {}), dict, "files")
     actual = recording_files(root)
+    if missing := expected.keys() - actual.keys():
+        raise ManifestMismatch(
+            f"{len(missing)} recording(s) in MANIFEST.json are not in this checkout: "
+            "run `pipeline data pull` (docs/data-storage.md)"
+        )
     changed = sorted(
         name
         for name in expected.keys() | actual.keys()
