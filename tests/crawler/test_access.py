@@ -9,18 +9,21 @@ from __future__ import annotations
 import uuid
 from collections.abc import Generator
 from dataclasses import dataclass
+from pathlib import Path
 
 import psycopg
 import pytest
 from probe_store import probe
 from psycopg import sql
-from psycopg.conninfo import make_conninfo
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from crawler.evals.recall.isolate import isolated_eval
 from pipeline import __main__ as cli
+from pipeline import access
 from pipeline.access import APP_LOGIN, EVAL_LOGIN, migrate
 from pipeline.store import (
     EVAL_LOCK,
+    IntegrityRefusal,
     LockHeld,
     SchemaOutOfDate,
     StoreError,
@@ -28,6 +31,7 @@ from pipeline.store import (
     connect,
     require_schema,
     reserve_host_slot,
+    schema_version,
 )
 
 DENIED = psycopg.errors.InsufficientPrivilege
@@ -123,6 +127,44 @@ def test_migrate_again_keeps_rows_and_takes_back_extra_rights(
         assert db.one("SELECT count(*) FROM host_requests") == (1,)
     with connect(migrated.eval) as db, pytest.raises(DENIED):
         db.run("SELECT * FROM questions")
+
+
+def test_migrate_refuses_a_login_with_more_rights_than_the_grants(
+    logins: Logins, test_dsn: str
+) -> None:
+    owner = sql.Identifier(str(conninfo_to_dict(logins.owner)["dbname"]))
+    app = sql.Identifier(APP_LOGIN)
+    with probe(test_dsn) as admin, connect(logins.owner) as db:
+        admin.run(sql.SQL("GRANT {} TO {}").format(owner, app))
+        try:
+            with pytest.raises(IntegrityRefusal, match=f"{APP_LOGIN} can do more"):
+                migrate(db)
+        finally:
+            admin.run(sql.SQL("REVOKE {} FROM {}").format(owner, app))
+        assert migrate(db).applied
+
+
+def test_migrate_keeps_nothing_when_the_grants_fail(
+    logins: Logins, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    broken = tmp_path / "grants.sql"
+    broken.write_text("GRANT SELECT ON no_such_table TO pipeline_app;")
+    monkeypatch.setattr(access, "GRANTS_SQL", broken)
+    with connect(logins.owner) as db:
+        with pytest.raises(StoreError):
+            migrate(db)
+        assert schema_version(db) == 0
+
+
+def test_the_migrate_command_fails_without_the_logins(
+    logins: Logins,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(access, "EVAL_LOGIN", "no_such_login")
+    monkeypatch.setenv("PIPELINE_ADMIN_DSN", logins.owner)
+    assert cli.main(["migrate"]) == cli.EXIT_ERROR
+    assert "no grants: create no_such_login first" in capsys.readouterr().out
 
 
 def test_migrate_waits_for_no_running_eval(migrated: Logins) -> None:

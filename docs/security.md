@@ -72,6 +72,10 @@ the database, then run:
 PIPELINE_ADMIN_DSN=... uv run --extra pipeline python -m pipeline migrate
 ```
 
+`migrate` refuses (exit 3) while either limited login is a superuser, may create roles or
+databases, or belongs to another role, because the grants would then limit nothing. It
+exits 1 when a login does not exist yet.
+
 ## Not covered
 
 - **No malware scanning.** Type and active-content checks look at magic bytes and a fixed

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import LiteralString, cast
 
-from pipeline.store import EVAL_LOCK, LockHeld, Store, apply_schema
+from pipeline.store import EVAL_LOCK, IntegrityRefusal, LockHeld, Store, apply_schema
 
 GRANTS_SQL = Path(__file__).parent / "grants.sql"
 EVAL_SCHEMA_SQL = Path(__file__).parent / "eval_schema.sql"
@@ -32,24 +32,47 @@ def _run_file(db: Store, path: Path) -> None:
     db.run(cast("LiteralString", path.read_text(encoding="utf-8")))
 
 
+def _refuse_powerful(db: Store, logins: list[str]) -> None:
+    """Grants limit nothing for a superuser or a member of a stronger role."""
+    powerful = [
+        name
+        for (name,) in db.all(
+            "SELECT rolname FROM pg_roles r WHERE rolname = ANY(%s) AND ("
+            "rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication "
+            "OR rolbypassrls "
+            "OR EXISTS (SELECT 1 FROM pg_auth_members WHERE member = r.oid)) "
+            "ORDER BY rolname",
+            (logins,),
+        )
+    ]
+    if powerful:
+        raise IntegrityRefusal(
+            f"{' and '.join(powerful)} can do more than the grants say: remove its "
+            "role attributes and memberships first (docs/security.md, database logins)"
+        )
+
+
 def migrate(db: Store) -> Migration:
     """Bring the schema up to date, recreate the eval schema, and set the grants.
 
     Grants are revoked and set again each time, so a table added by a migration gets
-    them and a right added by hand does not survive.
+    them and a right added by hand does not survive. It is one transaction: a schema
+    at the new version whose new tables lack their grants would pass
+    ``require_schema`` and then fail in the middle of a run.
     """
     if not db.try_lock(EVAL_LOCK):
         raise LockHeld("an eval is running")
-    applied = apply_schema(db)
+    logins = [APP_LOGIN, EVAL_LOGIN]
+    _refuse_powerful(db, logins)
     found = {
         name
         for (name,) in db.all(
-            "SELECT rolname FROM pg_roles WHERE rolname = ANY(%s)",
-            ([APP_LOGIN, EVAL_LOGIN],),
+            "SELECT rolname FROM pg_roles WHERE rolname = ANY(%s)", (logins,)
         )
     }
-    missing = tuple(name for name in (APP_LOGIN, EVAL_LOGIN) if name not in found)
+    missing = tuple(name for name in logins if name not in found)
     with db.transaction():
+        applied = apply_schema(db)
         _run_file(db, EVAL_SCHEMA_SQL)
         if not missing:
             _run_file(db, GRANTS_SQL)

@@ -244,7 +244,8 @@ def _migrate(args: argparse.Namespace) -> int:
             else "grants set"
         )
     )
-    return EXIT_OK
+    # Without grants the other commands would fail, so nothing may start after this.
+    return EXIT_ERROR if result.missing else EXIT_OK
 
 
 def _exams(args: argparse.Namespace) -> int:
