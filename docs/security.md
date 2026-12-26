@@ -55,7 +55,7 @@ behind it: what an injected query could still do depends on who runs it.
 | Login | Variable | Used by | May |
 |---|---|---|---|
 | `pipeline` (owner) | `PIPELINE_ADMIN_DSN` | `python -m pipeline migrate` only | everything in the pipeline database |
-| `pipeline_app` | `PIPELINE_DSN` | the pipeline and the crawler | read and write rows; not create, alter, truncate or drop a table |
+| `pipeline_app` | `PIPELINE_DSN` | the pipeline and the crawler | read and write rows; not create (even a temporary one), alter, truncate or drop a table |
 | `pipeline_eval` | `PIPELINE_EVAL_DSN` | `crawler eval dump`, `crawler.evals.live` | use the scratch schema `crawler_eval`; read and write the shared request times (`host_requests`); nothing else |
 
 `pipeline/grants.sql` is the whole list of rights, set again by every `migrate`. Only

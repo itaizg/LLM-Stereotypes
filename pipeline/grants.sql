@@ -6,6 +6,13 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, pipeline_app, pipeline_ev
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, pipeline_app, pipeline_eval;
 GRANT USAGE ON SCHEMA public TO pipeline_app, pipeline_eval;
 
+-- No temporary tables: one named like a real table hides it for the rest of the session,
+-- so an eval could stop sharing its request times. PUBLIC holds this right by default.
+DO $$ BEGIN
+    EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC, pipeline_app, pipeline_eval',
+                   current_database());
+END $$;
+
 -- Normal runs: rows, never tables.
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO pipeline_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO pipeline_app;

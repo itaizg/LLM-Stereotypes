@@ -91,6 +91,7 @@ def test_the_app_login_writes_rows_but_never_tables(migrated: Logins) -> None:
             "TRUNCATE questions",
             "ALTER TABLE questions ADD COLUMN x int",
             "CREATE TABLE evil (x int)",
+            "CREATE TEMP TABLE questions (x int)",
             "DROP SCHEMA crawler_eval CASCADE",
             "UPDATE schema_version SET version = 0",
         ):
@@ -131,6 +132,7 @@ def test_the_eval_login_reaches_only_its_schema_and_the_request_times(
             "DROP TABLE public.questions",
             "CREATE TABLE public.evil (x int)",
             "CREATE SCHEMA evil",
+            "CREATE TEMP TABLE host_requests (x int)",
         ):
             with pytest.raises(DENIED):
                 db.run(statement)
