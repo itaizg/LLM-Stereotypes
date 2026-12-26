@@ -54,6 +54,7 @@ from crawler.slots import HostSlots, postgres_reserve
 from crawler.tracing import TraceExport, open_trace, redact_secrets, secret_values
 from pipeline.manifests import DEFAULT_CATALOG, load_catalog
 from pipeline.store import (
+    RUN_LOCK,
     ConnectionFailed,
     Jsonb,
     OwnerLogin,
@@ -75,7 +76,6 @@ KEY_ENV = {Provider.TAVILY: "TAVILY_API_KEY", Provider.BRAVE: "BRAVE_API_KEY"}
 
 
 # One run at a time: the key of the Postgres advisory lock (spec 004 FR-003).
-RUN_LOCK = "crawler.run"
 
 
 class UsageError(Exception):

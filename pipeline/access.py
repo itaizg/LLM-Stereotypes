@@ -13,7 +13,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import LiteralString, cast
 
-from pipeline.store import EVAL_LOCK, IntegrityRefusal, LockHeld, Store, apply_schema
+from pipeline.store import (
+    EVAL_LOCK,
+    RUN_LOCK,
+    IntegrityRefusal,
+    LockHeld,
+    Store,
+    apply_schema,
+)
 
 GRANTS_SQL = Path(__file__).parent / "grants.sql"
 EVAL_SCHEMA_SQL = Path(__file__).parent / "eval_schema.sql"
@@ -62,6 +69,8 @@ def migrate(db: Store) -> Migration:
     """
     if not db.try_lock(EVAL_LOCK):
         raise LockHeld("an eval is running")
+    if not db.try_lock(RUN_LOCK):
+        raise LockHeld("a crawl is running")
     logins = [APP_LOGIN, EVAL_LOGIN]
     _refuse_powerful(db, logins)
     found = {

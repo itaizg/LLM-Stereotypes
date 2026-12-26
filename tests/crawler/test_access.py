@@ -23,6 +23,7 @@ from pipeline import access
 from pipeline.access import APP_LOGIN, EVAL_LOGIN, migrate
 from pipeline.store import (
     EVAL_LOCK,
+    RUN_LOCK,
     IntegrityRefusal,
     LockHeld,
     OwnerLogin,
@@ -194,6 +195,13 @@ def test_migrate_waits_for_no_running_eval(migrated: Logins) -> None:
     with connect(migrated.eval) as running, connect(migrated.owner) as db:
         assert running.try_lock(EVAL_LOCK)
         with pytest.raises(LockHeld, match="an eval is running"):
+            migrate(db)
+
+
+def test_migrate_waits_for_no_running_crawl(migrated: Logins) -> None:
+    with connect(migrated.app) as running, connect(migrated.owner) as db:
+        assert running.try_lock(RUN_LOCK)
+        with pytest.raises(LockHeld, match="a crawl is running"):
             migrate(db)
 
 

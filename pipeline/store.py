@@ -52,6 +52,9 @@ MAX_SLOT_AHEAD_S = 600.0
 EVAL_SCHEMA = "crawler_eval"
 EVAL_LOCK = "crawler_eval"
 
+# Held for the whole of a crawl, so that there is one at a time and `migrate` sees it.
+RUN_LOCK = "crawler.run"
+
 # One fixed advisory-lock key for the whole pipeline (research R16).
 _LOCK_KEY = 0x706970656C696E65  # "pipeline" in ASCII; fits a signed bigint
 
