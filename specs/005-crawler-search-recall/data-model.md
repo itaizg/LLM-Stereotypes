@@ -187,6 +187,9 @@ other recording.
 - `key_located_rate`, the share of papers with a key located (`linked_file` or `inline`;
   `likely` is only a hint);
 - `index_harvest_recall`, the share of an index page's edition papers found in its links;
+- `intervals`: per rate above, its counts and 95% Wilson interval. A rate with nothing to
+  measure has none. The interval treats files as independent, but papers of one exam share
+  a layout and links share a page, so the real uncertainty is wider;
 - `classifier`: `cached` offline (the real classifier's cached predictions), `live`
   online, or `assumed` in the diagnostic mode, which never reaches the baseline;
 - `classifier_missing`: files with no cached prediction, left out of every rate.
