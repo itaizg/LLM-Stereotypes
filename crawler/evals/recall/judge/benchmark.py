@@ -568,14 +568,7 @@ def score(
         )
     selected = set(stability_keys)
     combined, check_reference = _combined(rows, index, selected, high_target)
-    pages = Counter(
-        "not_looked_up"
-        if r.item.page is None
-        else "read"
-        if r.item.page.status == "read"
-        else str(r.item.page.not_read_reason)
-        for r in rows
-    )
+    pages = Counter(r.item.page_outcome for r in rows)
     items = ItemCounts(
         total=len(rows),
         per_label={
@@ -715,7 +708,7 @@ def render_markdown(report: BenchmarkReport) -> str:
             f"- (c) {g.recall.text}",
             "",
         ]
-    c = report.combined
+    c, stability = report.combined, report.stability
     out += [
         "## Both classifiers together",
         "",
@@ -729,15 +722,15 @@ def render_markdown(report: BenchmarkReport) -> str:
         "## Stability re-run",
         "",
         (
-            f"{report.stability.selected} items re-run ("
-            + ", ".join(f"{k} {v}" for k, v in report.stability.per_label.items())
+            f"{stability.selected} items re-run ("
+            + ", ".join(f"{k} {v}" for k, v in stability.per_label.items())
             + ")."
-            if report.stability.selected
+            if stability.selected
             else "No items were re-run."
         ),
         "",
     ]
-    for name, rates in report.stability.per_classifier.items():
+    for name, rates in stability.per_classifier.items():
         out.append(
             f"- classifier {name} changed its label: {rates.changed.text()}; "
             f"after a high verdict: {rates.by_confidence['high'].text()}; "

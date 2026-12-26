@@ -139,6 +139,9 @@ class Fixtures:
     forbidden: frozenset[str]
     consent: frozenset[str] = frozenset()
 
+    def page(self, url: str) -> Response | None:
+        return self.pages.get(url)
+
 
 def _body(entry: dict[str, Any]) -> bytes:
     if "pdf_lines" in entry:
@@ -230,7 +233,7 @@ class ReplayWeb:
         host = request.headers["host"]
         url = f"{request.url.scheme}://{host}{request.url.raw_path.decode('ascii')}"
         self.log.append(url)
-        page = self.fixtures.pages.get(url)
+        page = self.fixtures.page(url)
         if page is None:
             return httpx.Response(404, content=b"not found")
         return httpx.Response(page.status, headers=page.headers, content=page.body)

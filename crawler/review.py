@@ -65,6 +65,11 @@ class Group:
     def primary(self) -> Member:
         return self.members[0]
 
+    @property
+    def language(self) -> str:
+        labels = self.primary.labels
+        return str(labels.get("language"))
+
 
 def load_groups(db: Store, run_id: str) -> list[Group]:
     """The run's current ``passed`` proposals, grouped by sampled-content hash.
@@ -509,7 +514,7 @@ def render(
     data = json.dumps(
         {"format": FORMAT, "run_id": run_id, "skeletons": skeletons}, ensure_ascii=False
     ).replace("<", "\\u003c")
-    languages = sorted({str(g.primary.labels.get("language")) for g in groups})
+    languages = sorted({g.language for g in groups})
     return PAGE.substitute(
         csp=csp(),
         run_id=_e(run_id),

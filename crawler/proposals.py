@@ -263,17 +263,8 @@ def assemble(args: WriteProposalInput, state: RunState) -> Assembled:
 
 
 def _with_revision(item: Assembled, revision: int, reopened: bool) -> Assembled:
-    flags = item.proposal.labels.flags
-    if reopened:
-        flags = tuple(sorted({*flags, Flag.REOPENED_AFTER_APPROVAL}))
-    labels = item.proposal.labels.model_copy(update={"flags": flags})
-    proposal = Proposal.model_validate(
-        {**item.proposal.model_dump(), "revision": revision, "labels": labels}
-    )
-    output = item.ticket.output.model_copy(
-        update={"revision": revision, "flags": flags}
-    )
-    ticket = item.ticket.model_copy(update={"output": output})
+    proposal = item.proposal.as_revision(revision, reopened=reopened)
+    ticket = item.ticket.as_revision(revision, proposal.labels.flags)
     return Assembled(proposal, ticket, item.size_bytes, item.etag)
 
 
@@ -342,7 +333,7 @@ def store(
                 return _ticket(db, item.proposal.proposal_id, revision), "unchanged"
             reopened = review_state == "approved" and (
                 digest != item.proposal.content_hash
-                or key != (item.proposal.labels.key_status or None)
+                or key != (item.proposal.key_status or None)
             )
             final = _with_revision(item, revision + 1, reopened=reopened)
             db.run(
