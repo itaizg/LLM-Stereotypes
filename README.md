@@ -136,6 +136,8 @@ uv run python -m pipeline --help      # catalog, exams, discover, review, fetch,
 
 It needs a Postgres (`PIPELINE_DSN`). See `specs/001-exam-data-aggregation/quickstart.md`.
 
+The exam files, the crawler's recordings and its run results live in a private S3 bucket, not in git; git holds their hashes. [`docs/data-storage.md`](docs/data-storage.md) has the setup.
+
 ### Dagster
 
 `orchestration/dev.sh` starts Dagster locally; the compose route and the offline checks are in `specs/002-airflow-orchestration/quickstart.md`.

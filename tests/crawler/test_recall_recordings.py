@@ -391,8 +391,13 @@ def test_manifest_hash_mismatch_is_refused(tmp_path: Path) -> None:
 
 def test_extra_and_missing_files_are_refused(tmp_path: Path) -> None:
     rec.write_tree(tmp_path, tree(), recorded_at=T0)
-    (tmp_path / "search" / "stray.json").write_text("{}")
-    with pytest.raises(ManifestMismatch):
+    stray = tmp_path / "search" / "stray.json"
+    stray.write_text("{}")
+    with pytest.raises(ManifestMismatch, match=r"stray\.json"):
+        rec.load_tree(tmp_path)
+    stray.unlink()
+    (tmp_path / "robots.yaml").unlink()  # a fresh clone lacks the recordings
+    with pytest.raises(ManifestMismatch, match="pipeline data pull"):
         rec.load_tree(tmp_path)
 
 
