@@ -19,7 +19,9 @@ SELECT 'CREATE ROLE pipeline_app'
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pipeline_app') \gexec
 SELECT 'CREATE ROLE pipeline_eval'
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pipeline_eval') \gexec
-ALTER ROLE pipeline_app  LOGIN PASSWORD :'app_pw';
-ALTER ROLE pipeline_eval LOGIN PASSWORD :'eval_pw';
+ALTER ROLE pipeline_app  LOGIN PASSWORD :'app_pw'
+  NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+ALTER ROLE pipeline_eval LOGIN PASSWORD :'eval_pw'
+  NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 GRANT CONNECT ON DATABASE pipeline TO pipeline_app, pipeline_eval;
 SQL
