@@ -1,6 +1,8 @@
 # Contract: recordings under `crawler/evals/dumps/`
 
-Every file is UTF-8 and committed. The models are in [../data-model.md](../data-model.md).
+Every file is UTF-8. Git holds `queries.yaml`, `MANIFEST.json`, `baseline.json` and the
+README; the other files are kept in the private bucket under their SHA-256 and restored
+with `pipeline data pull` (amended 2026-12-25, `docs/data-storage.md`). The models are in [../data-model.md](../data-model.md).
 A loader that meets an unknown field or a missing required field fails at load time.
 
 ```text
