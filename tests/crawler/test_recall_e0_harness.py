@@ -31,6 +31,7 @@ from crawler.evals.recall.e0 import (
     gold_version,
     read_ledger,
     run_e0,
+    table,
 )
 from crawler.evals.recall.recordings import E0Metrics, RecordingError, Role
 from crawler.evals.replay import minimal_pdf
@@ -142,6 +143,26 @@ def test_a_paper_passes_and_a_key_and_index_do_not(
     assert m.key_false_pass_rate == 0.0  # type: ignore[union-attr]
     assert m.index_false_pass_rate == 0.0  # type: ignore[union-attr]
     assert m.misses == ()  # type: ignore[union-attr]
+
+
+def test_every_measured_rate_is_reported_with_its_interval(
+    gold: list[GoldFile], tmp_path: Path
+) -> None:
+    out = run(gold, tmp_path, ByUrl({KEY: "answer_key", INDEX: "article"}))
+    recall = metrics(out).intervals["paper_recall"]
+    assert (recall.part, recall.whole, recall.high) == (2, 2, 1.0)
+    assert recall.low == pytest.approx(0.3424, abs=1e-3)  # Wilson, 2 of 2
+    assert "1.0 (95% CI 0.342 to 1.000, 2/2)" in table(out, misses=False)
+
+
+def test_a_rate_with_no_files_says_not_measured(tmp_path: Path) -> None:
+    only_key = store(tmp_path, (KEY, "key", KEY_BYTES, "application/pdf"))
+    out = run(only_key, tmp_path, ByUrl({KEY: "answer_key"}))
+    m = metrics(out)
+    assert m.paper_recall is None and "paper_recall" not in m.intervals
+    assert m.intervals["key_false_pass_rate"].low == 0.0
+    printed = table(out, misses=False).splitlines()
+    assert any(x.split(maxsplit=1) == ["paper_recall", "not measured"] for x in printed)
 
 
 def test_a_key_that_passes_as_a_paper_is_a_miss(
