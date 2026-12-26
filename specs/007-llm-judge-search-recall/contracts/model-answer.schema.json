@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "model-answer.schema.json",
+  "title": "Classifier answer for one batch",
+  "description": "What each classifier must return for one request. Parsed into the ModelAnswer contract; per-item problems become 'no verdict' (research R6). Answers are matched to items by id, never by position.",
+  "type": "object",
+  "required": ["items"],
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "confidence", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^i[0-9]{2,3}$",
+            "description": "The id given to the item in the prompt."
+          },
+          "label": {
+            "enum": ["exam_file", "hub", "irrelevant"]
+          },
+          "confidence": {
+            "enum": ["high", "low"],
+            "description": "Missing or any other value is treated as low."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "About five words."
+          }
+        }
+      }
+    }
+  }
+}
