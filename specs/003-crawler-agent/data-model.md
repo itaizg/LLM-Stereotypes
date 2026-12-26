@@ -101,7 +101,8 @@ Field lists are in [contracts/tools.md](contracts/tools.md). In brief:
 - `reachable = failed` ⇒ the other three checks are `not_run`, and `content_hash` is
   null (FR-012).
 - `mcq = passed` requires all three of:
-  - `item_count ≥ 5` and `choices_consistent`, with each choice count in 3–10;
+  - `item_count ≥ 5`, with each choice count in 3–10 (`choices_consistent` is reported
+    only, not required: FR-014 amended 2026-12-06);
   - a `page_type` among the four exam types, with confidence ≥ 0.7;
   - `instruction_hits ≥ 1`, unless the language is `unknown` or has no lexicon. In that
     case the proposal carries the flag `lexicon_missing` (FR-014, FR-018).

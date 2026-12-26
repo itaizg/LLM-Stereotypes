@@ -59,3 +59,9 @@ def test_the_token_estimate_is_conservative() -> None:
     text = "word " * 2_000
     estimate = estimate_input_tokens("title", "https://a.test/", text)
     assert estimate >= len(text[:CLASSIFIER_TEXT_MAX]) // 2
+
+
+def test_the_model_never_sees_a_signed_url() -> None:
+    prompt = prompt_for("t", "https://u:pw@a.test/f.pdf?id=2&X-Amz-Signature=abc", "x")
+    assert "https://a.test/f.pdf?id=2" in prompt
+    assert "abc" not in prompt and "pw" not in prompt

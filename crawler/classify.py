@@ -16,7 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from crawler.config import ModelSpec
-from crawler.contracts import PageType, SiteType, Topic
+from crawler.contracts import PageType, SiteType, Topic, redact_url
 from crawler.guard import sanitise_for_model
 from crawler.runstate import Classification
 
@@ -69,11 +69,14 @@ class _Labels(BaseModel):
 
 
 def prompt_for(title: str, url: str, text: str) -> str:
-    """The user message; untrusted text is cleaned and cannot close ``<page>``."""
+    """The user message; untrusted text is cleaned and cannot close ``<page>``.
+
+    The URL loses its credentials: a signed link must not reach the model provider.
+    """
     excerpt = sanitise_for_model(text[:CLASSIFIER_TEXT_MAX])
     clean_title = sanitise_for_model(title)[:120]
     return (
-        f"URL: {sanitise_for_model(url)}\nTitle: {clean_title}\n"
+        f"URL: {sanitise_for_model(redact_url(url))}\nTitle: {clean_title}\n"
         f"<page>\n{excerpt}\n</page>"
     )
 

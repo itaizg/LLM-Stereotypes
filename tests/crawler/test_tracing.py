@@ -84,3 +84,34 @@ def test_trigger_token_and_otlp_headers_are_redacted() -> None:
     text = sink.getvalue()
     assert "trigger-SECRET" not in text
     assert "cGstbGYtU0VDUkVUOnNrLWxm" not in text
+
+
+def test_project_lookup_reads_the_first_project(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """``fetch_project_id`` asks Langfuse which project the export key belongs to."""
+    import httpx
+
+    from crawler import tracing as module
+
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers.get("authorization")
+        return httpx.Response(200, json={"data": [{"id": "proj42", "name": "x"}]})
+
+    transport = httpx.MockTransport(handler)
+    env = {"OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Basic%20abc"}
+    assert (
+        module.fetch_project_id("http://lf.test", env, transport=transport) == "proj42"
+    )
+    assert seen == {"url": "http://lf.test/api/public/projects", "auth": "Basic abc"}
+
+    def broken(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401)
+
+    assert (
+        module.fetch_project_id(
+            "http://lf.test", env, transport=httpx.MockTransport(broken)
+        )
+        is None
+    )

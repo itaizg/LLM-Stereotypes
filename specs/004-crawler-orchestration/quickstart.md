@@ -24,6 +24,8 @@ Expected: all pass. This covers approval rules, trigger auth, the busy/refusal/d
 2. Export the tracing env in your shell. Use real keys; never commit them:
    - `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:3000/api/public/otel`
    - `OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic <base64 of pk:sk>`
+   - `LANGFUSE_PROJECT_ID=<id from the project's URL>` (optional: without it the crawler asks the Langfuse API for it with the same key; if that fails, no trace link is printed)
+   Each run then prints `trace_url=…` on its first line and on every tool line, and writes `results/crawler/<run_id>/report.html` (also rebuildable with `uv run python -m crawler report RUN_ID`).
 3. Start n8n:
    ```bash
    docker compose -f orchestration/n8n/docker-compose.yaml up -d

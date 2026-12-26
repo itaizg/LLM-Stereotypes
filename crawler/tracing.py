@@ -8,6 +8,11 @@ If ``OTEL_EXPORTER_OTLP_ENDPOINT`` is set, spans are also exported there over OT
 endpoint costs at most the shutdown flush timeout, never the run (FR-011), and the
 failure is counted and reported, never silent (FR-012).
 
+When the export goes to Langfuse, ``TraceLinks`` turns trace and span ids into links to
+the Langfuse UI, so the console and ``summary.json`` point at the trace (spec 004
+FR-013b). The project id comes from ``LANGFUSE_PROJECT_ID`` or, failing that, from one
+call to Langfuse's ``/api/public/projects`` with the export's own key.
+
 Spans carry counts, enums, URLs and hashes (FR-020). Prompt and response text is the one
 exception, and only on the OTLP path in ``full`` mode (``CONTENT_KEYS``): it never goes
 to ``trace.jsonl`` or the console (spec 004 FR-010a/b). Secret values from the
@@ -22,13 +27,14 @@ import json
 import logging
 import os
 import threading
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import IO, Literal
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
+import httpx
 from opentelemetry.context import Context
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor, TracerProvider
@@ -152,9 +158,76 @@ class TraceExport:
     spans_exported: int = 0
     spans_failed: int = 0
     error: str | None = None
+    trace_url: str | None = None
 
     def as_json(self) -> dict[str, object]:
         return asdict(self)
+
+
+LANGFUSE_OTLP_PATH = "/api/public/otel"
+PROJECT_LOOKUP_TIMEOUT_S = 3.0
+ProjectLookup = Callable[[str, Mapping[str, str]], "str | None"]
+
+
+@dataclass(frozen=True)
+class TraceLinks:
+    """Links into the Langfuse UI for this run's trace and its spans.
+
+    The trace URL is the documented ``<host>/project/<id>/traces/<trace_id>``. The
+    ``?observation=<span_id>`` suffix selects one span in that view; Langfuse uses the
+    OTel span id as the observation id, but the query parameter is the UI's own and not
+    in the docs, so the plain trace link is the one to rely on.
+    """
+
+    base_url: str
+    project_id: str
+
+    @classmethod
+    def from_env(
+        cls, env: Mapping[str, str], lookup: ProjectLookup | None = None
+    ) -> TraceLinks | None:
+        endpoint = env.get("OTEL_EXPORTER_OTLP_ENDPOINT", "").rstrip("/")
+        if not endpoint:
+            return None
+        base = env.get("LANGFUSE_BASE_URL", "").rstrip("/")
+        if not base and endpoint.endswith(LANGFUSE_OTLP_PATH):
+            base = endpoint.removesuffix(LANGFUSE_OTLP_PATH)
+        if not base:
+            return None
+        project = env.get("LANGFUSE_PROJECT_ID", "").strip()
+        if not project and lookup is not None:
+            project = lookup(base, env) or ""
+        return cls(base, project) if project else None
+
+    def trace(self, trace_id: str) -> str:
+        project = quote(self.project_id, safe="")
+        return f"{self.base_url}/project/{project}/traces/{trace_id}"
+
+    def observation(self, trace_id: str, span_id: str) -> str:
+        return f"{self.trace(trace_id)}?observation={span_id}"
+
+
+def fetch_project_id(
+    base_url: str,
+    env: Mapping[str, str],
+    transport: httpx.BaseTransport | None = None,
+) -> str | None:
+    """The project the export key belongs to, or ``None`` (a link is never required).
+
+    It sends only the export's own ``Authorization`` header, to the same Langfuse the
+    spans go to.
+    """
+    headers = _otlp_headers(env.get("OTEL_EXPORTER_OTLP_HEADERS", ""))
+    auth = {k: v for k, v in headers.items() if k.lower() == "authorization"}
+    try:
+        with httpx.Client(
+            timeout=PROJECT_LOOKUP_TIMEOUT_S, transport=transport
+        ) as client:
+            response = client.get(f"{base_url}/api/public/projects", headers=auth)
+            response.raise_for_status()
+            return str(response.json()["data"][0]["id"])
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+        return None
 
 
 class CountingExporter(SpanExporter):
@@ -231,9 +304,11 @@ class Tracing:
         env: Mapping[str, str] | None = None,
         otlp_exporter: SpanExporter | None = None,
         console: logging.Logger | None = None,
+        links: TraceLinks | None = None,
     ) -> None:
         environment = os.environ if env is None else env
         self.run_id = run_id
+        self.links = links
         self.secrets = secret_values(environment)
         self.content_mode: ContentMode = _content_mode(
             environment.get("CRAWLER_TRACE_CONTENT")
@@ -258,6 +333,8 @@ class Tracing:
             LogSpanProcessor(
                 console if console is not None else configure_logging(environment),
                 self.secrets,
+                links,
+                links_missing=bool(endpoint) and links is None,
             )
         )
         if otlp_exporter is not None:
@@ -314,6 +391,10 @@ class Tracing:
         """Group the run's trace under its run id in Langfuse (FR-008)."""
         span.set_attribute("langfuse.trace.name", "crawler.run")
         span.set_attribute("langfuse.session.id", self.run_id)
+        if self.links is not None:
+            self._status.trace_url = self.links.trace(
+                f"{span.get_span_context().trace_id:032x}"
+            )
 
     def mark_failed(self, span: ApiSpan, code: str) -> None:
         """A step or tool failure: ERROR status and level, with the code only."""
@@ -372,4 +453,6 @@ def open_trace(
 ) -> Tracing:
     out_dir.mkdir(parents=True, exist_ok=True)
     sink = (out_dir / "trace.jsonl").open("a", encoding="utf-8")
-    return Tracing(run_id, sink, env, console=console)
+    environment = os.environ if env is None else env
+    links = TraceLinks.from_env(environment, lookup=fetch_project_id)
+    return Tracing(run_id, sink, environment, console=console, links=links)
