@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Generator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import LiteralString
 
 import psycopg
 import pytest
@@ -203,6 +204,32 @@ def test_migrate_waits_for_no_running_crawl(migrated: Logins) -> None:
         assert running.try_lock(RUN_LOCK)
         with pytest.raises(LockHeld, match="a crawl is running"):
             migrate(db)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "CREATE VIEW crawler_eval.exams AS SELECT 1 AS x",
+        "CREATE SEQUENCE crawler_eval.leftover",
+        "CREATE TYPE crawler_eval.leftover AS ENUM ('a')",
+        "CREATE FUNCTION crawler_eval.leftover() RETURNS int LANGUAGE sql "
+        "AS 'SELECT 1'",
+    ],
+)
+def test_an_eval_refuses_what_another_left_until_migrated(
+    migrated: Logins, statement: LiteralString
+) -> None:
+    with connect(migrated.eval) as db:
+        db.run(statement)
+    with (
+        pytest.raises(SchemaOutOfDate, match=r"exams|leftover"),
+        isolated_eval(migrated.eval),
+    ):
+        pass
+    with connect(migrated.owner) as db:
+        migrate(db)
+    with isolated_eval(migrated.eval) as store:
+        assert store.db.run("DELETE FROM exams") == 0
 
 
 def test_an_empty_database_is_refused_until_migrated(

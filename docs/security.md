@@ -63,6 +63,9 @@ behind it: what an injected query could still do depends on who runs it.
 says to run it. A command whose `PIPELINE_DSN` or `PIPELINE_EVAL_DSN` could still create or
 drop tables in the real schema stops before it reads or writes anything.
 
+An eval drops the tables of the one before it. If anything else is left in `crawler_eval`,
+it stops and asks for `migrate`, which recreates that schema.
+
 `pipeline_app` can still delete and change rows, because the pipeline does.
 
 **Setting up.** With compose, fill in the two new passwords in `orchestration/.env`; the
