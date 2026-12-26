@@ -403,13 +403,28 @@ def detect_type(body: bytes, content_type: str) -> str:
 
 _STREAM_START = re.compile(rb"(?<![A-Za-z])stream\r?\n")
 _STREAM_DICT_LOOKBACK = 4096
+_METADATA = re.compile(rb"/Type\s*/Metadata(?![A-Za-z0-9])")
+_OBJECT_HEADER = re.compile(rb"\d[\s\x00]+obj(?![A-Za-z0-9])")
 
 
-def _without_compressed_streams(body: bytes) -> bytes:
-    """``body`` with the data of every ``/Filter`` stream removed.
+def _is_opaque(dictionary: bytes, data: bytes) -> bool:
+    """Whether a stream's data is not PDF syntax, so a name in it means nothing.
+
+    True for filtered data, which is binary, and for a metadata stream: XML that may
+    embed a base64 thumbnail, or be encrypted though it has no filter. A file could
+    label a stream as metadata and point an object into it, so one whose data holds an
+    object header is still scanned.
+    """
+    if b"/Filter" in dictionary:
+        return True
+    return bool(_METADATA.search(dictionary)) and not _OBJECT_HEADER.search(data)
+
+
+def _without_opaque_streams(body: bytes) -> bytes:
+    """``body`` with the data of every filtered or metadata stream removed.
 
     A stream's dictionary is the text between its object header (``N 0 obj``) and the
-    ``stream`` keyword. An unfiltered stream is kept: it is not binary, and an
+    ``stream`` keyword. Any other stream is kept: it is not binary, and an
     uncompressed object stream could carry dictionaries.
 
     Each stream is passed over whole, kept or not. So a ``stream`` keyword inside one
@@ -429,8 +444,8 @@ def _without_compressed_streams(body: bytes) -> bytes:
         ]
         obj = head.rfind(b" obj")
         dictionary = head[obj:] if obj >= 0 else head
-        data_kept_to = match.end() if b"/Filter" in dictionary else end
-        kept.append(body[position:data_kept_to])
+        opaque = _is_opaque(dictionary, body[match.end() : end])
+        kept.append(body[position : match.end() if opaque else end])
         position = end
     kept.append(body[position:])
     return b"".join(kept)
@@ -445,10 +460,12 @@ def pdf_active_markers(body: bytes) -> tuple[str, ...]:
 
     The bodies of compressed (``/Filter``) streams are skipped: they are binary, so
     ``/JS`` turns up in them by chance (18 of 194 approved papers were refused for it),
-    and a name hidden there was never visible to this scan anyway.
+    and a name hidden there was never visible to this scan anyway. Metadata streams are
+    skipped too: two more approved papers were refused for a ``/JS`` in a base64
+    thumbnail and in encrypted XML.
     """
     decoded = _NAME_ESCAPE.sub(
-        lambda m: bytes([int(m.group(1), 16)]), _without_compressed_streams(body)
+        lambda m: bytes([int(m.group(1), 16)]), _without_opaque_streams(body)
     )
     return tuple(
         name

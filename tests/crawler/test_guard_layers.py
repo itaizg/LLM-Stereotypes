@@ -452,6 +452,19 @@ def test_a_name_inside_compressed_stream_data_is_not_a_marker() -> None:
     assert guard.pdf_active_markers(nested) == ("JS",)
 
 
+def test_a_name_inside_a_metadata_stream_is_not_a_marker() -> None:
+    """Two real papers: "/JS" in a base64 thumbnail and in encrypted XML."""
+    head = b"%PDF-1.4\n4 0 obj <</Length 9/Subtype/XML/Type/Metadata>>stream\r\n"
+    tail = b"\nendstream endobj"
+    assert guard.pdf_active_markers(head + b"<xmp>bEDs/JS+x</xmp>" + tail) == ()
+    assert guard.pdf_active_markers(head + b"\xce/JS\xaa\xb1" + tail) == ()
+    # What follows the stream is still scanned, and so is an object hidden inside it.
+    after = head + b"<xmp/>" + tail + b" 5 0 obj << /S /JavaScript >>"
+    assert guard.pdf_active_markers(after) == ("JavaScript",)
+    hidden = head + b"5 0 obj << /S /Launch >> endobj" + tail
+    assert guard.pdf_active_markers(hidden) == ("Launch",)
+
+
 def test_many_stream_keywords_are_scanned_in_linear_time() -> None:
     import time
 
