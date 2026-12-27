@@ -201,7 +201,8 @@ Misses list URL, role, reason, `item_count` and `choice_counts`, never text.
 **E1Metrics**: per (query, provider), the counts of `exam_file`, `hub`, `irrelevant` and
 `unlabelled` hits. Per query, `merged_unique_relevant`, plus `ceiling` when a provider
 returned fewer hits than its maximum. Per exam and per provider, totals. Also
-`suggestion_corrections` (int) and `suggestion_correction_rate`.
+`suggestion_corrections` (int) and `suggestion_correction_rate`. `intervals` holds the
+counts and 95% Wilson interval of that rate and of each exam's `verified_share`.
 Per exam and domain, for each method (`plain_tavily`, `plain_brave`, `brave_page2`,
 `operator`, `sitemap`, `commoncrawl`):
 - `relevant` and `unique_gain`, meaning relevant URLs no other method found;
@@ -216,7 +217,10 @@ written as the baseline).
 
 **E2Metrics**: per hub, `expected`, `harvested`, `true_positive`, `recall`, `precision`,
 `by_hop` (counts at hops 0 and 1) and `outcome`. Overall, `recall` and
-`precision` over hubs that are not blocked, and a `blocked` list.
+`precision` over hubs that are not blocked, and a `blocked` list. `intervals`, per hub
+and overall, holds the counts and 95% Wilson interval of `recall` and `precision`. Files
+of one hub are found or missed together, so the real uncertainty is wider. A result saved
+before `intervals` existed is printed as "recorded without an interval".
 
 **E3Metrics**: `found`, `harvested_files`, `hubs_queued`, `checked`, `fetches`,
 `proposals`, `passed`, `keys_located`, `mismatch`, `unrecorded`, `turns`, `queries`,

@@ -38,8 +38,9 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -49,6 +50,8 @@ import yaml
 
 from crawler.config import (
     CC_MAX_REQUESTS_PER_RUN,
+    HUB_MAX_BYTES,
+    HUB_PARALLEL_BYTES,
     HUB_TIMEOUT_S,
     REJECTED_SAMPLE_SIZE,
     SAMPLE_RETRIES,
@@ -65,6 +68,7 @@ from crawler.discover import (
     read_commoncrawl,
     read_sitemaps,
 )
+from crawler.evals.recall.hub_links import HubParseFailed, read_links
 from crawler.evals.recall.label import SelectedHub, read_labels, select_hubs
 from crawler.evals.recall.progress import HEARTBEAT_S, Progress, log, run_log
 from crawler.evals.recall.recordings import (
@@ -103,7 +107,6 @@ from crawler.harvest import harvest, looks_relevant
 from crawler.lexicon import Lexicon
 from crawler.netsafe import Refused, SafeClient
 from crawler.probe import TRANSIENT, RobotsCache
-from crawler.sample import read_page
 from crawler.search import BRAVE_URL, QUOTA_CODES, TAVILY_URL
 
 STAGING_PREFIX = ".dumps-staging-"
@@ -670,22 +673,23 @@ async def _robots_for(
 # --- hubs -----------------------------------------------------------------------------
 
 
-def _hub_links(
-    links: Sequence[tuple[str, str]], own: str
-) -> tuple[tuple[str, str], ...]:
-    """Outbound links, redacted and clipped, in page order, with no repeat pair."""
-    kept: dict[tuple[str, str], None] = {}
-    for link, anchor in links:
-        try:
-            clean, _ = redact_url(link)
-        except RecordingError:
-            continue
-        if normalise_url(clean) == normalise_url(own):
-            continue  # a link to the page itself says nothing about its files
-        kept[(clean, clip(sanitise_for_model(" ".join(anchor.split())), TITLE_MAX))] = (
-            None
-        )
-    return tuple(kept)
+@dataclass
+class HubTurns:
+    """What hub pages of different hosts may not do at the same time, to bound memory.
+
+    Taken in this order, always: ``large``, then ``parsing``.
+    """
+
+    large: asyncio.Lock = field(default_factory=asyncio.Lock)
+    parsing: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+class _TooLong(Exception):
+    """A page longer than the limit it was read with; nothing of it is kept."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(status)
+        self.status = status
 
 
 async def record_hub(
@@ -693,6 +697,7 @@ async def record_hub(
     robots: RobotsCache,
     hub: SelectedHub,
     now: datetime,
+    turns: HubTurns | None = None,
 ) -> HubRecording:
     """One page: its status, its outcome, and its outbound links when it was read.
 
@@ -700,34 +705,65 @@ async def record_hub(
     page, a server error that outlasts the retry and a refused address are
     ``unreachable``. The links are what the crawler's own page reader finds.
 
-    The page is read whole, with no size limit: E2 scores its links as the page's full
-    yield, so a cut page would look like missed files. A page that does not finish in
-    ``HUB_TIMEOUT_S`` is ``unreachable``, never a partial ``ok``.
+    The page is read whole: E2 scores its links as the page's full yield, so a cut page
+    would look like missed files. A page that does not finish in ``HUB_TIMEOUT_S`` or
+    passes ``HUB_MAX_BYTES`` is ``unreachable``, never a partial ``ok``. So is one that
+    passes a limit of ``read_links``: tags, parsing time or memory.
+
+    Hosts are read in parallel, so the limits of one page do not bound the run. A page
+    over ``HUB_PARALLEL_BYTES`` is dropped and read again in its ``turns.large``, which
+    costs one more request for a very rare page, and pages are parsed one at a time.
     """
+    turns = turns or HubTurns()
     clean, _ = redact_url(hub.url)
+    try:
+        return await _read_hub(safe, robots, hub, now, turns, HUB_PARALLEL_BYTES)
+    except _TooLong:
+        log.info("hub %s: over %d bytes, read alone", clean, HUB_PARALLEL_BYTES)
+    async with turns.large:
+        try:
+            return await _read_hub(safe, robots, hub, now, turns, HUB_MAX_BYTES)
+        except _TooLong as page:
+            log.warning("hub %s: over %d bytes, refused", clean, HUB_MAX_BYTES)
+            return _hub_recording(hub, now, "unreachable", page.status)
 
-    def result(
-        outcome: Literal["ok", "blocked", "unreachable"],
-        status: int | None = None,
-        links: tuple[tuple[str, str], ...] = (),
-    ) -> HubRecording:
-        return HubRecording(
-            url=clean,
-            exam=hub.exam,
-            source=hub.source,
-            rank=hub.rank,
-            status=status,
-            outcome=outcome,
-            links=links,
-            recorded_at=now,
-        )
 
+def _hub_recording(
+    hub: SelectedHub,
+    now: datetime,
+    outcome: Literal["ok", "blocked", "unreachable"],
+    status: int | None = None,
+    links: tuple[tuple[str, str], ...] = (),
+) -> HubRecording:
+    return HubRecording(
+        url=redact_url(hub.url)[0],
+        exam=hub.exam,
+        source=hub.source,
+        rank=hub.rank,
+        status=status,
+        outcome=outcome,
+        links=links,
+        recorded_at=now,
+    )
+
+
+async def _read_hub(
+    safe: SafeClient,
+    robots: RobotsCache,
+    hub: SelectedHub,
+    now: datetime,
+    turns: HubTurns,
+    max_bytes: int,
+) -> HubRecording:
+    """``record_hub`` for one size limit; ``_TooLong`` when the page passes it."""
+    clean, _ = redact_url(hub.url)
+    result = partial(_hub_recording, hub, now)
     status: int | None = None
     for _attempt in range(SAMPLE_RETRIES + 1):
         try:
             response = await safe.get(
                 hub.url,
-                max_bytes=None,
+                max_bytes=max_bytes,
                 timeout_s=HUB_TIMEOUT_S,
                 allow=robots.checker(safe),
             )
@@ -749,8 +785,15 @@ async def record_hub(
         content_type = response.headers.get("content-type") or ""
         if detect_type(response.body, content_type) != "html":
             return result("unreachable", status)  # no page to read links from
-        page = await asyncio.to_thread(read_page, response)
-        return result("ok", status, _hub_links(page.links, hub.url))
+        if response.truncated:
+            raise _TooLong(status)
+        async with turns.parsing:
+            try:
+                links = await asyncio.to_thread(read_links, response, hub.url)
+            except HubParseFailed as failed:
+                log.warning("hub %s: %s, refused", clean, failed)
+                return result("unreachable", status)
+        return result("ok", status, links)
     return result("unreachable", status)
 
 
@@ -778,19 +821,21 @@ async def record_hubs(
     Different hosts are fetched in parallel; one host's pages go one at a time, in the
     order they were asked for. That is the politeness the host slots enforce anyway
     (one request per host per interval), so a lock per host costs no time and keeps a
-    host's robots.txt to a single read. The recordings do not depend on the order in
-    which pages finish.
+    host's robots.txt to a single read. Large pages and parsing take turns across hosts
+    (``HubTurns``), so the run's memory is bounded, not only a page's. The
+    recordings do not depend on the order in which pages finish.
     """
     progress = progress or Progress()
     done: dict[tuple[str, str], HubRecording] = {}
     started: dict[tuple[str, str], asyncio.Future[HubRecording]] = {}
     host_locks: dict[str, asyncio.Lock] = {}
+    turns = HubTurns()
 
     async def load(hub: SelectedHub, key: tuple[str, str]) -> HubRecording:
         host = urlsplit(hub.url).hostname or ""
         async with host_locks.setdefault(host, asyncio.Lock()):
             with progress.unit(f"{hub.exam} {redact_url(hub.url)[0]}") as unit:
-                done[key] = await record_hub(safe, robots, hub, now)
+                done[key] = await record_hub(safe, robots, hub, now, turns)
                 unit.outcome = _hub_outcome(done[key])
         return done[key]
 

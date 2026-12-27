@@ -55,6 +55,23 @@ PROBE_RETRIES = 2
 SAMPLE_TIMEOUT_S = 30.0
 SAMPLE_PDF_TIMEOUT_S = 60.0
 HUB_TIMEOUT_S = 60.0  # a hub page is read whole, so it gets as long as a PDF
+# Not a cut: a hub page over this is refused, never read in part. It is far above any
+# real page and stops a compressed body from filling memory before the timeout.
+HUB_MAX_BYTES = 100 * 1024 * 1024
+# Hub pages up to this size download in parallel. A longer one is read again alone, so
+# only one page near HUB_MAX_BYTES is in memory at a time.
+HUB_PARALLEL_BYTES = 4 * 1024 * 1024
+# A parsed page takes 0.6 to 0.9 KB of memory per "<" (measured 2026-12-26), so bytes
+# alone do not bound it: 100 MB of "<b>" would need about 20 GB. A 100 MB list of
+# ordinary links has 5.9 million and needs 4.3 GB.
+HUB_MAX_TAGS = 6_000_000
+# Time to parse a hub page: 30 s, plus 3 s per MB. A 100 MB list of links took 117 s
+# (measured 2026-12-26, on a machine that was also doing other work).
+HUB_PARSE_BASE_S = 30.0
+HUB_PARSE_S_PER_MB = 3.0
+# Room over the 4.3 GB above. Linux enforces it; macOS does not, so there HUB_MAX_TAGS
+# and the time limit are what bound a page.
+HUB_PARSE_MEMORY_BYTES = 8 * 1024**3
 SAMPLE_RETRIES = 1
 TERMS_TIMEOUT_S = 10.0
 TERMS_RETRIES = 1

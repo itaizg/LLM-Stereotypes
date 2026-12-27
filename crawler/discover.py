@@ -113,13 +113,22 @@ def _unzip(body: bytes, limit: int) -> bytes:
     return data
 
 
+class _NoDoctype(ElementTree.TreeBuilder):
+    """Refuses a document type, where entities are declared, as soon as one starts.
+
+    The parser reports it, so neither the file's encoding nor its position hides it. A
+    search of the raw bytes missed a UTF-16 file and one with a long comment first.
+    """
+
+    def doctype(self, name: str, pubid: str | None, system: str | None) -> None:
+        raise _Stop("unsafe_xml")
+
+
 def _locs(body: bytes) -> tuple[str, list[str]]:
     """The root tag and every ``<loc>`` value of a sitemap or sitemap index."""
-    head = body[:4096].lower()
-    if b"<!doctype" in head or b"<!entity" in body[:65536].lower():
-        raise _Stop("unsafe_xml")
+    parser = ElementTree.XMLParser(target=_NoDoctype())
     try:
-        root = ElementTree.fromstring(body)
+        root = ElementTree.fromstring(body, parser)
     except ElementTree.ParseError:
         raise _Stop("bad_xml") from None
     name = root.tag.rpartition("}")[2]

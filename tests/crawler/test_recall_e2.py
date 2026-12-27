@@ -12,6 +12,7 @@ from crawler.evals.recall.e2 import compute_e2, run_e2, table
 from crawler.evals.recall.label import LANDING_HUB, PAPER_HUB
 from crawler.evals.recall.recordings import (
     E2Hub,
+    E2Metrics,
     ExpectedFile,
     HubRecording,
     RecordingError,
@@ -111,6 +112,42 @@ def test_a_blocked_hub_is_listed_and_left_out_of_overall_recall() -> None:
     assert m.precision == pytest.approx(10 / (7 + 7 + 1))
 
 
+def test_recall_and_precision_are_reported_with_their_intervals() -> None:
+    m = compute_e2(build(), LEX)
+    # Computed apart from this code with the Wilson formula, for 10 of 11 and 10 of 15.
+    recall, precision = m.intervals["recall"], m.intervals["precision"]
+    assert (recall.part, recall.whole, recall.low, recall.high) == (
+        10, 11, 0.6226, 0.9838,
+    )  # fmt: skip
+    assert (precision.part, precision.whole, precision.low, precision.high) == (
+        10, 15, 0.4171, 0.8482,
+    )  # fmt: skip
+    hubs = by_url(build())
+    paper = hubs[PAPER_HUB].intervals
+    assert (paper["recall"].low, paper["recall"].high) == (0.6097, 1.0)
+    assert (paper["precision"].low, paper["precision"].high) == (0.4869, 0.9743)
+    assert hubs[BLOCKED].intervals == {}  # not measured, so there is no interval
+
+
+def test_the_table_prints_no_measured_rate_without_its_interval(
+    tmp_path: Path,
+) -> None:
+    write(tmp_path, build())
+    result = run_e2(tmp_path, now=T0)
+    text = table(result)
+    assert "recall 0.9091 (95% CI 0.623 to 0.984, 10/11)" in text
+    assert "precision 0.6667 (95% CI 0.417 to 0.848, 10/15)" in text
+    assert "100% [61%, 100%]" in text and "86% [49%, 97%]" in text
+    # A result saved before intervals existed says so, and does not pass as complete.
+    m = result.metrics
+    assert isinstance(m, E2Metrics)
+    old_hubs = tuple(h.model_copy(update={"intervals": {}}) for h in m.hubs)
+    old = m.model_copy(update={"intervals": {}, "hubs": old_hubs})
+    text = table(result.model_copy(update={"metrics": old}))
+    assert "recall 0.9091 (recorded without an interval)" in text
+    assert "100% [no CI]" in text
+
+
 def test_every_hub_in_the_set_is_reported_never_skipped() -> None:
     urls = [h.url for h in compute_e2(build(), LEX).hubs]
     assert sorted(urls) == sorted([PAPER_HUB, LANDING_HUB, OTHER, BLOCKED])
@@ -134,5 +171,7 @@ def test_two_runs_agree_and_the_command_writes_a_report(
     assert "blocked" in table(first)
     env = {"CRAWLER_EVAL_DUMPS": str(root)}
     assert main(["eval", "e2"], env=env, now=lambda: T0) == 0
-    assert "E2 browse yield" in capsys.readouterr().out
+    printed = capsys.readouterr()
+    assert "E2 browse yield" in printed.out
+    assert "e2 replay 1 of 1" in printed.err and "e2: finished" in printed.err
     assert len(list((tmp_path / "results").rglob("e2.json"))) == 1

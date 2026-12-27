@@ -24,6 +24,8 @@ from pathlib import Path
 from typing import Any
 
 from crawler.contracts import normalise_url
+from crawler.evals.recall.intervals import intervals, shown
+from crawler.evals.recall.progress import Progress, log, run_log
 from crawler.evals.recall.recordings import (
     E1Count,
     E1FilterMiss,
@@ -39,7 +41,7 @@ from crawler.evals.recall.recordings import (
     recordings_version,
 )
 from crawler.evals.recall.suggest import on_domain, recorded_hits
-from crawler.evals.structure import rate
+from crawler.evals.structure import Rate, rate
 
 PROVIDER_MAX = {"tavily": 20, "brave": 40}
 RELEVANT = frozenset({"exam_file", "hub"})
@@ -124,19 +126,21 @@ def compute_e1(rec: Recordings, *, allow_unlabelled: bool = False) -> E1Metrics:
         totals[f"exam:{exam}/provider:{provider}"] += relevant
     totals["unlabelled"] = len(unlabelled)
 
-    methods, all_methods = _by_method(rec, is_relevant, totals)
+    methods, all_methods, shares = _by_method(rec, is_relevant, totals)
     in_use = [x for x in rec.labels if x.confirmed and (x.exam, x.url) in present]
     corrections = sum(1 for x in in_use if x.label != x.suggested)
+    corrected = rate(corrections, len(in_use))
     return E1Metrics(
         counts=tuple(counts),
         merged_unique_relevant={q: len(u) for q, u in sorted(merged.items())},
         ceiling=dict(sorted(ceiling.items())),
         totals=dict(sorted(totals.items())),
         suggestion_corrections=corrections,
-        suggestion_correction_rate=corrections / len(in_use) if in_use else None,
+        suggestion_correction_rate=corrected.value if corrected else None,
         methods=methods,
         all_methods=all_methods,
         filter_misses=_filter_misses(rec, confirmed),
+        intervals=intervals({"suggestion_correction_rate": corrected, **shares}),
         labels_complete=not unlabelled,
     )
 
@@ -192,7 +196,11 @@ def _miss_line(row: E1FilterMiss) -> str:
 
 def _by_method(
     rec: Recordings, is_relevant: Relevant, totals: dict[str, int]
-) -> tuple[tuple[E1Method, ...], dict[str, float | int | bool | None]]:
+) -> tuple[
+    tuple[E1Method, ...],
+    dict[str, float | int | bool | None],
+    dict[str, Rate | None],
+]:
     """Per (exam, domain, method): relevant, unique gain and verified files found."""
     exam_of = {q.id: q.exam for q in rec.queries.queries}
     verified = _verified(rec)
@@ -247,6 +255,7 @@ def _by_method(
                 )
 
     all_methods: dict[str, float | int | bool | None] = {}
+    shares: dict[str, Rate | None] = {}
     for exam in sorted(domains):
         mine = [r for r in rows if r.exam == exam]
         found_all: set[str] = set()
@@ -259,9 +268,8 @@ def _by_method(
         )
         all_methods[f"{exam}.verified_total"] = len(official)
         all_methods[f"{exam}.verified_found"] = len(hit)
-        all_methods[f"{exam}.verified_share"] = (
-            len(hit) / len(official) if official else None
-        )
+        share = shares[f"{exam}.verified_share"] = rate(len(hit), len(official))
+        all_methods[f"{exam}.verified_share"] = share.value if share else None
         all_methods[f"{exam}.complete"] = all(r.complete for r in mine)
         # Page-2 gain over every host: relevant page-2 URLs no other method listed.
         rest = (
@@ -269,7 +277,7 @@ def _by_method(
         )
         gain = {u for u in plain[(exam, "brave_page2")] if is_relevant(exam, u)}
         totals[f"page2_gain:{exam}"] = len(gain - rest)
-    return tuple(rows), all_methods
+    return tuple(rows), all_methods, shares
 
 
 def run_e1(
@@ -311,15 +319,20 @@ def table(result: EvalResult) -> str:
                 f"  {r.exam} {r.domain} {r.method}: {r.relevant}, {r.unique_gain}, "
                 f"{r.verified_found}{note}"
             )
-    lines += [f"  all methods {k} = {v}" for k, v in m.all_methods.items()]
+    for name, value in m.all_methods.items():
+        text = value
+        if name.endswith(".verified_share"):
+            text = shown(value, m.intervals.get(name))
+        lines.append(f"  all methods {name} = {text}")
     if m.filter_misses:
         lines += ["", "relevance rule: exam files and hubs among the URLs it rejected"]
         lines += [_miss_line(row) for row in m.filter_misses]
-    rate = m.suggestion_correction_rate
+    corrected = shown(
+        m.suggestion_correction_rate, m.intervals.get("suggestion_correction_rate")
+    )
     lines += [
         "",
-        f"suggestions corrected: {m.suggestion_corrections}"
-        + (f" ({rate:.1%})" if rate is not None else ""),
+        f"suggestions corrected: {m.suggestion_corrections}, rate {corrected}",
         f"labels_complete: {m.labels_complete}",
     ]
     return "\n".join(lines)
@@ -328,6 +341,12 @@ def table(result: EvalResult) -> str:
 def handle_e1(args: Any, env: Any, now: datetime) -> int:
     from crawler.evals.recall.cli import dumps_root, emit
 
-    result = run_e1(dumps_root(env), allow_unlabelled=args.allow_unlabelled, now=now)
+    root = dumps_root(env)
+    with run_log(None):
+        progress = Progress()
+        progress.phase("e1 replay", 1)
+        with progress.unit(str(root)):
+            result = run_e1(root, allow_unlabelled=args.allow_unlabelled, now=now)
+        log.info("e1: finished, %s", progress.status())
     emit(args, "e1", result.model_dump(mode="json"), table(result), now)
     return 0

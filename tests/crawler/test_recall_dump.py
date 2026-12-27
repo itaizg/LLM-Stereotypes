@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 import logging
+import multiprocessing
+import sys
+import threading
+import time
 from collections.abc import Callable, Coroutine, Sequence
+from functools import partial
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -16,7 +23,7 @@ from crawler_fakes import FakeReserve, FakeResolver, VirtualClock
 from recall_fixtures import T0, Web, label, put, queries, search, url, urlset, write
 
 from crawler.cli import main
-from crawler.config import REJECTED_SAMPLE_SIZE
+from crawler.config import HUB_MAX_BYTES, HUB_PARALLEL_BYTES, REJECTED_SAMPLE_SIZE
 from crawler.evals.recall import dump as dump_module
 from crawler.evals.recall.dump import (
     DumpFailed,
@@ -27,6 +34,7 @@ from crawler.evals.recall.dump import (
     make_plan,
     run_dump,
 )
+from crawler.evals.recall.hub_links import Links, outbound, read_links
 from crawler.evals.recall.label import (
     LANDING_HUB,
     PAPER_HUB,
@@ -49,8 +57,9 @@ from crawler.evals.recall.recordings import (
 )
 from crawler.guard import load_safety
 from crawler.lexicon import load_lexicon
-from crawler.netsafe import SafeClient
+from crawler.netsafe import SafeClient, SafeResponse
 from crawler.probe import RobotsCache
+from crawler.sample import read_page
 from crawler.slots import HostSlots
 
 LEX = load_lexicon()
@@ -846,8 +855,14 @@ def test_a_hub_that_is_not_a_web_page_has_nothing_to_harvest(world: World) -> No
 
 
 def test_every_hop_1_page_of_a_hub_is_recorded_however_many_there_are(
-    world: World,
+    world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Parsed here and not in a process each: 60 process starts would take half a minute.
+    monkeypatch.setattr(
+        dump_module,
+        "read_links",
+        lambda response, own: outbound(read_page(response).links, own),
+    )
     seed_hub_labels(world)
     serve_hubs(world)
     more = [
@@ -1173,8 +1188,9 @@ def test_a_failure_on_one_host_stops_the_others_and_is_raised_as_itself(
         )
 
 
-def test_a_hub_page_of_any_size_is_read_to_its_last_link(world: World) -> None:
-    filler = b"<p>" + b"x" * (3 * 1024 * 1024) + b"</p>"
+def test_a_large_hub_page_is_read_to_its_last_link(world: World) -> None:
+    # A size of its own, not HUB_MAX_BYTES: the limit Itai chose must not shrink unseen.
+    filler = b"<p>" + b"x" * (99 * 1024 * 1024) + b"</p>"
     last = f"{ORIGIN}/media/pdf/sat-practice-test-9.pdf"
     body = filler + f'<a href="{last}">Practice test 9</a>'.encode()
     world.web.add(LABELLED_HUB, body, **{"content-type": "text/html"})
@@ -1182,6 +1198,156 @@ def test_a_hub_page_of_any_size_is_read_to_its_last_link(world: World) -> None:
     recorded = asyncio.run(dump_module.record_hub(world.safe, RobotsCache(), hub, T0))
     assert recorded.outcome == "ok"
     assert [u for u, _ in recorded.links] == [last]
+
+
+def test_a_compressed_hub_page_that_fills_memory_is_refused_whole(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    link = f'<a href="{ORIGIN}/sat-practice-test-9.pdf">Practice test 9</a>'.encode()
+    bomb = gzip.compress(link + b" " * (HUB_MAX_BYTES + 1))
+    assert len(bomb) < 1_000_000
+    world.web.add(
+        LABELLED_HUB, bomb, **{"content-type": "text/html", "content-encoding": "gzip"}
+    )
+    hub = SelectedHub("sat", LABELLED_HUB, "e1_label", 1)
+    recorded = asyncio.run(dump_module.record_hub(world.safe, RobotsCache(), hub, T0))
+    assert (recorded.outcome, recorded.links) == ("unreachable", ())
+    assert recorded.status == 200
+    assert "refused" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("body", "charset"),
+    [
+        (b"<b>" * 1001, "utf-8"),
+        (("<b>" * 1001).encode("utf-16"), "utf-16"),
+        (b"+ADw-b+AD4-" * 1001, "utf-7"),  # not one "<" byte in it
+    ],
+)
+def test_a_page_of_too_many_tags_is_refused_before_it_is_parsed(
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    body: bytes,
+    charset: str,
+) -> None:
+    monkeypatch.setattr(dump_module, "read_links", partial(read_links, max_tags=1000))
+    kind = f"text/html; charset={charset}"
+    world.web.add(LABELLED_HUB, body, **{"content-type": kind})
+    hub = SelectedHub("sat", LABELLED_HUB, "e1_label", 1)
+    recorded = asyncio.run(dump_module.record_hub(world.safe, RobotsCache(), hub, T0))
+    assert (recorded.outcome, recorded.links) == ("unreachable", ())
+    assert "1001 tags, refused" in caplog.text
+
+
+def test_a_page_that_stalls_the_parser_is_stopped_and_refused(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Each unclosed link holds all that follow, so the parse time grows with the square
+    # of the size: 1 MB takes minutes.
+    body = b"<a href=/x.pdf>" * (2**20 // 15)
+    monkeypatch.setattr(dump_module, "read_links", partial(read_links, timeout_s=2.0))
+    world.web.add(LABELLED_HUB, body, **{"content-type": "text/html"})
+    hub = SelectedHub("sat", LABELLED_HUB, "e1_label", 1)
+    started = time.monotonic()
+    recorded = asyncio.run(dump_module.record_hub(world.safe, RobotsCache(), hub, T0))
+    assert time.monotonic() - started < 20
+    assert (recorded.outcome, recorded.links) == ("unreachable", ())
+    assert "not parsed in 2 s, refused" in caplog.text
+    assert multiprocessing.active_children() == []
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="macOS ignores the memory limit")
+def test_a_page_that_needs_too_much_memory_is_refused(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    small = partial(read_links, memory_bytes=512 * 1024 * 1024)
+    monkeypatch.setattr(dump_module, "read_links", small)
+    hub = SelectedHub("sat", LABELLED_HUB, "e1_label", 1)
+
+    def record(body: bytes) -> str:
+        world.web.add(LABELLED_HUB, body, **{"content-type": "text/html"})
+        page = dump_module.record_hub(world.safe, RobotsCache(), hub, T0)
+        return asyncio.run(page).outcome
+
+    assert record(b"<b>x</b>") == "ok"  # the limit leaves room for an ordinary page
+    assert record(b"<b>x</b>" * 400_000) == "unreachable"
+    assert "the parser process died, refused" in caplog.text
+
+
+def test_a_parser_process_that_dies_refuses_the_page(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Killed from outside, as the system does when memory runs out.
+    def kill_children() -> None:
+        while not (children := multiprocessing.active_children()):
+            time.sleep(0.01)
+        for child in children:
+            child.kill()
+
+    body = b"<a href=/x.pdf>" * (2**20 // 15)
+    world.web.add(LABELLED_HUB, body, **{"content-type": "text/html"})
+    hub = SelectedHub("sat", LABELLED_HUB, "e1_label", 1)
+    killer = threading.Thread(target=kill_children, daemon=True)
+    killer.start()
+    recorded = asyncio.run(dump_module.record_hub(world.safe, RobotsCache(), hub, T0))
+    assert recorded.outcome == "unreachable"
+    assert "the parser process died, refused" in caplog.text
+
+
+class Overlap:
+    """How many calls were inside at once, at most."""
+
+    def __init__(self) -> None:
+        self.now = self.most = self.calls = 0
+
+    def __enter__(self) -> None:
+        self.now += 1
+        self.calls += 1
+        self.most = max(self.most, self.now)
+
+    def __exit__(self, *_: object) -> None:
+        self.now -= 1
+
+
+def test_large_pages_of_different_hosts_are_read_and_parsed_one_at_a_time(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hosts = ["a.example", "b.example", "c.example"]
+    small, large, parsing = Overlap(), Overlap(), Overlap()
+    get, read_links = world.safe.get, dump_module.read_links
+
+    async def counted_get(url: str, **options: Any) -> SafeResponse:
+        if urlsplit(url).path != "/hub":
+            return await get(url, **options)
+        with small if options["max_bytes"] == HUB_PARALLEL_BYTES else large:
+            await asyncio.sleep(0.02)
+            return await get(url, **options)
+
+    def counted_parse(response: SafeResponse, own: str) -> Links:
+        with parsing:
+            time.sleep(0.02)
+            return read_links(response, own)
+
+    monkeypatch.setattr(world.safe, "get", counted_get)
+    monkeypatch.setattr(dump_module, "read_links", counted_parse)
+    filler = b"<p>" + b"x" * HUB_PARALLEL_BYTES + b"</p>"
+    for host in hosts:
+        link = f'<a href="https://{host}/sat-practice-test.pdf">Practice Test</a>'
+        world.web.add(
+            f"https://{host}/hub",
+            filler + link.encode(),
+            **{"content-type": "text/html"},
+        )
+    out = asyncio.run(
+        dump_module.record_hubs(
+            [hub_on(h) for h in hosts], world.safe, RobotsCache(), LEX, T0
+        )
+    )
+    assert [len(r.links) for r in out.recorded.values()] == [1, 1, 1]
+    assert (small.calls, small.most) == (3, 3)  # the first reads still overlap
+    assert (large.calls, large.most) == (3, 1)
+    assert (parsing.calls, parsing.most) == (3, 1)
 
 
 def test_a_blocklisted_host_is_not_asked_for_robots_txt(world: World) -> None:

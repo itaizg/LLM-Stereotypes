@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
 
+from crawler.evals import structure
 from crawler.evals.structure import GoldFile, Outcome, rate, summarise
 
 
@@ -38,3 +40,18 @@ def test_the_summary_reports_both_rates_with_their_counts() -> None:
     recall, false_pass = summary["paper_recall"], summary["key_false_pass_rate"]
     assert (recall.part, recall.whole) == (1, 2)
     assert (false_pass.part, false_pass.whole) == (0, 1)
+
+
+def test_each_file_is_logged_with_its_outcome_and_count(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    results = [outcome("paper", True), outcome("key", False)]
+    by_role = {o.file.role: o for o in results}
+    monkeypatch.setattr(structure, "evaluate", lambda file: by_role[file.role])
+    with caplog.at_level(logging.INFO, logger="crawler.evals"):
+        assert structure.evaluate_all([o.file for o in results]) == results
+    lines = [r.getMessage() for r in caplog.records]
+    assert lines[0] == "structure eval: starting, 2 to do"
+    assert "1 of 2  exam paper https://e.example/a.pdf  passed" in lines[1]
+    assert "2 of 2  exam key https://e.example/a.pdf  failed" in lines[2]
+    assert "finished" in lines[3]
