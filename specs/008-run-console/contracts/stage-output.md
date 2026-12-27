@@ -11,7 +11,7 @@ Changing a line below is a breaking change: update the console's reader and its 
 | `<command>: key=value …` | output | Summary (last matching line). Unchanged |
 | `candidate <id> exam=<exam> domain=<domain>` | output | Pending ids. Unchanged |
 | `exams` ids, then `exams: count=N` | output | Exam list. Unchanged |
-| `cost: spent_usd=0.4123 approved_usd=5.0000` | error | Live cost of a paid run |
+| `cost: spent_usd=0.4123 reserved_usd=0.0300 approved_usd=5.0000` | error | Live cost of a paid run |
 
 A log prefix (time and level, or the crawler's `msg=` form) is removed before matching. Anything else is only shown.
 
@@ -29,6 +29,7 @@ fetch: finished 40 of 40 in 412s
 - `crawler run` counts model turns against its turn limit (`turn 12 of 75  t12  probe_url  8.1s`) and has the same 30-second line. The judges already have both.
 - `discover` counts index pages; its outcome is, for example, `fetched, 14 new links`.
 - Skipped and refused items get a line too, so every item has an outcome.
+- Run from a terminal or the console, `discover`, `fetch` and `crawler run` also write the lines to a log file beside their output (constitution, logging rule): `<data folder>/logs/` for the two stages, `run.log` in the agent's run folder.
 - Lines hold ids, counts, outcomes and host names. Never page text, a full address or a secret.
 - The last line comes before the existing summary on standard output, which does not change.
 

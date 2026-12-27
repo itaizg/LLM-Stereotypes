@@ -13,9 +13,11 @@ Date: 2026-12-27. Each entry gives the decision, why, and what was rejected. "Te
 
 **Limit**: a grandchild started through `subprocess` does not inherit the descriptor (tested: the lock was free while a grandchild lived). The only grandchild today is the crawler's PDF worker, which has its own time limit and writes nothing. Each child gets its own session, so stop, cancel and timeout signal the whole group.
 
-**Stopping an orphan**: while `step.lock` is held, its direct child is alive, so the saved process id is still that child's. The page can therefore offer **Stop it** safely, and checks the lock again just before signalling.
+**Launch handshake**: each step is started through a small launcher module, `orchestration/console/launch.py`. It writes its own process id into `step.lock`, then replaces itself with the command (`os.execv`), so the id and the lock stay with the stage. This leaves no moment in which a stage runs and its id is unknown, even if the console dies right after starting it. The launcher runs only `sys.executable -m` commands that the console built.
 
-**Rejected**: saved process ids alone (reuse); the pipeline's Postgres lock (`candidates`, the judges and the copy step do not take it).
+**Stopping an orphan**: while `step.lock` is held, its direct child is alive, so the id in the file is that child's. The page can therefore offer **Stop it** safely, and checks the lock again just before signalling.
+
+**Rejected**: saving the id in the database after the start (the console can die in between); saved process ids alone (reuse); the pipeline's Postgres lock (`candidates`, the judges and the copy step do not take it).
 
 ## R2. Live output
 
@@ -110,7 +112,9 @@ The console runs the plan twice: when the form is submitted, and again just befo
 
 **Judges, no fallback.** The benchmark scores a named model, so mixed answers would describe neither. `--resume` already refuses to change a model that has answers (`check_resume`).
 
-**Judges.** They have no dollar limit today. **Decision**: a shared budget with the same reserve-and-settle rule, used by both classifiers.
+**Judges.** They have no dollar limit today. **Decision**: a shared budget with the same reserve-and-settle rule, used by both classifiers. Both run on one event loop (`asyncio.gather`), and reserving checks and takes the money without an `await` in between, so they cannot both take the same money. A test holds this.
+
+**Cut off in the middle.** A request that was sent may be billed even if its cost never arrives. The judges write a reservation record to the run folder before each request and settle it after. A record still open when the run is read again counts at its full amount, also when the answer was saved but its cost was not. Both commands print a `cost:` line with the open reservations before each request, so the console has an upper figure for a killed run.
 
 - *Reservation*: prompt bytes as the upper limit for input tokens, plus the output cap.
 - *Output cap*: `max_completion_tokens` = 32,768 per request. The largest reply in the one complete run was 1,984 tokens.
@@ -129,7 +133,7 @@ OpenAI documents that the cap includes reasoning tokens. For Gemini's OpenAI-com
 
 **Why the second part**: a request reserves 32,768 output tokens but is estimated at 8,000. Without extra room, a run approved by hand with 4 or fewer requests left could not start even one. With it, every request can start as long as earlier ones cost no more than estimated.
 
-**Basis**: `judge_20261223-141237` (104 answered requests). Real input was 0.81 of the estimate for both models in total; for single requests it reached 1.52 times. Output was at most 1,984 tokens, not counting any thinking Gemini left out. 8,000 is a deliberate margin, because a run approved by hand stops at the figure shown. Review it after the first run that records `total_tokens`.
+**Basis**: `judge_20261223-141237` (104 answered requests). In that one run, real input was 0.81 of the estimate for both models in total, the largest single request was 1.52 times its estimate, and the largest reply was 1,984 tokens, not counting any thinking Gemini left out. These are what was observed, not a prediction for later runs. 8,000 is a deliberate margin, because a run approved by hand stops at the figure shown. Review it after the first run that records `total_tokens`.
 
 **Prices**: a new `crawler/evals/recall/judge/prices.yaml`, one entry per model and service tier, with the source page and the date checked. The maintainer confirms the entries. No price is guessed.
 

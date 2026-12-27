@@ -36,23 +36,42 @@ No open "NEEDS CLARIFICATION" items. Two facts can be confirmed only by a paid r
 
 ## Constitution Check
 
-*Checked before research and again after the design, against version 1.6.0 (draft).*
+*Redone against version 1.7.0, the version on `main`, on 2026-12-27. No code exists yet, so a rule that only code can prove is "Not checked", with what will prove it. The 1.7.0 tests named here are on `main`; this branch starts before them.*
 
-| Rule | Status | How |
+| Rule | Status | Evidence, or what will prove it |
 |---|---|---|
-| I. Typed code | Pass | All modules typed. JSON from commands and requests is narrowed to dataclasses at the edge. |
-| II. ruff only | Pass | No new tool. |
-| III. Tests | Pass | Offline and deterministic, in the orchestration CI job. Each `pipeline/` change has a test that fails without it; both ledger faults get a regression test. |
-| IV. KISS, YAGNI, DRY | Pass | No framework, no plug-in system: the five kinds are functions that return a list of steps. `Progress` is moved, not copied a third time. |
-| V. Structure | Pass | One job per module; the launcher and clock are protocols. Import rules are enforced by tests. |
-| Gates and CI | Pass until PR 5 | PR 5 replaces the `dagster` gate, which needs constitution 2.0.0 in the same pull request (FR-033). |
-| Agentic: approval before spending | Pass | The form shows cost, models and limits first. Approval is bound to a fingerprint, capped, and lapses after 30 days. |
-| Agentic: limits | Pass, improved | Closes three gaps in the agent's cost count (hidden retries, failed calls, unpriced fallback) and gives the judges their first dollar limit (R9). |
-| Agentic: contracts, handoff, memory, tools | Not affected | The console is not an agent and makes no model call. |
-| Dependencies | Pass | None added. |
-| Secrets | Pass | Environment only; masked before writing; tested with a planted secret (SC-010). |
-| Script logging | Pass | `discover`, `fetch` and `crawler run` meet the rule for the first time (R7). Lines go to standard error, results stay on standard output. |
-| Scientific integrity | Pass | Real-run evidence records actual figures, failures included. |
+| I. Typed code | Not checked | `ty check`, including `orchestration/` (T002) |
+| II. ruff only | Pass | No tool added (Technical Context) |
+| III. Tests | Not checked | Test-first tasks in `tasks.md`; coverage run |
+| IV. KISS, YAGNI, DRY | Pass | R2, R3: no framework or plug-ins; R7 moves `Progress` instead of copying it |
+| V. Single responsibility | Not checked | One job per module (Source Code below); review |
+| V. Open/closed, Liskov | Not checked | The fake and real launcher pass the same engine tests |
+| V. Interface segregation | Not checked | Launcher and clock protocols; review |
+| V. Dependency inversion | Not checked | `engine.py` takes the protocols; review |
+| V. Law of Demeter | Not checked | `tests/test_law_of_demeter.py` scans `orchestration/`, `pipeline/`, `crawler/` |
+| V. Only `pipeline/store.py` uses the driver | **Fails** | The console's `store.py` needs `execute`, which `tests/test_store_boundary.py` refuses. Needs the amendment under Complexity Tracking |
+| V. Coupling and cohesion | Not checked | Import rules in `tests/pipeline/test_guard.py` |
+| V. Convention over configuration | Pass | Fixed history folder, port and file layout (R3, `data-model.md`) |
+| Gates and CI | Not checked | PR 5 replaces the `dagster` gate and amends the constitution in the same pull request (FR-033) |
+| Security layers | Not checked | The table below; each control gets a hostile-input test and a line in `docs/security.md` |
+| Program execution | Not checked | The console builds every argument list; `sys.executable`, no shell; the working folder comes from the code's own path, never the environment; ruff S602 to S607. The environment is read only for secrets to mask and for data folders |
+| Logs for scripts and commands | Not checked | `contracts/stage-output.md`, `contracts/paid-commands.md`; tests in T032, T036, T042 |
+| Scientific integrity | Pass | Real-run evidence records actual figures, failures included (`quickstart.md`) |
+| Dependencies | Pass | None added |
+| Secrets | Not checked | Environment only; masked before writing; planted-secret test (SC-010) |
+| Approval before spending | Pass | `contracts/paid-commands.md`, R8: shown first, bound to a fingerprint, capped, lapses after 30 days |
+| Limits, retries, tracing | Not checked | R9; hidden retries, failed calls and unpriced fallback are closed by design |
+
+**Two controls for each untrusted input** (Security layers):
+
+| Path | First control | Second control |
+|---|---|---|
+| Request to SQLite | Parameterized queries | An SQLite authorizer that allows only select, insert and update on the serving connections |
+| Request to a process (exams, run options) | Allow-list from the catalog and `configs/` | Fixed argument list, no shell |
+| Request to the server | `Host` check and token | Content type, size limit and typed narrowing |
+| Stage output to the page | `textContent` only | Content security policy with a nonce |
+| Run id to a log or report file | Path taken from the database by integer id | The resolved path must be inside the logs or results folder |
+| Report file to the browser | Fixed file name | A policy that blocks scripts and outside requests |
 
 Team rules (`team-context.md`): parameterized SQL with a hostile-value test, output escaped, a token on every change, only the process and clock are faked.
 
@@ -80,6 +99,7 @@ orchestration/
 ├── console/                 # new
 │   ├── __main__.py          # arguments, locks, signals, start and stop
 │   ├── kinds.py             # run kind → ordered steps
+│   ├── launch.py            # writes the process id, then becomes the command
 │   ├── policy.py            # exit code → outcome; run state from step states
 │   ├── store.py             # SQLite: runs, steps, attempts, approvals
 │   ├── process.py           # start, read, stop; step lock
@@ -160,9 +180,15 @@ PR 1 is worth merging even if the rest waits: it fixes a fault that can block ev
 | Naming the fallback voids standing approvals, so n8n runs are refused until a new one | Say so in PR 3; the maintainer approves again |
 | The fallback list needs upkeep when the agent's model changes | The model and its fallback sit next to each other in `crawler/config.py` |
 | Unmerged judge commits on `feat/crawler-search-recall` clash with PR 3 | Check which are already on `main` before starting PR 3 |
-| Constitution 1.6.0 is still a draft | Ratify it before PR 5 bumps to 2.0.0 |
+| The store-boundary amendment is not accepted | PR 2 cannot merge; history would move to plain JSON files, against the brief's single-file database |
 | A paid run finds a fault late | Everything is tested with stand-ins first; the maintainer starts with `configs/simple_run.yaml` ($1 limit) |
 
 ## Complexity Tracking
 
-No violations to justify.
+One violation, which needs the maintainer's decision before PR 2.
+
+| Violation | Why needed | Simpler alternative rejected because |
+|---|---|---|
+| A second module uses a database driver (`orchestration/console/store.py`, SQLite), against "Only `pipeline/store.py` may use the database driver" | The history must not live in the pipeline's Postgres (R3), and `pipeline/` must not hold console code | Plain files would replace the brief's single-file database with hand-written indexing and atomic updates |
+
+The amendment would read: a database driver is used only by a module named `store.py` that owns that database. `tests/test_store_boundary.py` then allows exactly these two files.

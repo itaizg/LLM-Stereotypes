@@ -13,6 +13,7 @@ SQLite database `history.db` in the console's home folder ([research R3](researc
 | `external_id` | text, null | The agent's or judges' own run id, chosen by the console, so its folder can be linked and resumed |
 | `state` | text | See below |
 | `queue_position` | integer, null | Set only while `queued`; a resumed run gets a new last place |
+| `request_id` | text, null | Sent by the page with a start; unique, so a retried request finds the first run |
 | `repeats_run_id` | integer, null | The run that **Run again** came from |
 | `reason` | text, null | Why it ended this way, masked |
 | `created_at`, `started_at`, `ended_at` | text | The last two may be null |
@@ -58,7 +59,8 @@ One row each time a paid run is started or resumed.
 | `fingerprint` | text | Covers models, prices, limits and settings |
 | `plan` | JSON object | Models (with the agent's fallback), prices and limits as shown |
 | `approved_at` | text | Lapses 30 days later |
-| `actual` | micro-dollars, null | From the command's result, else its last `cost:` line |
+| `actual` | micro-dollars, null | From the command's result, else spent plus reserved in its last `cost:` line |
+| `actual_is_upper_bound` | boolean | True when `actual` includes a reservation that was never settled; the page says "at most" |
 
 ## Log file
 
@@ -80,6 +82,8 @@ One line per output line: `<time> <out|err> <masked text>`. Invalid characters a
 
 - A run that needs approval is not saved until it is approved, so it has no state.
 - When a run ends, its state is worked out as FR-010 says: cancelled or interrupted first, then failed, then succeeded with errors, then succeeded.
+- A change of state is a conditional update (`… WHERE id = ? AND state = ?`). When cancel and the engine reach a queued run together, exactly one wins, and the command starts only if the engine's update changed the row.
+- When history or a log cannot be written, the reader thread or the store tells the engine, which stops the running stage and its process group before it pauses the queue.
 - On start, every `running` run and step becomes `interrupted`, with the attempt marked `console_lost`. If any run is `queued`, the queue starts paused.
 
 ## Steps of each kind
@@ -101,11 +105,11 @@ One line per output line: `<time> <out|err> <masked text>`. Invalid characters a
 
 | Step was | On resume |
 |---|---|
-| `succeeded`, `succeeded_with_errors` | Kept |
-| Pipeline step that did not succeed | Runs again with a fresh set of retries |
-| `judges` | Continues from its saved answers, with a new plan and approval for what remains |
+| `succeeded`, `succeeded_with_errors` | Kept, with the two exceptions below |
+| `failed`, `cancelled`, `interrupted`, `not_run` | Back to `waiting`; a pipeline step gets a fresh set of retries |
+| `judges` that did not succeed | Back to `waiting`; continues from its saved answers, with a new plan and approval for what remains |
 | `agent`, not started | Runs, after its approval is checked again |
 | `agent`, ended by itself or timed out, copy failed | Only `copy` runs |
 | `agent`, cancelled, interrupted, or failed with its copy done | Refused; the page offers a new run and, if the files were not copied, shows the upload command |
 
-`bucket_check` runs again before any resumed paid work.
+Exceptions: `bucket_check` goes back to `waiting` before any resumed paid work, and `copy` goes back to `waiting` whenever `judges` runs again, because the files change. Each repeat is a new attempt in the history.

@@ -80,7 +80,7 @@ As the maintainer, I browse past runs and open any of them to see what ran, how 
 
 1. **Given** past runs, **When** I open the history, **Then** they are listed newest first with kind, exams, state, start time and duration.
 2. **Given** a past run, **When** I open it, **Then** I see every step and attempt with its state, exit code, start and end time, the stage's summary line and its full log.
-3. **Given** a failed step, **When** I open the run, **Then** the page shows the first line of the error next to the step, without my opening the log.
+3. **Given** a failed step, **When** I open the run, **Then** the page shows one line saying why it failed next to the step, without my opening the log.
 4. **Given** a `fetch` that exits 0 but reports failed files, **When** I view the run or the history, **Then** it shows as "succeeded with errors" with the number of failed files, and offers **Run again**, which starts a fetch-only run for the exams whose `fetch` had errors.
 5. **Given** the console was killed during a run, **When** I start it again, **Then** the run shows as `interrupted` and the lines written before the kill are still there.
 
@@ -214,7 +214,7 @@ As the maintainer, I have one way to run the pipeline, with no Dagster code, pac
 - **FR-015**: For pipeline stages, exit codes 1 and 4 MUST be retried at most 2 times, 3 minutes apart. Every other non-zero exit code MUST fail the step at once. A paid run MUST never be retried automatically, whatever its exit code.
 - **FR-016**: A pipeline stage or judge run that lasts six hours, or an agent run that lasts three, MUST be stopped, together with any process it started. For a pipeline stage this counts as exit 1. The bucket check MUST be stopped after 2 minutes and the copy to the bucket after 30, and either then counts as failed, so a hung transfer cannot block the queue.
 - **FR-017**: The maintainer MUST be able to cancel an active run, including during a retry wait. A cancelled step MUST NOT be retried.
-- **FR-018**: The maintainer MUST be able to resume a `failed`, `cancelled` or `interrupted` run. Succeeded steps MUST NOT run again, and each resumed pipeline step MUST get a fresh set of retries. A judge run MUST continue from its saved answers. An agent that was stopped cannot continue: the page MUST say so and offer a new run instead. If the agent finished and only the copy to the bucket failed, resuming MUST repeat only the copy.
+- **FR-018**: The maintainer MUST be able to resume a `failed`, `cancelled` or `interrupted` run. Succeeded steps MUST NOT run again, except checks and copies: the bucket check is repeated before resumed paid work, and the copy is repeated after a judge run that runs again. Each resumed pipeline step MUST get a fresh set of retries. A judge run MUST continue from its saved answers. An agent that was stopped cannot continue: the page MUST say so and offer a new run instead. If the agent finished and only the copy to the bucket failed, resuming MUST repeat only the copy.
 - **FR-036**: Stopping the console normally MUST stop the running stage and any process it started within 15 seconds, start nothing further, and mark the run `interrupted`. The stopped attempt MUST NOT count as a failure or use up a retry.
 - **FR-037**: Every pipeline stage and judge run MUST be safe to stop at any moment and run again: no finished item is lost, no record is duplicated, and an incomplete last ledger line is repaired without losing any complete line.
 
@@ -222,7 +222,7 @@ As the maintainer, I have one way to run the pipeline, with no Dagster code, pac
 
 - **FR-038**: The maintainer MUST be able to set the cost allowance for each paid run when starting or resuming it. It MUST start at $10 every time, and a changed amount MUST NOT carry over to another run.
 - **FR-039**: Before a paid run starts, the console MUST work out and show its expected cost in US dollars, with its models, prices and limits. For the agent this is the run's own spending limit. The judges state only a number of requests today, so they MUST gain a cost estimate.
-- **FR-040**: The expected cost and the allowance MUST both be visible before the maintainer starts the run, so that starting it is the human approval the constitution requires. A paid run whose expected cost is below its allowance MUST then start without a further question. Any other paid run MUST wait for the maintainer to approve that one run, and MUST spend nothing before then. Approval happens before a run joins the queue. It stops holding if the models, prices or limits change, if the expected cost rises to the approved amount or above for a run the allowance approved, or after 30 days.
+- **FR-040**: The expected cost and the allowance MUST both be visible before the maintainer starts the run, so that starting it is the human approval the constitution requires. A paid run whose expected cost is below its allowance MUST then start without a further question. Any other paid run MUST wait for the maintainer to approve that one run, and MUST spend nothing before then. Approval happens before a run joins the queue, and it covers the cost that was on the screen: if the cost has risen since, the page MUST show the new one and ask again. It stops holding if the models, prices or limits change, if the expected cost rises to the approved amount or above for a run the allowance approved, or after 30 days.
 - **FR-041**: A paid run MUST stop before its actual cost exceeds the approved amount: the allowance if it was approved automatically, or the expected cost shown if it was approved by hand. Every attempt that may be billed counts, including automatic retries inside a request and answers from a fallback model. The expected cost of a judge run MUST leave enough room for its last requests to start.
 - **FR-042**: Each paid run MUST record its expected cost, actual cost, approved amount, how it was approved, and its models and prices.
 - **FR-043**: The agent and judges MUST be run through their own commands, which MUST accept the console's approval without a terminal prompt. Their existing checks (allowed sites, robots.txt, terms, keys) stay in force, and running them from a terminal MUST keep working.
@@ -241,8 +241,8 @@ As the maintainer, I have one way to run the pipeline, with no Dagster code, pac
 **Safety**
 
 - **FR-024**: The console MUST be reachable only from the same machine, and MUST refuse requests addressed to any other host name.
-- **FR-025**: Every request that changes anything (starting, approving, cancelling, resuming or repeating a run, or changing the queue) MUST carry a secret token created when the console starts. A request without it MUST be refused and change nothing.
-- **FR-026**: Secrets MUST reach stages only through the environment. They MUST NOT appear in history, logs, pages or error messages. Known secret values and passwords inside connection addresses MUST be masked before anything is saved or shown.
+- **FR-025**: Every request that changes anything (starting, approving, cancelling, resuming or repeating a run, or changing the queue) MUST carry a secret token created when the console starts. A request without it MUST be refused and change nothing. The page MUST NOT be displayable inside another site's frame. Sending the same start request twice MUST create one run.
+- **FR-026**: Secrets MUST reach stages only through the environment. They MUST NOT appear in history, logs, pages or error messages. Known secret values, including the header values in `OTEL_EXPORTER_OTLP_HEADERS`, and passwords inside connection addresses MUST be masked before anything is saved or shown. The console's own per-start token is not one of these: the page needs it, and no other site can read it.
 - **FR-027**: Exam text MUST NOT appear in history, logs or pages. Progress lines carry ids, counts, outcomes and redacted addresses only.
 - **FR-028**: Stage output MUST be displayed as plain text.
 
@@ -266,7 +266,7 @@ As the maintainer, I have one way to run the pipeline, with no Dagster code, pac
 
 - **Run**: its place in the queue while waiting, kind (catalog validation, acquisition, fetch only, agent or judges), chosen exams, state, start and end time, and the run it repeats, if any. Has many steps.
 - **Step**: one command, its exam (only for acquisition and fetch only), its position in the run, state, summary line, progress count and pending candidates where relevant. Has many attempts.
-- **Attempt**: number, start and end time, exit code, reason it ended (finished, timed out, cancelled, interrupted), first error line and its log.
+- **Attempt**: number, start and end time, exit code, reason it ended (finished, timed out, cancelled, interrupted), error headline and its log.
 - **Cost record**: one per paid run: allowance, expected and actual cost, approved amount, how it was approved, models and prices.
 - **Log line**: time, source (normal or error output) and masked text. Belongs to one attempt.
 - **Progress**: items done, total if known, and the time of the last output.
@@ -280,7 +280,7 @@ As the maintainer, I have one way to run the pipeline, with no Dagster code, pac
 - **SC-003**: New stage output is visible on an open page within 2 seconds of being printed.
 - **SC-004**: During `discover`, `fetch`, agent and judge runs, no gap between log lines exceeds 30 seconds. For `discover` and `fetch`, 100% of handled items have a line with an outcome.
 - **SC-005**: A stage silent for more than 60 seconds is flagged within 5 seconds of crossing that limit.
-- **SC-006**: Every exit code outcome, the timeout, cancel and resume are each shown by a test. Resuming repeats 0 succeeded steps.
+- **SC-006**: Every exit code outcome, the timeout, cancel and resume are each shown by a test. Resuming repeats 0 succeeded steps, other than the bucket check and a copy whose files changed.
 - **SC-007**: After the console is killed mid-run and restarted, 0 recorded runs, steps or attempts are lost, the run is `interrupted`, and a pipeline or judge run can be resumed to completion.
 - **SC-008**: 100% of `fetch` steps that report failed files show as `succeeded with errors`.
 - **SC-009**: Requests with a wrong host name, a missing token or an unknown exam are refused in 100% of tests and start 0 commands.
