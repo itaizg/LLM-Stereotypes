@@ -138,6 +138,16 @@ It needs a Postgres (`PIPELINE_DSN`), prepared once with `python -m pipeline mig
 
 The exam files, the crawler's recordings and its run results live in a private S3 bucket, not in git; git holds their hashes. [`docs/data-storage.md`](docs/data-storage.md) has the setup.
 
+### Run console (in progress, replaces Dagster)
+
+```bash
+uv run --extra pipeline python -m orchestration.console
+```
+
+A local page on http://127.0.0.1:8780/ that runs catalog validation, acquisition and fetch-only runs, one step at a time, with live logs, a saved queue and history. It passes your environment to the pipeline, so set `PIPELINE_DSN` first. History and logs are in `~/Library/Application Support/llm-stereotypes-console/` (`RUN_CONSOLE_HOME` moves it). Stop it with Ctrl-C, which stops a running stage too.
+
+Not yet there: automatic retries, a stage time limit, cancel and resume of a running run, browsing older runs, paid agent and judge runs. Dagster stays until the console has all of it ([specs/008-run-console](specs/008-run-console/tasks.md)).
+
 ### Dagster
 
 `orchestration/dev.sh` starts Dagster locally; the compose route and the offline checks are in `specs/002-airflow-orchestration/quickstart.md`.
