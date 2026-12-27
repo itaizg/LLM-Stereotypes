@@ -1,6 +1,6 @@
 # Feature Specification: Run console (replaces Dagster)
 
-**Feature Branch**: `008-run-console` (the branch is not created by this spec)
+**Feature Branch**: `008-run-console`
 
 **Created**: 2026-12-27
 
@@ -43,6 +43,7 @@ On the same day this spec was split. The agent's reusable record and the labelli
 - Q: When an agent run is stopped halfway, should it be able to continue as the same run? → A: No, a new run is started. Reusing what the stopped run recorded is in spec 009.
 - Q: What should a judge run started from the console judge? → A: In this spec, the benchmark on the reference labels. Labelling an agent run's new results is in spec 009.
 - Q: Which judge run must work from the console before Dagster can be removed? → A: One benchmark run that finishes, whatever its score. Spec 009 can come after the removal.
+- Q: May a paid run fall back to another model? → A: The agent may, to one named model whose price is part of the approved plan. The judges never may, because the benchmark measures one specific model.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -80,7 +81,7 @@ As the maintainer, I browse past runs and open any of them to see what ran, how 
 1. **Given** past runs, **When** I open the history, **Then** they are listed newest first with kind, exams, state, start time and duration.
 2. **Given** a past run, **When** I open it, **Then** I see every step and attempt with its state, exit code, start and end time, the stage's summary line and its full log.
 3. **Given** a failed step, **When** I open the run, **Then** the page shows the first line of the error next to the step, without my opening the log.
-4. **Given** a `fetch` that exits 0 but reports failed files, **When** I view the run or the history, **Then** it shows as "succeeded with errors" with the number of failed files, and offers **Run again**, which starts a fetch-only run for that exam.
+4. **Given** a `fetch` that exits 0 but reports failed files, **When** I view the run or the history, **Then** it shows as "succeeded with errors" with the number of failed files, and offers **Run again**, which starts a fetch-only run for the exams whose `fetch` had errors.
 5. **Given** the console was killed during a run, **When** I start it again, **Then** the run shows as `interrupted` and the lines written before the kill are still there.
 
 ---
@@ -205,13 +206,13 @@ As the maintainer, I have one way to run the pipeline, with no Dagster code, pac
 - **FR-010**: A run MUST be in exactly one of these states: `queued`, `running`, `succeeded`, `succeeded with errors`, `failed`, `cancelled`, `interrupted`. A run that has ended follows these rules. One that the maintainer cancelled or that was cut off is `cancelled` or `interrupted`, whatever its steps did. Otherwise it is `failed` if any step failed for good, then `succeeded with errors` if any step was, then `succeeded`.
 - **FR-011**: On start, the console MUST mark any run that was active when it last stopped as `interrupted`. Queued runs stay `queued`.
 - **FR-012**: The console MUST never start a stage while one it started earlier is still running, including after a crash.
-- **FR-013**: A `fetch` that exits 0 with a non-zero `errors` count in its summary MUST be marked `succeeded with errors`. Files it refused by rule (the `refused` count) are shown but are not errors. Its failed files MUST NOT be retried automatically. **Run again** MUST start a new fetch-only run for that exam, linked to the original run.
+- **FR-013**: A `fetch` that exits 0 with a non-zero `errors` count in its summary MUST be marked `succeeded with errors`. Files it refused by rule (the `refused` count) are shown but are not errors. Its failed files MUST NOT be retried automatically. **Run again** MUST start a new fetch-only run, linked to the original run, for every exam in it whose `fetch` had errors.
 - **FR-014**: History and logs MUST be kept until the maintainer deletes them, and stored outside the repository.
 
 **Retries, timeout, cancel and resume**
 
 - **FR-015**: For pipeline stages, exit codes 1 and 4 MUST be retried at most 2 times, 3 minutes apart. Every other non-zero exit code MUST fail the step at once. A paid run MUST never be retried automatically, whatever its exit code.
-- **FR-016**: A pipeline stage or judge run that lasts six hours, or an agent run that lasts three, MUST be stopped, together with any process it started. For a pipeline stage this counts as exit 1.
+- **FR-016**: A pipeline stage or judge run that lasts six hours, or an agent run that lasts three, MUST be stopped, together with any process it started. For a pipeline stage this counts as exit 1. The bucket check MUST be stopped after 2 minutes and the copy to the bucket after 30, and either then counts as failed, so a hung transfer cannot block the queue.
 - **FR-017**: The maintainer MUST be able to cancel an active run, including during a retry wait. A cancelled step MUST NOT be retried.
 - **FR-018**: The maintainer MUST be able to resume a `failed`, `cancelled` or `interrupted` run. Succeeded steps MUST NOT run again, and each resumed pipeline step MUST get a fresh set of retries. A judge run MUST continue from its saved answers. An agent that was stopped cannot continue: the page MUST say so and offer a new run instead. If the agent finished and only the copy to the bucket failed, resuming MUST repeat only the copy.
 - **FR-036**: Stopping the console normally MUST stop the running stage and any process it started within 15 seconds, start nothing further, and mark the run `interrupted`. The stopped attempt MUST NOT count as a failure or use up a retry.
@@ -222,17 +223,18 @@ As the maintainer, I have one way to run the pipeline, with no Dagster code, pac
 - **FR-038**: The maintainer MUST be able to set the cost allowance for each paid run when starting or resuming it. It MUST start at $10 every time, and a changed amount MUST NOT carry over to another run.
 - **FR-039**: Before a paid run starts, the console MUST work out and show its expected cost in US dollars, with its models, prices and limits. For the agent this is the run's own spending limit. The judges state only a number of requests today, so they MUST gain a cost estimate.
 - **FR-040**: The expected cost and the allowance MUST both be visible before the maintainer starts the run, so that starting it is the human approval the constitution requires. A paid run whose expected cost is below its allowance MUST then start without a further question. Any other paid run MUST wait for the maintainer to approve that one run, and MUST spend nothing before then. Approval happens before a run joins the queue. It stops holding if the models, prices or limits change, if the expected cost rises to the approved amount or above for a run the allowance approved, or after 30 days.
-- **FR-041**: A paid run MUST stop before its actual cost exceeds the approved amount: the allowance if it was approved automatically, or the expected cost shown if it was approved by hand.
+- **FR-041**: A paid run MUST stop before its actual cost exceeds the approved amount: the allowance if it was approved automatically, or the expected cost shown if it was approved by hand. Every attempt that may be billed counts, including automatic retries inside a request and answers from a fallback model. The expected cost of a judge run MUST leave enough room for its last requests to start.
 - **FR-042**: Each paid run MUST record its expected cost, actual cost, approved amount, how it was approved, and its models and prices.
 - **FR-043**: The agent and judges MUST be run through their own commands, which MUST accept the console's approval without a terminal prompt. Their existing checks (allowed sites, robots.txt, terms, keys) stay in force, and running them from a terminal MUST keep working.
-- **FR-044**: A paid run MUST end with a step that copies its output files to the project's bucket and confirms that each file arrived intact. This step costs nothing to repeat.
+- **FR-044**: A paid run MUST end with a step that copies its output files to the project's bucket and confirms that each file arrived intact. This step costs nothing to repeat. It MUST also run when the paid command failed or reached its time limit. After a cancel or an interruption nothing further starts, so the files stay on the Mac: a judge run copies them when it is resumed, and for an agent run the page says so and shows the command that uploads them.
 - **FR-045**: The page MUST show the agent's and judges' own outcomes. An agent that stopped at a limit is `succeeded with errors` with the limit named, and one that gave up after repeated failures is `failed`. A judge accuracy target that was missed is shown as a result, not as a failed run.
+- **FR-048**: The judges MUST NOT switch to another model during a run. If a judge model fails, the run stops and can be resumed with the same model. The agent MAY fall back to at most one model, only when the first declines a request, and only if that model is named in the run's configuration with its price. The page MUST show the fallback model and price before the run starts, and the run MUST record which model answered each step.
 
 **Logging and progress**
 
 - **FR-019**: Each line of stage output MUST reach the open page and the step's log file while the stage runs, with its time and whether it was normal or error output.
 - **FR-020**: `discover` and `fetch` MUST log at start what they are about to do, then one line per item with its id, outcome, elapsed time and `n of N` when the total is known. They MUST log every failure, skip and retry with its reason, and a final summary with total elapsed time.
-- **FR-021**: While working, `discover` and `fetch` MUST log at least one line every 30 seconds.
+- **FR-021**: While working, `discover`, `fetch`, the agent and the judges MUST log at least one line every 30 seconds.
 - **FR-022**: Progress lines MUST NOT change the stages' results, exit codes or existing final summary lines.
 - **FR-023**: The page MUST show the current step's progress count when the step reports one, and MUST flag any step that has been silent for more than 60 seconds.
 
@@ -276,7 +278,7 @@ As the maintainer, I have one way to run the pipeline, with no Dagster code, pac
 - **SC-001**: From a clean checkout with the database running, the maintainer starts the console with one command, and starts and follows a run using only the page.
 - **SC-002**: For the parity list's 6 exams, the console issues exactly the listed commands in the listed per-exam order: 0 missing, 0 extra.
 - **SC-003**: New stage output is visible on an open page within 2 seconds of being printed.
-- **SC-004**: During `discover` and `fetch`, no gap between log lines exceeds 30 seconds, and 100% of handled items have a line with an outcome.
+- **SC-004**: During `discover`, `fetch`, agent and judge runs, no gap between log lines exceeds 30 seconds. For `discover` and `fetch`, 100% of handled items have a line with an outcome.
 - **SC-005**: A stage silent for more than 60 seconds is flagged within 5 seconds of crossing that limit.
 - **SC-006**: Every exit code outcome, the timeout, cancel and resume are each shown by a test. Resuming repeats 0 succeeded steps.
 - **SC-007**: After the console is killed mid-run and restarted, 0 recorded runs, steps or attempts are lost, the run is `interrupted`, and a pipeline or judge run can be resumed to completion.
