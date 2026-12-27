@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run console</title>
+<style nonce="__NONCE__">
+  :root { color-scheme: light dark; --line: #8886; --bad: #c0392b; --warn: #b9770e; --good: #1e8449; }
+  body { font: 15px/1.45 system-ui, sans-serif; max-width: 62rem; margin: 0 auto; padding: 1rem; }
+  h1 { font-size: 1.35rem; } h2 { font-size: 1.1rem; margin: 1.5rem 0 .5rem; }
+  fieldset { border: 1px solid var(--line); border-radius: 6px; }
+  label { margin-right: 1rem; white-space: nowrap; }
+  button { font: inherit; padding: .25rem .8rem; cursor: pointer; }
+  :focus-visible { outline: 3px solid #2e86de; outline-offset: 2px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border-bottom: 1px solid var(--line); text-align: left; padding: .3rem .5rem; vertical-align: top; }
+  pre { border: 1px solid var(--line); border-radius: 6px; padding: .6rem; height: 20rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+  .notice { border: 1px solid var(--warn); border-radius: 6px; padding: .6rem; margin: .5rem 0; }
+  .failed, .interrupted, .error { color: var(--bad); }
+  .succeeded_with_errors, .running { color: var(--warn); }
+  .succeeded { color: var(--good); }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<h1>Run console</h1>
+<p id="status" role="status" aria-live="polite"></p>
+<div id="orphan" class="notice" hidden></div>
+<div id="paused" class="notice" hidden><span></span> <button type="button">Continue the queue</button></div>
+
+<h2>Start a run</h2>
+<form id="start">
+  <fieldset>
+    <legend>Kind</legend>
+    <label><input type="radio" name="kind" value="acquisition" checked> Acquisition</label>
+    <label><input type="radio" name="kind" value="fetch"> Fetch only</label>
+    <label><input type="radio" name="kind" value="catalog"> Catalog validation</label>
+  </fieldset>
+  <fieldset id="exams">
+    <legend>Exams</legend>
+    <p><button type="button" id="all">Select all</button></p>
+    <div></div>
+  </fieldset>
+  <p><button type="submit">Start</button> <span id="start-error" class="error" role="alert"></span></p>
+</form>
+
+<h2 id="run-title">Run</h2>
+<p id="run-state"></p>
+<div id="notices"></div>
+<table>
+  <thead><tr><th>Step</th><th>State</th><th>Progress</th><th>Result</th><th>Log</th></tr></thead>
+  <tbody id="steps"></tbody>
+</table>
+<h2 id="log-title">Log</h2>
+<pre id="log" tabindex="0" aria-labelledby="log-title"></pre>
+
+<h2>Queue</h2>
+<ol id="queue"></ol>
+
+<script nonce="__NONCE__">
+"use strict";
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+const words = (state) => state.replaceAll("_", " ");
+let shown = "", followed = null, chosen = null, offset = null, runId = null;
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+async function get(path) {
+  const answer = await fetch(path);
+  if (!answer.ok) throw new Error((await answer.json()).error);
+  return answer.json();
+}
+
+async function post(path, body) {
+  const answer = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Console-Token": TOKEN },
+    body: JSON.stringify(body || {}),
+  });
+  if (!answer.ok) throw new Error((await answer.json()).error);
+  return answer.json();
+}
+
+async function options() {
+  const found = await get("/api/options");
+  const box = $("exams").querySelector("div");
+  box.replaceChildren(...found.exams.map((exam) => {
+    const label = el("label"), input = el("input");
+    input.type = "checkbox"; input.name = "exam"; input.value = exam;
+    label.append(input, " " + exam);
+    return label;
+  }));
+  if (found.catalog_error) {
+    $("start-error").textContent = "The catalog cannot be read: " + found.catalog_error;
+    for (const radio of document.querySelectorAll("[name=kind]")) {
+      radio.disabled = radio.value !== "catalog";
+      radio.checked = radio.value === "catalog";
+    }
+  }
+  showExams();
+}
+
+function kind() { return document.querySelector("[name=kind]:checked").value; }
+function showExams() { $("exams").hidden = kind() === "catalog"; }
+
+for (const radio of document.querySelectorAll("[name=kind]")) radio.addEventListener("change", showExams);
+$("all").addEventListener("click", () => {
+  for (const box of document.querySelectorAll("[name=exam]")) box.checked = true;
+});
+$("start").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.submitter;
+  button.disabled = true;
+  $("start-error").textContent = "";
+  const exams = kind() === "catalog" ? [] :
+    [...document.querySelectorAll("[name=exam]:checked")].map((box) => box.value);
+  try {
+    await post("/api/runs", { kind: kind(), exams, request_id: crypto.randomUUID() });
+  } catch (error) {
+    $("start-error").textContent = error.message;
+  }
+  button.disabled = false;
+});
+$("paused").querySelector("button").addEventListener("click", () =>
+  post("/api/queue/continue").catch((error) => { $("status").textContent = error.message; }));
+
+function follow(attempt, title) {
+  if (followed === attempt) return;
+  followed = attempt;
+  offset = null;
+  $("log").textContent = "";
+  $("log-title").textContent = "Log: " + title;
+}
+
+function stepRow(step) {
+  const title = step.name + (step.exam ? " " + step.exam : "");
+  const last = step.attempts.at(-1);
+  const row = el("tr");
+  const progress = last && last.progress_done !== null
+    ? `${last.progress_done} of ${last.progress_total ?? "?"}` : "";
+  const result = (last && last.headline) || step.summary || "";
+  const cell = el("td");
+  if (last) {
+    const button = el("button", "Show log");
+    button.type = "button";
+    button.setAttribute("aria-label", "Show log of " + title);
+    button.addEventListener("click", () => { chosen = last.id; follow(last.id, title); });
+    cell.append(button);
+  }
+  row.append(el("td", title), el("td", words(step.state), step.state),
+             el("td", progress), el("td", result), cell);
+  return row;
+}
+
+function render(run) {
+  if (!run) {
+    $("run-title").textContent = "No run yet";
+    return;
+  }
+  if (run.id !== runId) { runId = run.id; chosen = null; }
+  $("run-title").textContent = `Run ${run.id}: ${words(run.kind)} ${run.exams.join(", ")}`;
+  $("run-state").textContent = words(run.state) + (run.reason ? `: ${run.reason}` : "") +
+    (run.started_at ? ` (started ${new Date(run.started_at).toLocaleString()})` : "");
+  $("run-state").className = run.state;
+  $("notices").replaceChildren(...run.steps
+    .filter((step) => step.facts.pending && step.facts.pending.length)
+    .map((step) => el("p", `${step.exam}: ${step.facts.pending.length} candidates await your review ` +
+      `(${step.facts.pending.join(", ")})`, "notice")));
+  $("steps").replaceChildren(...run.steps.map(stepRow));
+}
+
+function renderQueue(queue) {
+  $("queue").replaceChildren(...queue.map((run) => {
+    const item = el("li", `Run ${run.id}: ${words(run.kind)} ${run.exams.join(", ")} `);
+    const button = el("button", "Remove");
+    button.type = "button";
+    button.setAttribute("aria-label", "Remove run " + run.id);
+    button.addEventListener("click", () =>
+      post(`/api/runs/${run.id}/cancel`).catch((error) => { $("status").textContent = error.message; }));
+    item.append(button);
+    return item;
+  }));
+  if (!queue.length) $("queue").append(el("li", "Nothing waiting"));
+}
+
+async function readLog() {
+  if (followed === null) return;
+  const attempt = followed;
+  const part = await get(`/api/attempts/${attempt}/log` + (offset === null ? "" : `?from=${offset}`));
+  if (attempt !== followed || !part.text) { if (attempt === followed) offset = part.next; return; }
+  offset = part.next;
+  const log = $("log");
+  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 20;
+  log.textContent = (log.textContent + part.text).slice(-500000);
+  if (atEnd) log.scrollTop = log.scrollHeight;
+}
+
+async function poll() {
+  try {
+    const state = await get("/api/state");
+    const run = state.active || (state.latest ? await get(`/api/runs/${state.latest}`) : null);
+    const snapshot = JSON.stringify([run, state.queue, state.paused, state.orphan]);
+    if (snapshot !== shown) {
+      shown = snapshot;
+      render(run);
+      renderQueue(state.queue);
+      $("paused").hidden = !state.paused;
+      $("paused").querySelector("span").textContent = "Queue paused: " + state.paused;
+      $("orphan").hidden = state.orphan === null;
+      $("orphan").textContent = state.orphan === null ? "" :
+        `A stage from an earlier console is still running (process ${state.orphan}). ` +
+        "Nothing starts until it ends.";
+    }
+    const message = state.active ? `Run ${state.active.id} is running` :
+      run ? `Run ${run.id}: ${words(run.state)}` : "Idle";
+    if ($("status").textContent !== message) $("status").textContent = message;
+    if (run) {
+      const all = run.steps.flatMap((step) =>
+        step.attempts.map((a) => [a.id, step.name + " " + (step.exam || ""), step.state]));
+      const current = all.find((a) => a[2] === "running") || all.at(-1);
+      if (chosen === null && current) follow(current[0], current[1]);
+    }
+    await readLog();
+  } catch (error) {
+    $("status").textContent = "The console does not answer: " + error.message;
+    shown = "";
+  }
+  setTimeout(poll, 1000);
+}
+
+options().catch((error) => { $("start-error").textContent = error.message; });
+renderQueue([]);
+poll();
+</script>
+</body>
+</html>

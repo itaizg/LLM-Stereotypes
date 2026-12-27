@@ -75,6 +75,7 @@ jobs:
       - name: pytest
         run: >-
           pytest -q --ignore=tests/pipeline --ignore=tests/dagster --ignore=tests/crawler
+          --ignore=tests/console
           --cov --cov-report= --cov-fail-under=0
         env:
           COVERAGE_FILE: .coverage.test
@@ -152,7 +153,7 @@ jobs:
       # CI=true makes tests/dagster fail, instead of skipping, if Dagster is
       # somehow not importable. No scheduler, daemon or network is needed.
       - name: pytest (dagster)
-        run: pytest tests/dagster -q --cov --cov-report= --cov-fail-under=0
+        run: pytest tests/dagster tests/console -q --cov --cov-report= --cov-fail-under=0
         env:
           COVERAGE_FILE: .coverage.dagster
 
@@ -164,7 +165,7 @@ jobs:
           if-no-files-found: error
 
       - name: ty (orchestration)
-        run: ty check orchestration tests/dagster
+        run: ty check orchestration tests/dagster tests/console
 
       # Loads the code location against the real catalog: it fails on a broken
       # catalog or an asset that does not build.
