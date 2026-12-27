@@ -47,6 +47,7 @@ def read_exams(masker: output.Masker) -> tuple[str, ...]:
     """Ask the pipeline for its exams. Read-only and unlocked, so it is not a step."""
     try:
         # A fixed argument list: this interpreter and the pipeline, no shell.
+        # nosemgrep: dangerous-subprocess-use-audit
         done = subprocess.run(
             [sys.executable, "-m", "pipeline", "exams"],
             cwd=PROJECT_ROOT,
