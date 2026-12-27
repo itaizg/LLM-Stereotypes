@@ -69,26 +69,26 @@ def test_retry_policy_is_defined_once() -> None:
 
 
 def test_command_and_working_directory(
-    fake_runner: FakeRunner, monkeypatch: pytest.MonkeyPatch
+    fake_runner: FakeRunner,
 ) -> None:
-    monkeypatch.setenv("PIPELINE_PROJECT", "/opt/project")
-
     stage.run_stage(["discover", "--exam", "enem"])
 
     assert fake_runner.commands == [
         (sys.executable, "-m", "pipeline", "discover", "--exam", "enem")
     ]
-    assert fake_runner.cwds == ["/opt/project"]
 
 
-def test_working_directory_defaults_to_this_checkout(
-    fake_runner: FakeRunner, monkeypatch: pytest.MonkeyPatch
+def test_the_environment_cannot_choose_which_code_runs(
+    fake_runner: FakeRunner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.delenv("PIPELINE_PROJECT", raising=False)
+    monkeypatch.setenv("PIPELINE_PROJECT", str(tmp_path))
 
     stage.run_stage(["catalog"])
 
-    assert (Path(fake_runner.cwds[0]) / "pipeline" / "__main__.py").is_file()
+    assert stage.__file__ is not None
+    checkout = Path(stage.__file__).resolve().parents[2]
+    assert fake_runner.cwds == [str(checkout)]
+    assert (checkout / "pipeline" / "__main__.py").is_file()
 
 
 def test_logs_argv_output_lines_and_exit_code(

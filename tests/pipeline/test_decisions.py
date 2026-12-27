@@ -556,12 +556,12 @@ class TestReopen:
         self,
         db: ProbeStore,
         dataset: DatasetBuilder,
-        schema_dsn: str,
+        app_dsn: str,
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         self.approved_then_changed(db, dataset)
-        monkeypatch.setenv("PIPELINE_DSN", schema_dsn)
+        monkeypatch.setenv("PIPELINE_DSN", app_dsn)
         args = [
             "--catalog",
             str(dataset.catalog_path),
@@ -646,13 +646,13 @@ class TestImportCli:
         self,
         db: ProbeStore,
         dataset: DatasetBuilder,
-        schema_dsn: str,
+        app_dsn: str,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         seed(db, OFFICIAL_URL)
-        monkeypatch.setenv("PIPELINE_DSN", schema_dsn)
+        monkeypatch.setenv("PIPELINE_DSN", app_dsn)
         args = [
             "--catalog",
             str(dataset.catalog_path),
@@ -667,7 +667,7 @@ class TestImportCli:
         bad = tmp_path / "bad.json"
         bad.write_text("{}", encoding="utf-8")
         assert pipeline_cli.main(["import-decisions", str(bad), *args]) == 2
-        with probe(schema_dsn) as other:
+        with probe(app_dsn) as other:
             from pipeline.store import write_lock
 
             with write_lock(other):

@@ -117,7 +117,7 @@ class SubprocessLauncher:
             command += ["--config", config]
         out_dir.mkdir(parents=True, exist_ok=True)
         with (out_dir / "console.log").open("ab") as log:
-            popen = subprocess.Popen(
+            popen = subprocess.Popen(  # noqa: S603 - our module, by this Python
                 command,
                 cwd=REPO,
                 env=self._env,

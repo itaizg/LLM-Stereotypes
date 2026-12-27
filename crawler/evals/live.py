@@ -46,7 +46,7 @@ from crawler.runstate import Database, RunState, Services
 from crawler.sample import sample_content
 from crawler.slots import HostSlots
 from crawler.tracing import open_trace
-from pipeline.store import SchemaOutOfDate
+from pipeline.store import OwnerLogin, SchemaOutOfDate
 
 LIVE_SET = Path(__file__).with_name("live_set.yaml")
 PRECISION_TARGET = 0.90
@@ -130,6 +130,9 @@ def main(
     except EvalBusy as error:
         print(f"crawler.evals.live: {error}; nothing was touched", file=sys.stderr)
         return EXIT_BUSY
+    except OwnerLogin as error:
+        print(f"crawler.evals.live: {error}", file=sys.stderr)
+        return EXIT_USAGE
     except SchemaOutOfDate as error:
         print(f"crawler.evals.live: {error}", file=sys.stderr)
         return EXIT_FAILED

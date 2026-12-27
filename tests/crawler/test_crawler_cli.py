@@ -57,9 +57,9 @@ def factory(mode: str = "done") -> cli.Factory:
 
 
 @pytest.fixture
-def env(crawler_dsn: str) -> dict[str, str]:
+def env(app_dsn: str) -> dict[str, str]:
     return {
-        "PIPELINE_DSN": crawler_dsn,
+        "PIPELINE_DSN": app_dsn,
         "ANTHROPIC_API_KEY": SECRET,
         "TAVILY_API_KEY": "tvly-x",
         "USER": "maintainer",
@@ -76,6 +76,19 @@ def run(env: Mapping[str, str], answer: str | None = "y", mode: str = "done") ->
     return cli.main(
         ["run"], env=env, ask=lambda _: answer, factory=factory(mode), now=lambda: NOW
     )
+
+
+@pytest.mark.parametrize("command", [["run"], ["status"]])
+def test_a_login_that_can_drop_tables_is_refused(
+    env: dict[str, str],
+    crawler_dsn: str,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+) -> None:
+    env["PIPELINE_DSN"] = crawler_dsn
+    assert cli.main(command, env=env, ask=lambda _: "y") == cli.EXIT_USAGE
+    assert "use the pipeline_app login" in capsys.readouterr().err
+    assert runs(crawler_dsn) == []
 
 
 def runs(dsn: str) -> list[tuple[Any, ...]]:

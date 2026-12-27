@@ -28,15 +28,15 @@ from pipeline.manifests import (
     replay_ledger,
 )
 from pipeline.store import (
-    OWNER_LOGIN_WARNING,
     ConnectionFailed,
     IntegrityRefusal,
     LockHeld,
+    OwnerLogin,
     PostgresHostLedger,
     SchemaOutOfDate,
     Store,
-    can_change_schema,
     connect,
+    connect_app,
     redact,
     require_schema,
     write_lock,
@@ -204,10 +204,8 @@ def _now() -> str:
 @contextmanager
 def writing() -> Generator[Store]:
     """A connection holding the pipeline write lock for a whole command (R16)."""
-    db = connect(dsn_from_env())
+    db = connect_app(dsn_from_env())
     try:
-        if can_change_schema(db):
-            print(f"warning: {OWNER_LOGIN_WARNING}", file=sys.stderr)
         with write_lock(db):
             yield db
     finally:
@@ -400,7 +398,7 @@ def _origins(args: argparse.Namespace) -> int:
     """Per exam, official and third-party question and key counts (FR-029)."""
     state = replay_ledger(read_ledger(Path(args.ledger)))
     catalog = catalog_view(load_catalog(Path(args.catalog)), state)
-    with connect(dsn_from_env()) as db:
+    with connect_app(dsn_from_env()) as db:
         require_schema(db)
         counts = decisions.origin_counts(db, state, catalog)
     for exam_id in sorted(catalog.exams):
@@ -465,7 +463,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     handler = HANDLERS.get(args.command, _not_implemented)
     try:
         return handler(args)
-    except UsageError as error:
+    except (UsageError, OwnerLogin) as error:
         print(f"usage: {error}", file=sys.stderr)
         return EXIT_USAGE
     except (IntegrityRefusal, bucket.BucketError) as error:
