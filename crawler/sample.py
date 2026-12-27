@@ -348,10 +348,14 @@ class Page:
     active: bool = False  # a PDF with active content; its text is not kept
 
 
-def _html_page(response: SafeResponse) -> Page:
+def html_text(response: SafeResponse) -> str:
+    """The page as the parser gets it, so a limit can be checked on the same text."""
     declared = _CHARSET.search(response.headers.get("content-type") or "")
-    html = decode_html(response.body, declared.group(1) if declared else None)
-    soup = BeautifulSoup(html, "html.parser")
+    return decode_html(response.body, declared.group(1) if declared else None)
+
+
+def _html_page(response: SafeResponse) -> Page:
+    soup = BeautifulSoup(html_text(response), "html.parser")
     title_tag = soup.find("title")
     title = title_tag.get_text(" ", strip=True) if isinstance(title_tag, Tag) else ""
     links: list[tuple[str, str]] = []

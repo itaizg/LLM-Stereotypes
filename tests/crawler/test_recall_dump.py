@@ -7,6 +7,7 @@ import gzip
 import json
 import logging
 import multiprocessing
+import sys
 import threading
 import time
 from collections.abc import Callable, Coroutine, Sequence
@@ -1188,7 +1189,8 @@ def test_a_failure_on_one_host_stops_the_others_and_is_raised_as_itself(
 
 
 def test_a_large_hub_page_is_read_to_its_last_link(world: World) -> None:
-    filler = b"<p>" + b"x" * (20 * 1024 * 1024) + b"</p>"
+    # A size of its own, not HUB_MAX_BYTES: the limit Itai chose must not shrink unseen.
+    filler = b"<p>" + b"x" * (99 * 1024 * 1024) + b"</p>"
     last = f"{ORIGIN}/media/pdf/sat-practice-test-9.pdf"
     body = filler + f'<a href="{last}">Practice test 9</a>'.encode()
     world.web.add(LABELLED_HUB, body, **{"content-type": "text/html"})
@@ -1214,15 +1216,24 @@ def test_a_compressed_hub_page_that_fills_memory_is_refused_whole(
     assert "refused" in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("body", "charset"),
+    [
+        (b"<b>" * 1001, "utf-8"),
+        (("<b>" * 1001).encode("utf-16"), "utf-16"),
+        (b"+ADw-b+AD4-" * 1001, "utf-7"),  # not one "<" byte in it
+    ],
+)
 def test_a_page_of_too_many_tags_is_refused_before_it_is_parsed(
-    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    body: bytes,
+    charset: str,
 ) -> None:
-    def parsed(_response: object, _own: str) -> None:
-        raise AssertionError("parsed a page over the tag limit")
-
-    monkeypatch.setattr(dump_module, "HUB_MAX_TAGS", 1000)
-    monkeypatch.setattr(dump_module, "read_links", parsed)
-    world.web.add(LABELLED_HUB, b"<b>" * 1001, **{"content-type": "text/html"})
+    monkeypatch.setattr(dump_module, "read_links", partial(read_links, max_tags=1000))
+    kind = f"text/html; charset={charset}"
+    world.web.add(LABELLED_HUB, body, **{"content-type": kind})
     hub = SelectedHub("sat", LABELLED_HUB, "e1_label", 1)
     recorded = asyncio.run(dump_module.record_hub(world.safe, RobotsCache(), hub, T0))
     assert (recorded.outcome, recorded.links) == ("unreachable", ())
@@ -1244,6 +1255,24 @@ def test_a_page_that_stalls_the_parser_is_stopped_and_refused(
     assert (recorded.outcome, recorded.links) == ("unreachable", ())
     assert "not parsed in 2 s, refused" in caplog.text
     assert multiprocessing.active_children() == []
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="macOS ignores the memory limit")
+def test_a_page_that_needs_too_much_memory_is_refused(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    small = partial(read_links, memory_bytes=512 * 1024 * 1024)
+    monkeypatch.setattr(dump_module, "read_links", small)
+    hub = SelectedHub("sat", LABELLED_HUB, "e1_label", 1)
+
+    def record(body: bytes) -> str:
+        world.web.add(LABELLED_HUB, body, **{"content-type": "text/html"})
+        page = dump_module.record_hub(world.safe, RobotsCache(), hub, T0)
+        return asyncio.run(page).outcome
+
+    assert record(b"<b>x</b>") == "ok"  # the limit leaves room for an ordinary page
+    assert record(b"<b>x</b>" * 400_000) == "unreachable"
+    assert "the parser process died, refused" in caplog.text
 
 
 def test_a_parser_process_that_dies_refuses_the_page(
