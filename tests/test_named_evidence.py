@@ -16,6 +16,7 @@ REPO = Path(__file__).resolve().parent.parent
 DOCUMENTS = (
     "docs/security.md",
     "specs/005-crawler-search-recall/plan.md",
+    "specs/006-e0-validator-recall/plan.md",
     "specs/007-llm-judge-search-recall/plan.md",
 )
 NAMED = re.compile(r"`(?:[\w./]*/)?(test_\w+(?:\.py)?)`")
