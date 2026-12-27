@@ -13,13 +13,14 @@ HOSTILE = "x'; DROP TABLE runs;-- <script>alert(1)</script>"
 
 
 def add(store: storage.Store, request_id: str | None = None) -> int:
-    return store.add_run(
+    run_id, _ = store.add_run(
         "acquisition",
         ("sat",),
         [("discover", "sat"), ("fetch", "sat")],
         request_id=request_id,
         at=NOW,
     )
+    return run_id
 
 
 def test_a_run_and_its_steps_survive_reopening(home: Path) -> None:

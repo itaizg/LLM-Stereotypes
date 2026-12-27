@@ -28,6 +28,8 @@ class Refused(Exception):
 class _Output:
     out: deque[str] = field(default_factory=lambda: deque(maxlen=KEPT_LINES))
     err: deque[str] = field(default_factory=lambda: deque(maxlen=KEPT_LINES))
+    # Collected as they arrive: the bounded lines above may drop the first ones.
+    pending: list[str] = field(default_factory=list)
 
 
 class Engine:
@@ -48,6 +50,7 @@ class Engine:
         self._stopping = threading.Event()
         self._running: Running | None = None
         self.paused: str | None = None
+        self.history_error: str | None = None
         self._recover()
 
     def _now(self) -> str:
@@ -88,16 +91,17 @@ class Engine:
         if found := self._store.find_request(request_id):
             return found, False
         chosen = self._checked(kind, exams)
-        run_id = self._store.add_run(
+        run_id, created = self._store.add_run(
             kind,
             chosen,
             kinds.steps_for(kind, chosen),
             request_id=request_id,
             at=self._now(),
         )
-        log.info("run %d queued: %s %s", run_id, kind, " ".join(chosen))
-        self._wake.set()
-        return run_id, True
+        if created:
+            log.info("run %d queued: %s %s", run_id, kind, " ".join(chosen))
+            self._wake.set()
+        return run_id, created
 
     def _checked(self, kind: str, exams: Sequence[str]) -> tuple[str, ...]:
         if kind not in kinds.KINDS:
@@ -150,6 +154,9 @@ class Engine:
         """Take the first queued run through all its steps; False if none can start."""
         if self.paused or self._stopping.is_set() or self.orphan_pid() is not None:
             return False
+        # One engine, between runs: a run still marked running lost its record.
+        for left in self._store.running():
+            self._abandon(left)
         queued = self._store.queued()
         if not queued:
             return False
@@ -160,8 +167,31 @@ class Engine:
             )
             log.warning("run %d not started: %s", run.id, reason)
         elif self._store.set_run_state(run.id, "queued", "running", at=self._now()):
-            self._execute(run)
+            try:
+                self._execute(run)
+            except Exception as error:  # whatever it was, the run must not stay open
+                log.exception("run %d stopped by an error", run.id)
+                self._pause(error)
+                self._abandon(run)
         return True
+
+    def _abandon(self, run: Run) -> None:
+        """Close a run that an error cut short; retried later if this fails too."""
+        reason = self.paused or "an error stopped the run"
+        try:
+            for step in self._store.steps(run.id):
+                for attempt in self._store.attempts(step.id):
+                    if attempt.ended_at is None:
+                        self._store.finish_attempt(
+                            attempt.id, "finished", at=self._now(), headline=reason
+                        )
+                self._store.set_step_state(step.id, "running", "failed")
+                self._store.set_step_state(step.id, "waiting", "not_run")
+            self._store.set_run_state(
+                run.id, "running", "failed", at=self._now(), reason=reason
+            )
+        except (OSError, StoreError) as error:
+            self._pause(error)
 
     def _recheck(self, run: Run) -> str:
         if not run.exams:
@@ -177,7 +207,8 @@ class Engine:
         log.info("run %d: starting, %d steps to do", run.id, len(steps))
         failed: set[str | None] = set()
         for number, step in enumerate(steps, start=1):
-            if self._stopping.is_set():
+            # Paused here means output could not be recorded: run nothing more.
+            if self._stopping.is_set() or self.paused:
                 break
             if step.exam in failed:
                 self._store.set_step_state(step.id, "waiting", "not_run")
@@ -210,6 +241,8 @@ class Engine:
 
         def on_line(stream: str, line: str) -> None:
             (lines.out if stream == "out" else lines.err).append(line)
+            if stream == "out":
+                lines.pending += output.pending_ids([line])
             if stream == "err" and (found := output.progress(line)):
                 self._store.set_progress(attempt_id, *found)
 
@@ -262,11 +295,7 @@ class Engine:
             return state
         summary = output.summary_line(list(lines.out), step.name)
         state = policy.step_state(step.name, code, summary)
-        facts = (
-            {"pending": output.pending_ids(list(lines.out))}
-            if step.name == "candidates"
-            else None
-        )
+        facts = {"pending": lines.pending} if step.name == "candidates" else None
         headline = output.headline(list(lines.err)) if state == "failed" else ""
         self._store.finish_attempt(
             attempt_id,
@@ -283,4 +312,5 @@ class Engine:
 
     def _pause(self, error: object) -> None:
         self.paused = f"history or log could not be written: {error}"
+        self.history_error = self.paused
         log.error("queue paused: %s", self.paused)

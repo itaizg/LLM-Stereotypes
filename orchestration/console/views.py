@@ -44,6 +44,7 @@ def state_view(store: Store, engine: Engine) -> dict[str, object]:
             for run in store.queued()
         ],
         "paused": engine.paused,
+        "history_error": engine.history_error,
         "orphan": engine.orphan_pid(),
         "latest": store.latest_run_id(),
     }
@@ -64,12 +65,17 @@ def log_view(home: Path, log_file: str, start: int | None) -> dict[str, object]:
     size = path.stat().st_size
     offset = max(size - LOG_CHUNK, 0) if start is None else min(max(start, 0), size)
     with path.open("rb") as handle:
+        if start is not None and offset:
+            # An offset inside a line moves on to the next one.
+            handle.seek(offset - 1)
+            if handle.read(1) != b"\n":
+                if not handle.readline().endswith(b"\n"):
+                    return {"text": "", "next": offset}
+                offset = handle.tell()
         handle.seek(offset)
         data = handle.read(LOG_CHUNK)
     if start is None and offset:
         skipped = data.find(b"\n") + 1
         data, offset = data[skipped:], offset + skipped
-    end = data.rfind(b"\n") + 1
-    if not end and len(data) == LOG_CHUNK:
-        end = len(data)  # one line longer than a chunk
+    end = data.rfind(b"\n") + 1  # no log line is longer than a chunk
     return {"text": data[:end].decode("utf-8", "replace"), "next": offset + end}

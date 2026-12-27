@@ -199,7 +199,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/runs":
             run_id, created = engine.start_run(*_start_fields(body))
             status = HTTPStatus.CREATED if created else HTTPStatus.OK
-            self._json(status, {"id": run_id})
+            store = self.app.store
+            run = store.run(run_id)
+            assert run is not None
+            self._json(status, views.run_view(store, run))
         elif match := re.fullmatch(f"/api/runs/{_ID}/cancel", self.path):
             if not engine.cancel_queued(int(match[1])):
                 raise _Bad(HTTPStatus.CONFLICT, "only a waiting run can be removed")

@@ -179,8 +179,8 @@ class Store:
         *,
         request_id: str | None,
         at: str,
-    ) -> int:
-        """Save a queued run with its steps; a repeated request returns the first."""
+    ) -> tuple[int, bool]:
+        """Save a queued run with its steps; ``(id, False)`` for a repeated request."""
         with self.session() as db:
             db.execute("BEGIN IMMEDIATE")
             if request_id is not None:
@@ -188,7 +188,7 @@ class Store:
                     "SELECT id FROM runs WHERE request_id = ?", (request_id,)
                 ).fetchone()
                 if found:
-                    return found["id"]
+                    return found["id"], False
             cursor = db.execute(
                 "INSERT INTO runs (kind, exams, state, request_id, created_at)"
                 " VALUES (?, ?, 'queued', ?, ?)",
@@ -201,7 +201,7 @@ class Store:
                 " VALUES (?, ?, ?, ?, 'waiting')",
                 [(run_id, at_, name, exam) for at_, (name, exam) in enumerate(steps)],
             )
-        return run_id
+        return run_id, True
 
     def run(self, run_id: int) -> Run | None:
         with self.session() as db:
@@ -229,11 +229,14 @@ class Store:
         return self._runs("running")
 
     def latest_run_id(self) -> int | None:
-        """The run that started last, for the page to show after it ends."""
+        """The run that started or ended last, for the page to show afterwards.
+
+        A run removed or refused before it started has an end and no start.
+        """
         with self.session() as db:
             row = db.execute(
-                "SELECT id FROM runs WHERE started_at IS NOT NULL"
-                " ORDER BY started_at DESC, id DESC LIMIT 1"
+                "SELECT id FROM runs WHERE COALESCE(ended_at, started_at) IS NOT NULL"
+                " ORDER BY COALESCE(ended_at, started_at) DESC, id DESC LIMIT 1"
             ).fetchone()
         return row["id"] if row else None
 
@@ -328,7 +331,7 @@ class Store:
                     at,
                     exit_code,
                     headline or None,
-                    ended_by != "interrupted",
+                    ended_by not in ("interrupted", "console_lost"),
                     attempt_id,
                 ),
             )

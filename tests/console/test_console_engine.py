@@ -130,12 +130,13 @@ def test_after_a_restart_the_queue_waits_and_the_cut_run_is_interrupted(
 ) -> None:
     store = Store(home)
     two = [("fetch", "enem"), ("fetch", "sat")]
-    cut = store.add_run("fetch", EXAMS, two, request_id="a", at="t")
+    cut, _ = store.add_run("fetch", EXAMS, two, request_id="a", at="t")
     store.set_run_state(cut, "queued", "running", at="t")
     step = store.steps(cut)[0]
     store.set_step_state(step.id, "waiting", "running")
     store.add_attempt(step.id, "logs/1/0-catalog-1.log", at="t")
-    waiting = store.add_run("catalog", (), [("catalog", None)], request_id="b", at="t")
+    one = [("catalog", None)]
+    waiting, _ = store.add_run("catalog", (), one, request_id="b", at="t")
 
     engine = Engine(Store(home), launcher, clock, home, lambda: EXAMS)
 
@@ -210,17 +211,73 @@ def test_a_shutdown_stops_the_stage_and_marks_the_run_interrupted(
 
 
 def test_history_that_cannot_be_written_stops_the_stage_and_pauses(
-    engine: Engine, launcher: FakeLauncher, monkeypatch: pytest.MonkeyPatch
+    engine: Engine, launcher: FakeLauncher, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     launcher.scripts[tuple(kinds.command("catalog", None))] = Script(hang=True)
-    engine.start_run("catalog", [], "a")
+    run_id, _ = engine.start_run("catalog", [], "a")
 
     def broken(*_: object) -> None:
         raise StoreError("database or disk is full")
 
     monkeypatch.setattr(Store, "set_attempt_pid", broken)
 
-    with pytest.raises(StoreError):
-        engine.run_next()
+    assert engine.run_next()
 
     assert launcher.processes[0].stopped
+    assert state_of(home, run_id) == "failed"
+    assert step_states(home, run_id) == ["failed"]
+    assert engine.history_error is not None and "full" in engine.history_error
+
+
+def test_nothing_more_runs_once_output_cannot_be_recorded(
+    engine: Engine, launcher: FakeLauncher, home: Path
+) -> None:
+    launcher.scripts[tuple(kinds.command("fetch", "enem"))] = Script(
+        hang=True, log_error="disk full"
+    )
+    run_id, _ = engine.start_run("fetch", ["enem", "sat"], "a")
+
+    drain(engine)
+
+    assert names(launcher) == ["fetch enem"]
+    assert step_states(home, run_id) == ["failed", "not_run"]
+    assert state_of(home, run_id) == "failed"
+
+
+def test_a_stage_that_cannot_start_closes_the_run(
+    engine: Engine, launcher: FakeLauncher, home: Path
+) -> None:
+    def refuse(_: tuple[str, ...]) -> None:
+        raise OSError("no more processes")
+
+    launcher.on_start = refuse
+    run_id, _ = engine.start_run("fetch", ["enem", "sat"], "a")
+
+    assert engine.run_next()
+
+    assert step_states(home, run_id) == ["failed", "not_run"]
+    assert state_of(home, run_id) == "failed"
+    attempt = Store(home).attempts(Store(home).steps(run_id)[0].id)[0]
+    assert attempt.ended_at is not None
+
+
+def test_a_removed_run_stays_in_view(engine: Engine, home: Path) -> None:
+    run_id, _ = engine.start_run("catalog", [], "a")
+    engine.cancel_queued(run_id)
+
+    assert Store(home).latest_run_id() == run_id
+
+
+def test_every_candidate_is_kept_however_long_the_output(
+    engine: Engine, launcher: FakeLauncher, home: Path
+) -> None:
+    found = [f"candidate src_{n} exam=sat domain=a.org" for n in range(10_050)]
+    launcher.scripts[tuple(kinds.command("candidates", "sat"))] = Script(
+        out=tuple(found)
+    )
+    run_id, _ = engine.start_run("acquisition", ["sat"], "a")
+
+    drain(engine)
+
+    pending = Store(home).steps(run_id)[1].facts["pending"]
+    assert isinstance(pending, list) and len(pending) == 10_050

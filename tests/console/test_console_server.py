@@ -188,6 +188,7 @@ def test_the_state_run_and_log_of_a_finished_run(
     _, _, rest = ask(server, f"/api/attempts/{attempt}/log?from={part['next']}")
 
     assert state["active"] is None
+    assert state["history_error"] is None
     assert run["state"] == "succeeded"
     assert HOSTILE in part["text"]
     assert rest == {"text": "", "next": part["next"]}
@@ -206,7 +207,8 @@ def test_a_printed_line_is_served_within_a_second(
     server: ConsoleServer, home: Path
 ) -> None:
     store = server.store
-    run_id = store.add_run("catalog", (), [("catalog", None)], request_id=None, at="t")
+    one = [("catalog", None)]
+    run_id, _ = store.add_run("catalog", (), one, request_id=None, at="t")
     step = store.steps(run_id)[0]
     attempt = store.add_attempt(step.id, "logs/1/a.log", at="t")
     runner = process.SubprocessLauncher(home / "step.lock", output.Masker(()))
@@ -225,3 +227,18 @@ def test_a_printed_line_is_served_within_a_second(
         assert time.monotonic() - began < 1
     finally:
         running.stop()
+
+
+def test_a_start_answers_with_the_run(server: ConsoleServer) -> None:
+    status, body = post(server, "/api/runs", START)
+
+    assert status == 201
+    assert (body["state"], body["steps"][0]["name"]) == ("queued", "fetch")
+
+
+def test_an_offset_inside_a_line_moves_to_the_next(home: Path) -> None:
+    (home / "logs").mkdir(parents=True)
+    (home / "logs/a.log").write_text("first\nsecond\n")
+
+    assert views.log_view(home, "logs/a.log", 2) == {"text": "second\n", "next": 13}
+    assert views.log_view(home, "logs/a.log", 6) == {"text": "second\n", "next": 13}
