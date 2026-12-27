@@ -52,6 +52,9 @@ MAX_SLOT_AHEAD_S = 600.0
 EVAL_SCHEMA = "crawler_eval"
 EVAL_LOCK = "crawler_eval"
 
+# Held for the whole of a crawl, so that there is one at a time and `migrate` sees it.
+RUN_LOCK = "crawler.run"
+
 # One fixed advisory-lock key for the whole pipeline (research R16).
 _LOCK_KEY = 0x706970656C696E65  # "pipeline" in ASCII; fits a signed bigint
 
@@ -183,7 +186,9 @@ def empty_schema(db: Store, schema: str) -> None:
     """Drop every table in ``schema`` (their views and sequences go with them).
 
     The schema itself stays: dropping and recreating it would need the right to create
-    schemas, which the eval login does not have.
+    schemas, which the eval login does not have. The schema files make nothing that
+    outlives its table, so anything left (a view, a function, a type) came from
+    elsewhere and could change what the next eval does: it is refused, not cleaned up.
     """
     tables = db.all("SELECT tablename FROM pg_tables WHERE schemaname = %s", (schema,))
     with db.transaction():
@@ -193,6 +198,18 @@ def empty_schema(db: Store, schema: str) -> None:
                     sql.Identifier(schema, table)
                 )
             )
+    left = db.all(
+        "SELECT pg_describe_object(classid, objid, objsubid) FROM pg_depend "
+        "WHERE refclassid = 'pg_namespace'::regclass "
+        "AND refobjid = to_regnamespace(quote_ident(%s)) ORDER BY 1",
+        (schema,),
+    )
+    if left:
+        raise SchemaOutOfDate(
+            f"the {schema} schema holds something no eval made "
+            f"({', '.join(name for (name,) in left)}): set PIPELINE_ADMIN_DSN and run "
+            "`python -m pipeline migrate`, which recreates it"
+        )
 
 
 def schema_version(db: Store) -> int:

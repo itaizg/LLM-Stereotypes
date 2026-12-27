@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Generator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import LiteralString
 
 import psycopg
 import pytest
@@ -23,6 +24,7 @@ from pipeline import access
 from pipeline.access import APP_LOGIN, EVAL_LOGIN, migrate
 from pipeline.store import (
     EVAL_LOCK,
+    RUN_LOCK,
     IntegrityRefusal,
     LockHeld,
     OwnerLogin,
@@ -91,6 +93,7 @@ def test_the_app_login_writes_rows_but_never_tables(migrated: Logins) -> None:
             "TRUNCATE questions",
             "ALTER TABLE questions ADD COLUMN x int",
             "CREATE TABLE evil (x int)",
+            "CREATE TEMP TABLE questions (x int)",
             "DROP SCHEMA crawler_eval CASCADE",
             "UPDATE schema_version SET version = 0",
         ):
@@ -131,6 +134,7 @@ def test_the_eval_login_reaches_only_its_schema_and_the_request_times(
             "DROP TABLE public.questions",
             "CREATE TABLE public.evil (x int)",
             "CREATE SCHEMA evil",
+            "CREATE TEMP TABLE host_requests (x int)",
         ):
             with pytest.raises(DENIED):
                 db.run(statement)
@@ -193,6 +197,39 @@ def test_migrate_waits_for_no_running_eval(migrated: Logins) -> None:
         assert running.try_lock(EVAL_LOCK)
         with pytest.raises(LockHeld, match="an eval is running"):
             migrate(db)
+
+
+def test_migrate_waits_for_no_running_crawl(migrated: Logins) -> None:
+    with connect(migrated.app) as running, connect(migrated.owner) as db:
+        assert running.try_lock(RUN_LOCK)
+        with pytest.raises(LockHeld, match="a crawl is running"):
+            migrate(db)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "CREATE VIEW crawler_eval.exams AS SELECT 1 AS x",
+        "CREATE SEQUENCE crawler_eval.leftover",
+        "CREATE TYPE crawler_eval.leftover AS ENUM ('a')",
+        "CREATE FUNCTION crawler_eval.leftover() RETURNS int LANGUAGE sql "
+        "AS 'SELECT 1'",
+    ],
+)
+def test_an_eval_refuses_what_another_left_until_migrated(
+    migrated: Logins, statement: LiteralString
+) -> None:
+    with connect(migrated.eval) as db:
+        db.run(statement)
+    with (
+        pytest.raises(SchemaOutOfDate, match=r"exams|leftover"),
+        isolated_eval(migrated.eval),
+    ):
+        pass
+    with connect(migrated.owner) as db:
+        migrate(db)
+    with isolated_eval(migrated.eval) as store:
+        assert store.db.run("DELETE FROM exams") == 0
 
 
 def test_an_empty_database_is_refused_until_migrated(

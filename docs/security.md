@@ -55,13 +55,16 @@ behind it: what an injected query could still do depends on who runs it.
 | Login | Variable | Used by | May |
 |---|---|---|---|
 | `pipeline` (owner) | `PIPELINE_ADMIN_DSN` | `python -m pipeline migrate` only | everything in the pipeline database |
-| `pipeline_app` | `PIPELINE_DSN` | the pipeline and the crawler | read and write rows; not create, alter, truncate or drop a table |
+| `pipeline_app` | `PIPELINE_DSN` | the pipeline and the crawler | read and write rows; not create (even a temporary one), alter, truncate or drop a table |
 | `pipeline_eval` | `PIPELINE_EVAL_DSN` | `crawler eval dump`, `crawler.evals.live` | use the scratch schema `crawler_eval`; read and write the shared request times (`host_requests`); nothing else |
 
 `pipeline/grants.sql` is the whole list of rights, set again by every `migrate`. Only
 `migrate` changes the schema: any other command that finds it missing or old stops and
 says to run it. A command whose `PIPELINE_DSN` or `PIPELINE_EVAL_DSN` could still create or
 drop tables in the real schema stops before it reads or writes anything.
+
+An eval drops the tables of the one before it. If anything else is left in `crawler_eval`,
+it stops and asks for `migrate`, which recreates that schema.
 
 `pipeline_app` can still delete and change rows, because the pipeline does.
 
