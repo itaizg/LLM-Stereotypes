@@ -65,3 +65,17 @@ def test_damage_in_the_middle_is_still_refused(tmp_path: Path) -> None:
 
     with pytest.raises(LedgerError):
         _append(path)
+
+
+def test_a_parseable_last_line_that_is_not_an_event_is_refused_and_kept(
+    tmp_path: Path,
+) -> None:
+    """A torn write is never valid JSON, so this is someone's edit: do not delete it."""
+    path = _ledger(tmp_path)
+    path.write_bytes(path.read_bytes() + b'{"seq":3,"note":"by hand"}')
+    before = path.read_bytes()
+
+    with pytest.raises(LedgerError):
+        _append(path)
+
+    assert path.read_bytes().startswith(before)
