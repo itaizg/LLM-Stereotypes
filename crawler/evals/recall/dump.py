@@ -51,7 +51,6 @@ import yaml
 from crawler.config import (
     CC_MAX_REQUESTS_PER_RUN,
     HUB_MAX_BYTES,
-    HUB_MAX_TAGS,
     HUB_PARALLEL_BYTES,
     HUB_TIMEOUT_S,
     REJECTED_SAMPLE_SIZE,
@@ -708,8 +707,8 @@ async def record_hub(
 
     The page is read whole: E2 scores its links as the page's full yield, so a cut page
     would look like missed files. A page that does not finish in ``HUB_TIMEOUT_S`` or
-    passes ``HUB_MAX_BYTES`` or ``HUB_MAX_TAGS`` is ``unreachable``, never a partial
-    ``ok``. So is one that can't be parsed in time (``read_links``).
+    passes ``HUB_MAX_BYTES`` is ``unreachable``, never a partial ``ok``. So is one that
+    passes a limit of ``read_links``: tags, parsing time or memory.
 
     Hosts are read in parallel, so the limits of one page do not bound the run. A page
     over ``HUB_PARALLEL_BYTES`` is dropped and read again in its ``turns.large``, which
@@ -788,9 +787,6 @@ async def _read_hub(
             return result("unreachable", status)  # no page to read links from
         if response.truncated:
             raise _TooLong(status)
-        if (tags := response.body.count(b"<")) > HUB_MAX_TAGS:
-            log.warning("hub %s: %d tags, refused", clean, tags)
-            return result("unreachable", status)
         async with turns.parsing:
             try:
                 links = await asyncio.to_thread(read_links, response, hub.url)

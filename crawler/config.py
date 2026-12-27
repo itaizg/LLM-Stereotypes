@@ -69,6 +69,9 @@ HUB_MAX_TAGS = 6_000_000
 # (measured 2026-12-26, on a machine that was also doing other work).
 HUB_PARSE_BASE_S = 30.0
 HUB_PARSE_S_PER_MB = 3.0
+# Room over the 4.3 GB above. Linux enforces it; macOS does not, so there HUB_MAX_TAGS
+# and the time limit are what bound a page.
+HUB_PARSE_MEMORY_BYTES = 8 * 1024**3
 SAMPLE_RETRIES = 1
 TERMS_TIMEOUT_S = 10.0
 TERMS_RETRIES = 1
