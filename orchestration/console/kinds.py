@@ -43,7 +43,7 @@ def parse_exams(stdout: str) -> tuple[str, ...]:
     return tuple(ids)
 
 
-def read_exams() -> tuple[str, ...]:
+def read_exams(masker: output.Masker) -> tuple[str, ...]:
     """Ask the pipeline for its exams. Read-only and unlocked, so it is not a step."""
     try:
         # A fixed argument list: this interpreter and the pipeline, no shell.
@@ -59,5 +59,6 @@ def read_exams() -> tuple[str, ...]:
     except (OSError, subprocess.TimeoutExpired) as error:
         raise CatalogError(f"the exam list could not be read: {error}") from None
     if done.returncode != 0:
-        raise CatalogError(output.headline(done.stderr.splitlines()) or "unreadable")
-    return parse_exams(done.stdout)
+        reason = output.headline(masker.mask(done.stderr).splitlines())
+        raise CatalogError(reason or "unreadable")
+    return parse_exams(masker.mask(done.stdout))

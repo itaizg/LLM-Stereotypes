@@ -20,7 +20,10 @@ from orchestration.console.output import Masker
 
 log = logging.getLogger(__name__)
 
-CHUNK = 64 * 1024
+# Characters in one log line; at most 64 KB once encoded.
+CHUNK = 16 * 1024
+# A line is masked whole, so no secret is cut in two. A longer one is left out.
+MAX_LINE = 1024 * 1024
 GRACE_S = 10.0
 # The folder ``python -m`` imports from decides which code runs (constitution,
 # Program execution), so it comes from this file's own path.
@@ -71,39 +74,30 @@ class Launcher(Protocol):
 
 
 def split_lines(stream: IO[bytes], masker: Masker) -> Iterator[str]:
-    """Masked lines of at most about ``CHUNK`` bytes.
-
-    A longer line is split, and its last characters are held back and joined to the
-    next piece, so a secret cannot slip through on a cut.
-    """
-    held = ""
-    hold = masker.longest
-    while raw := stream.readline(CHUNK):
-        text = masker.mask(held + raw.decode("utf-8", "replace"))
-        if raw.endswith(b"\n"):
-            held = ""
-            yield text.rstrip("\r\n")
-        else:
-            cut = max(len(text) - hold, 0)
-            held = text[cut:]
-            if cut:
-                yield text[:cut]
-    if held:
-        yield masker.mask(held)
+    """Masked lines of at most ``CHUNK`` characters."""
+    while raw := stream.readline(MAX_LINE):
+        if len(raw) == MAX_LINE and not raw.endswith(b"\n"):
+            while (rest := stream.readline(MAX_LINE)) and not rest.endswith(b"\n"):
+                pass
+            yield f"[a line of more than {MAX_LINE} bytes was left out]"
+            continue
+        text = masker.mask(raw.decode("utf-8", "replace")).rstrip("\r\n")
+        for start in range(0, len(text) or 1, CHUNK):
+            yield text[start : start + CHUNK]
 
 
 class _Process:
     def __init__(
         self,
         popen: subprocess.Popen[bytes],
-        log_file: Path,
+        log_handle: IO[str],
         masker: Masker,
         on_line: OnLine,
         grace_s: float,
     ) -> None:
         self._popen = popen
         self._grace_s = grace_s
-        self._log = log_file.open("a", encoding="utf-8")
+        self._log = log_handle
         self._write = threading.Lock()
         self.log_error: str | None = None
         self._readers = [
@@ -188,10 +182,16 @@ class SubprocessLauncher:
         if (interpreter, flag) != (sys.executable, "-m"):
             raise ValueError("only python -m commands are started")
         log_file.parent.mkdir(parents=True, exist_ok=True)
-        with self._mutex:
-            popen = self._spawn(module, args)
-            self._child = popen
-        return _Process(popen, log_file, self._masker, on_line, self._grace_s)
+        # Opened first: a command must not start if its output cannot be kept.
+        handle = log_file.open("a", encoding="utf-8")
+        try:
+            with self._mutex:
+                popen = self._spawn(module, args)
+                self._child = popen
+        except BaseException:
+            handle.close()
+            raise
+        return _Process(popen, handle, self._masker, on_line, self._grace_s)
 
     def _spawn(self, module: str, args: Sequence[str]) -> subprocess.Popen[bytes]:
         lock = self._open_lock()

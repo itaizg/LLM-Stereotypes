@@ -13,6 +13,7 @@ import signal
 import sys
 import threading
 from collections.abc import Mapping
+from functools import partial
 from pathlib import Path
 
 from orchestration.console import kinds, output
@@ -71,7 +72,8 @@ def run(env: Mapping[str, str], port: int) -> int:
             return 1
         _log_to(home, masker)
         launcher = SubprocessLauncher(home / "step.lock", masker)
-        engine = Engine(store, launcher, SystemClock(), home, kinds.read_exams)
+        exams = partial(kinds.read_exams, masker)
+        engine = Engine(store, launcher, SystemClock(), home, exams)
         try:
             server = ConsoleServer(port, store, engine, home)
         except OSError as error:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import signal
 import subprocess
@@ -72,7 +73,7 @@ def test_a_secret_split_by_a_long_line_is_still_masked(tmp_path: Path) -> None:
     masker = output.Masker(("sk-planted-secret",))
     text = "x" * (process.CHUNK - 5) + "sk-planted-secret" + "y" * 10 + "\n"
 
-    lines = list(process.split_lines(__import__("io").BytesIO(text.encode()), masker))
+    lines = list(process.split_lines(io.BytesIO(text.encode()), masker))
 
     assert "sk-planted-secret" not in "".join(lines)
     assert "sk-pl" not in "".join(lines)
@@ -157,3 +158,39 @@ def test_a_log_that_cannot_be_written_is_reported(tmp_path: Path) -> None:
 
     assert running.wait(20) == 0
     assert running.log_error == "disk full"
+
+
+@pytest.mark.parametrize(
+    ("secrets", "text"),
+    [
+        ((), "x" * (process.CHUNK - 20) + "://u:hunter2-pass@host/db"),
+        (("abcdef-secret", "abcdef"), "x" * (process.CHUNK - 8) + "abcdef-secret"),
+    ],
+)
+def test_a_long_line_never_cuts_a_secret_in_two(
+    secrets: tuple[str, ...], text: str
+) -> None:
+    lines = list(process.split_lines(io.BytesIO(text.encode()), output.Masker(secrets)))
+
+    assert "hunter" not in "".join(lines)
+    assert "secret" not in "".join(lines)
+    assert all(len(line) <= process.CHUNK for line in lines)
+
+
+def test_a_line_too_long_to_mask_is_left_out() -> None:
+    stream = io.BytesIO(b"s" * (process.MAX_LINE + 10) + b"\nafter\n")
+
+    lines = list(process.split_lines(stream, output.Masker(())))
+
+    assert lines[1:] == ["after"]
+    assert "left out" in lines[0]
+
+
+def test_nothing_starts_when_the_log_cannot_be_opened(tmp_path: Path) -> None:
+    runner = process.SubprocessLauncher(tmp_path / "step.lock", output.Masker(()))
+    (tmp_path / "a.log").mkdir()
+
+    with pytest.raises(OSError):
+        runner.start(argv("--sleep", "30"), tmp_path / "a.log", lambda *_: None)
+
+    assert runner.orphan_pid() is None

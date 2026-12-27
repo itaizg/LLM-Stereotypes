@@ -65,7 +65,9 @@ catalog and ledger, and everything a stage prints.
 
 Not covered: any program running as you on this machine can read the page, its token and
 the history folder. Masking knows only the values it finds in the environment, plus
-passwords inside addresses.
+passwords inside addresses; a value shorter than four characters is left alone, because
+replacing it would garble every log. Output is masked a whole line at a time, and a line
+over 1 MB is left out.
 
 ## Database logins
 

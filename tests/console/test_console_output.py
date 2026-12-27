@@ -77,3 +77,10 @@ def test_the_headline_prefers_a_named_error_then_the_last_line() -> None:
     assert output.headline(["first", "second", ""]) == "second"
     assert output.headline([]) == ""
     assert len(output.headline(["error: " + "x" * 500])) == 300
+
+
+def test_each_line_of_a_secret_of_several_lines_is_masked() -> None:
+    masker = output.Masker.from_env({"A_KEY": "first-part\nsecond-part\n"})
+
+    assert masker.mask("got second-part here") == "got *** here"
+    assert masker.mask("first-part") == "***"

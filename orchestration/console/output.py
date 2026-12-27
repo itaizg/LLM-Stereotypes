@@ -42,6 +42,8 @@ class Masker:
     def from_env(cls, env: Mapping[str, str]) -> Masker:
         found = [value for name, value in env.items() if _SECRET_NAME.search(name)]
         found += _header_secrets(env.get(_HEADERS, ""))
+        # Output is read line by line, so a secret of several lines needs each one.
+        found += [line.strip() for value in found for line in value.splitlines()]
         kept = {value for value in found if len(value) >= _SHORTEST_SECRET}
         # Longest first, so a secret that contains another is replaced whole.
         return cls(tuple(sorted(kept, key=len, reverse=True)))

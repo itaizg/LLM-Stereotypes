@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 from console_fakes import FakeClock, FakeLauncher
 
-from orchestration.console import kinds
+from orchestration.console import kinds, output
 from orchestration.console.engine import Engine
 from orchestration.console.store import Store
 
@@ -47,3 +48,15 @@ def test_fetch_only_issues_just_the_fetch_commands(
 def test_an_exam_id_that_could_read_as_an_option_is_refused(bad: str) -> None:
     with pytest.raises(kinds.CatalogError):
         kinds.parse_exams(f"sat\n{bad or '-'}\nexams: count=2")
+
+
+def test_a_failed_exam_lookup_reports_no_secret(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(*_: object, **__: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess([], 1, "", "error: planted-secret refused\n")
+
+    monkeypatch.setattr(subprocess, "run", fail)
+
+    with pytest.raises(kinds.CatalogError, match=r"error: \*\*\* refused"):
+        kinds.read_exams(output.Masker(("planted-secret",)))
