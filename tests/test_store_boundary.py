@@ -1,4 +1,4 @@
-"""Only ``pipeline/store.py`` touches the database driver (constitution V).
+"""Only a database's own ``store.py`` touches its driver (constitution V).
 
 Everything else asks a ``Store`` for rows or tells it to write. A module that reached
 through to a connection or a cursor could run SQL that skips the store's rules
@@ -13,8 +13,11 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-STORE = REPO / "pipeline" / "store.py"
-DRIVERS = {"psycopg", "psycopg2", "asyncpg", "sqlalchemy"}
+STORES = {
+    REPO / "pipeline" / "store.py",  # Postgres
+    REPO / "orchestration" / "console" / "store.py",  # the console's SQLite file
+}
+DRIVERS = {"psycopg", "psycopg2", "asyncpg", "sqlalchemy", "sqlite3"}
 CURSOR_METHODS = {
     "cursor", "execute", "executemany", "fetchone", "fetchmany", "fetchall", "rowcount"
 }  # fmt: skip
@@ -45,7 +48,8 @@ def test_only_the_store_touches_the_driver() -> None:
         str(path.relative_to(REPO)): found
         for package in ("pipeline", "crawler", "orchestration")
         for path in sorted((REPO / package).rglob("*.py"))
-        if path != STORE and (found := violations(path.read_text(encoding="utf-8")))
+        if path not in STORES
+        and (found := violations(path.read_text(encoding="utf-8")))
     }
     assert offenders == {}
 
@@ -54,6 +58,7 @@ def test_only_the_store_touches_the_driver() -> None:
     "source",
     [
         "import psycopg",
+        "import sqlite3",
         "from psycopg import sql",
         "db.one('SELECT 1').fetchone()",
         "store._conn",

@@ -1,7 +1,16 @@
 <!--
 Sync Impact Report
 ==================
-Version change: 1.6.0 → 1.7.0
+Version change: 1.7.0 → 1.8.0
+Bump rationale: MINOR, approved by the maintainer on 2026-12-27. Widens one rule in Principle V
+  so that the run console (spec 008) can keep its history in SQLite: a database driver is used
+  only by the `store.py` that owns that database. No principle or gate is removed.
+
+Tooling for this amendment:
+  - `tests/test_store_boundary.py` allows exactly `pipeline/store.py` and
+    `orchestration/console/store.py`, and now also treats `sqlite3` as a driver.
+
+Version change (previous): 1.6.0 → 1.7.0
 Bump rationale: MINOR. Adds two mandatory rules under "Project Constraints" (security layers,
   program execution) and one under Governance (rules need checks), and makes the Law of Demeter
   bullet in Principle V measurable. Found on 2026-12-25: the Law of Demeter had been a rule since
@@ -230,8 +239,9 @@ every speculative layer erodes it.
   concrete backend, SDK, or inference engine.
 - Law of Demeter: a unit talks only to its direct collaborators. At most two attributes may
   follow a name: `state.budget.max_queries`, not `state.config.budget.max_queries`. Beyond
-  that, pass the value or ask the owner for it. Only `pipeline/store.py` may use the database
-  driver. Exceptions are for library APIs only, and are listed in the test. Checked by
+  that, pass the value or ask the owner for it. A database driver is used only by a `store.py`
+  that owns that database: `pipeline/store.py` (Postgres) and `orchestration/console/store.py`
+  (the run console's SQLite file). Exceptions are for library APIs only, and are listed in the test. Checked by
   `tests/test_law_of_demeter.py` and `tests/test_store_boundary.py`; a chain split over two
   variables is for review.
 - Coupling and cohesion: modules are loosely coupled (communicate through typed data and
@@ -386,4 +396,4 @@ how that claim stays true as the code grows.
   file that proves it, and each rule in Principle V gets its own line. Without evidence, write
   "Not checked". (review only)
 
-**Version**: 1.7.0 | **Ratified**: 2026-11-03 | **Last Amended**: 2026-12-25
+**Version**: 1.8.0 | **Ratified**: 2026-11-03 | **Last Amended**: 2026-12-27

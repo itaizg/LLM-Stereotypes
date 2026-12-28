@@ -49,7 +49,7 @@ No open "NEEDS CLARIFICATION" items. Two facts can be confirmed only by a paid r
 | V. Interface segregation | Not checked | Launcher and clock protocols; review |
 | V. Dependency inversion | Not checked | `engine.py` takes the protocols; review |
 | V. Law of Demeter | Not checked | `tests/test_law_of_demeter.py` scans `orchestration/`, `pipeline/`, `crawler/` |
-| V. Only `pipeline/store.py` uses the driver | **Fails** | The console's `store.py` needs `execute`, which `tests/test_store_boundary.py` refuses. Needs the amendment under Complexity Tracking |
+| V. Only `pipeline/store.py` uses the driver | Pass (amended 1.8.0, 2026-12-27) | Each database's own `store.py`; `tests/test_store_boundary.py` allows exactly the two |
 | V. Coupling and cohesion | Not checked | Import rules in `tests/pipeline/test_guard.py` |
 | V. Convention over configuration | Pass | Fixed history folder, port and file layout (R3, `data-model.md`) |
 | Gates and CI | Not checked | PR 5 replaces the `dagster` gate and amends the constitution in the same pull request (FR-033) |

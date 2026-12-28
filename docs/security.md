@@ -47,6 +47,30 @@ maintainer's). See "Not covered" before relying on any of it.
 | A recordings manifest path that would write outside the recordings folder | Absolute paths and `..` are refused; then every path is resolved, links included, and must still be inside the folder. Both run before anything is downloaded | `pipeline/bucket.py` (`manifest_files`, `pull_recordings`) | `tests/pipeline/test_bucket.py` (`test_a_manifest_path_cannot_leave_the_tree`, `test_pull_does_not_follow_a_link_out_of_the_tree`) | `unsafe path in MANIFEST.json`, or `a link inside the recordings folder leads out of it` |
 | A file in the data bucket, or on its way there, that was altered or damaged | The blob store refuses bytes that do not match the SHA-256 they are stored under, so such a file is never written to the checkout; the evals check every recording against `MANIFEST.json` again before using it | `pipeline/blobs.py`, `crawler/evals/recall/recordings.py` (`verify_manifest`) | `tests/pipeline/test_bucket.py` (`test_an_altered_file_in_the_bucket_is_not_downloaded`, `test_a_damaged_file_is_refused`), `tests/crawler/test_recall_recordings.py` (`test_manifest_hash_mismatch_is_refused`) | `FAILED BlobCorruptionError` in the log |
 
+## Run console
+
+The console (`orchestration/console/`, spec 008) runs pipeline commands from a page on
+this machine. What it treats as untrusted: requests to its port, exam ids from the
+catalog and ledger, and everything a stage prints.
+
+| Hazard | First control | Second control | Tests (`tests/console/`) |
+|---|---|---|---|
+| Another site or program starting a run | Listens on 127.0.0.1 and refuses any other `Host` | A change needs the per-start token, in a header, with a JSON body of at most 64 KB | `test_console_server.py` (`test_a_foreign_host_name_is_refused`, `test_a_refused_request_changes_nothing`) |
+| Another site asking for the exam list again and again, each time starting a process | Reads other than the page are refused when the browser says another site asked (`Sec-Fetch-Site`) | A lookup is stopped after 60 seconds | `test_console_server.py` (`test_another_site_cannot_start_lookups`) |
+| The console framed by another page to steal a click | `frame-ancestors 'none'` on every answer | `X-Frame-Options: DENY` on every answer | `test_console_server.py` (`test_every_answer_forbids_framing`) |
+| An exam id that becomes something else in a command | No shell: an argument list with this interpreter and `-m pipeline` | A start accepts only ids in the catalog, and an id must match `[a-z][a-z0-9_]*`, so none reads as an option | `test_console_engine.py` (`test_a_start_that_must_not_happen_issues_no_command`), `test_console_parity.py` |
+| Markup in a stage's output running in the page | The page inserts text with `textContent` only | A content security policy that runs only the page's own script | `test_console_server.py` (`test_the_page_carries_the_token_under_a_nonce_policy`, `test_the_state_run_and_log_of_a_finished_run`) |
+| A secret a stage prints ending up in a log or the history | Values of variables named like a key, token, secret, password or DSN are masked before anything is written | A password inside any connection address or `password=` setting is masked, known or not | `test_console_output.py`, `test_console_process.py` |
+| SQL in a request or a stage's output | Values travel apart from the query | The connections that serve requests may only select, insert and update | `test_console_store.py` (`test_hostile_text_is_stored_and_read_back_unchanged`, `test_a_serving_connection_cannot_destroy_history`) |
+| Reading a file outside the console's logs | The path comes from the console's own history, never from a request | The resolved path must be inside its `logs/` folder | `test_console_server.py` (`test_a_log_path_outside_the_log_folder_is_never_read`) |
+
+Not covered: any program running as you on this machine can read the page, its token and
+the history folder. Another account on this machine cannot read the folder, but while the
+console runs it can open the page, and so see the logs and start runs. Masking knows only the values it finds in the environment, plus
+passwords inside addresses; a value shorter than four characters is left alone, because
+replacing it would garble every log. Output is masked a whole line at a time, and a line
+over 1 MB is left out.
+
 ## Database logins
 
 Parameterized queries are the first layer against SQL injection. The logins are the layer

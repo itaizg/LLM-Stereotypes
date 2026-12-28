@@ -12,7 +12,6 @@ catalog when these definitions load (see ``assets.load_exam_ids``).
 from __future__ import annotations
 
 import dagster as dg
-
 from exam_dagster.assets import build_assets, load_exam_ids
 
 _acquisition = build_assets(load_exam_ids())

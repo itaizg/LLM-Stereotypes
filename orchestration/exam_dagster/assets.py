@@ -29,7 +29,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import dagster as dg
-
 from exam_dagster import stage
 
 if TYPE_CHECKING:
