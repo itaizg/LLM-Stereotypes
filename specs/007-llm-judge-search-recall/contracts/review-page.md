@@ -1,34 +1,57 @@
-# Contract: review page endpoints
+# Contract: the Judge review page
 
-The existing `label_web.py` server, extended. Every rule of the existing page still holds:
-- it binds 127.0.0.1 only;
-- it refuses a `Host` other than its own loopback name and port;
-- every write needs the per-run token in an `X-Label-Token` header, with a JSON body of at most 1 MB;
-- all web text is inserted with `textContent`, under a strict Content-Security-Policy;
-- it makes no request off the machine (FR-027).
+A page of the run console (spec 008), at `http://127.0.0.1:8780/review`. Every rule of
+[the console's contract](../../008-run-console/contracts/http-api.md) holds: loopback only, the
+`Host` check, the `X-Console-Token` header and JSON on every change, a 64 KB body limit, a content
+security policy with a nonce, and web text inserted with `textContent` only. The console makes no
+request off the machine (FR-027) and does not import `crawler/`: it runs
+[`crawler eval judge review`](cli.md).
 
-## Views (tabs in `label.html`)
+## Requests
 
-| View | Shows |
-|---|---|
-| Queue | unconfirmed items routed to review, plus judge rows marked `unverified`, grouped by exam: URL, title, method, why queued, and for each classifier its label, confidence and reason; a label picker per row |
-| Recorded by judge | rows with `source: judge`: label, both models, confidences, reasons; an "overturn" picker per row |
-| Spot-check | the judge-recorded rows in the random 10% sample not yet checked, with confirm and overturn buttons; the spot-check overturn rate and count; a banner when the stop rule is in force (FR-028) |
-| Check reference | items where both classifiers agreed with high confidence against the reference label: reference label, both answers, keep and correct buttons (FR-029) |
-| Report | the selected run's `report.json`: gate checks (pass/fail, intervals), agreement per confidence level, share routed to review, stability, page-read counts, items left out, labels fingerprint |
-
-## Endpoints (added)
-
-| Method, path | Body / reply | Effect |
+| Request | Body | Answer |
 |---|---|---|
-| `GET /api/queue?exam=` | reply: list of queue rows (data model `CombinedVerdict` + both `Verdict`s + title) | read only |
-| `GET /api/recorded?exam=` | reply: list of `source: judge` rows with their `JudgeRecord` | read only |
-| `GET /api/report` | reply: the run's `report.json` | read only |
-| `POST /api/decide` | `{"answers": [{"exam", "url", "label"}]}`, at most 500 | each row → `confirmed: true`, `source: person`; leaves the queue |
-| `POST /api/overturn` | `{"exam", "url", "label"}` | only for `source: judge` rows: `judge` → `overturned`, `source: person`, new label |
-| `GET /api/spot-check` | reply: unchecked sample rows, plus `{checked, overturned, rate, stopped}` | read only |
-| `POST /api/spot-check` | `{"exam", "url", "label"}` (same label = confirm) | sets `spot_check`; on an overturn also does the overturn; then re-evaluates the stop rule and, if it fires, marks unreviewed judge rows `unverified` in the same locked write |
-| `GET /api/check-reference` | reply: the run's `check_reference` items | read only |
-| `POST /api/check-reference` | `{"exam", "url", "label"}` (same label = keep) | `source: person`, `prompted_by_judge: <run_id>`, label as given |
+| `GET /review` | | the page |
+| `GET /api/review` | | the state below |
+| `POST /api/review` | a save, below | the new state |
 
-Errors: 400 for a malformed body or an unknown label value; 403 for a missing or wrong token; 404 for an unknown `(exam, url)`; 409 if the row changed since it was loaded (it was decided elsewhere). A failed request writes nothing: every answer is checked before the locked write, as in `answer_labels`.
+| Status | When |
+|---|---|
+| 403, 413, 415, 400 | the console's own refusals |
+| 422 | not a save the console understands; the command is not started |
+| 409 | the crawler refused and wrote nothing: the labels changed since they were loaded, an item is not in that view, or the recordings or labels are missing or damaged |
+| 502 | the command failed or took longer than 2 minutes |
+
+## A save
+
+```json
+{"view": "queue", "labels_version": "<sha256>", "answers": [{"exam": "enem", "url": "https://...", "label": "hub"}]}
+```
+
+1 to 100 answers. All are checked before anything is written; one bad answer writes nothing.
+
+| `view` | Accepts | Effect |
+|---|---|---|
+| `queue` | unconfirmed items, and labels marked `unverified` | `confirmed: true`, `source: person`. For an unverified label, a different label keeps the judge's record in `overturned`; the same label drops the flag and the record |
+| `recorded` | `source: judge` labels, with a different label | `judge` → `overturned`, `source: person`. If it was spot-checked as confirmed, it becomes a spot-check that was overturned |
+| `spot_check` | sampled `source: judge` labels not yet checked | same label: `spot_check: confirmed`. Different: overturned as above, `spot_check: overturned` |
+| `check_reference` | the report's `check_reference` items no person has decided after a judge prompt, for this report or an earlier one | `source: person`, `prompted_by_judge: <run_id>`, the label as given |
+
+After any save the stop rule is evaluated in the same locked write. While it is in force, every
+judge label no person has reviewed is marked `unverified`.
+
+## The state
+
+| Field | Content |
+|---|---|
+| `labels_version` | sha256 of `labels.yaml`; a save must send it back |
+| `queue` | rows; `because` is `disagree`, `low_confidence`, `missing_verdict`, `not_recorded` or `unverified` |
+| `unjudged` | how many unconfirmed items have no verdict, so are not in the queue |
+| `recorded` | rows with `source: judge` that still count, with `spot_check` |
+| `spot_check` | `rows`, `overturned` (a rate with its Wilson interval over the checked labels), `needed`, `limit`, `stopped`, `elsewhere` (overturns outside the spot-check, not counted) |
+| `check_reference` | `run_id`, `rows`, `decided` |
+| `report` | the newest `report.json` without its request list and disagreement list, or null |
+| `rules_changed` | true when the label rules are not those that report was made under, or it does not say |
+
+A row is `exam`, `url`, `title`, `method` (empty when the recordings no longer hold the address), `label` (as it stands now), `because`, `spot_check` and
+`verdicts`: for `a` and `b`, the `model`, `label`, `confidence` and `reason`, or null.

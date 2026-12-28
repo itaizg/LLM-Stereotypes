@@ -40,6 +40,14 @@ Spec 005 says no LLM labels hits in its evals, so the evals never grade the agen
 - Q: Which reported numbers carry an interval? → A: Every rate (agreement overall and per confidence level, how often the classifiers agree, share sent to review, share of pages read, stability change rates) carries a Wilson 95% interval. Plain item counts do not.
 - Q: How fast may pages be fetched? → A: Following a robots.txt crawl-delay if one is given, otherwise at most 1 request per second per host and 4 hosts at once (run options). Defaults proposed by the analysis and accepted by the owner on 2026-12-21.
 
+### Session 2026-12-28
+
+- Q: Where does the review page live, now that the project has a run console (spec 008)? → A: In the run console, as its own page, "Judge review" (owner decision 2026-12-28). It replaces the earlier plan to extend `crawler eval label --web`, which stays as it is, for confirming the rule's suggestions on items no judge has seen.
+- Q: How does the console get the judge's data, when it may not import the crawler? → A: Assumption, from spec 008's rules: through a crawler command that prints and saves it, as the console does for the pipeline.
+- Q: What happens to an item both classifiers agree on with high confidence when the judge is not allowed to record it? → A: Assumption: it goes to the queue, marked "agreed, not recorded". Otherwise nobody would ever see it.
+- Q: How does a new benchmark clear the stop of FR-028? → A: Assumption: spot-checks count per benchmark. Labels recorded after a new passing benchmark start a new count.
+- Q: May the owner decide a "check reference" list made before the label rules changed? → A: Yes, but the page says so first. The rule of 2026-12-23 (answer keys are `irrelevant`) came after the first benchmark, so its list still holds answer keys the classifiers called `exam_file`.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Measure the judge against the reference labels (Priority: P1)
@@ -77,21 +85,23 @@ As the eval owner, I run the judge over the recorded index output (search hits a
 
 ### User Story 5 - Review the judge's output in a simple page (Priority: P2)
 
-As the eval owner, I open a local page in my browser that shows the judge's output for this step: the review queue (items sent to me, grouped by exam, with both classifiers' labels, confidences and reasons side by side), the labels the judge recorded on its own, and the latest benchmark report. I decide the queued items there and can overturn a judge-recorded label.
+As the eval owner, I open the "Judge review" page of the run console, which shows the judge's output for this step: the review queue (items sent to me, grouped by exam, with both classifiers' labels, confidences and reasons side by side), the labels the judge recorded on its own, and the latest benchmark report. I decide the queued items there and can overturn a judge-recorded label.
 
-**Why this priority**: The review queue is where the human in the loop works. Without a page it is a file to edit by hand. It builds on the existing local labelling page (`crawler eval label --web`), so it is small.
+**Why this priority**: The review queue is where the human in the loop works. Without a page it is a file to edit by hand. It is part of the run console (spec 008), so there is one place to look.
 
 **Independent Test**: Start the page on recorded fake verdicts. The queue shows each item with both classifiers' answers, deciding an item records it with source "person", overturning a judge label records the change, and the page sends no request outside the machine.
 
 **Acceptance Scenarios**:
 
-1. **Given** queued items, **When** I open the page, **Then** I see them grouped by exam, each with its URL and title, both classifiers' labels, confidences and reasons, and why it was queued (disagreement, low confidence or a missing verdict).
+1. **Given** queued items, **When** I open the page, **Then** I see them grouped by exam, each with its URL and title, both classifiers' labels, confidences and reasons, and why it was queued (disagreement, low confidence, a missing verdict, agreed but not recorded, or unverified after a stop).
 2. **Given** I choose a label for a queued item and save, **When** the save completes, **Then** the label is recorded with source "person" and the item leaves the queue.
 3. **Given** a label the judge recorded, **When** I overturn it, **Then** my label replaces it with source "person", and the change is kept (the judge's original answer is not lost).
 4. **Given** a benchmark has run, **When** I open the report view, **Then** I see the gate checks with pass or fail, the intervals, agreement per confidence level and the share of items sent to review.
 5. **Given** the judge has recorded labels, **When** I open the spot-check view, **Then** I am shown a random 10% of them to confirm or overturn, and the page shows the spot-check overturn rate with its count.
 6. **Given** at least 30 spot-checks and an overturn rate above 5%, **When** the next spot-check is saved, **Then** the judge stops recording on its own, its unreviewed labels are marked unverified and appear in the queue, and the page says why and that a new benchmark is needed.
 7. **Given** a benchmark where both classifiers disagreed with a reference label with high confidence, **When** I open the "check reference" list, **Then** I see those items with the reference label and both classifiers' answers; keeping or correcting one records my decision with source "person" and marks it as prompted by the judge.
+8. **Given** the label rules changed after the benchmark ran, **When** I open the "check reference" list or the report, **Then** the page says so before I decide anything.
+9. **Given** the labels changed since I loaded the page, **When** I save, **Then** nothing is written, the page loads the current state, and my unsaved choices are still there.
 
 ---
 
@@ -167,11 +177,11 @@ As the eval owner, I get a short note, built only from offline evidence (Google'
 
 **Review page**
 
-- **FR-025**: There MUST be a simple local page for this step with five views: the review queue, the labels the judge recorded, the spot-check (FR-028), the "check reference" list (FR-029), and the latest benchmark report. It extends the existing local labelling page rather than adding a second tool.
-- **FR-026**: In the queue, each item MUST show its URL, title, exam and method, both classifiers' labels, confidences and reasons, and why it was queued. Saving a decision records it with source "person". Overturning a judge-recorded label replaces it with source "person" and keeps the judge's original answer.
-- **FR-029**: After a benchmark, items where both classifiers gave the same label with high confidence and it differs from the reference label MUST be listed on the page as "check reference". A person's decision on such an item (keep or correct) MUST be recorded with source "person" and a mark that a judge prompted it. Each benchmark MUST record a fingerprint of the reference labels it scored against, and MUST leave out every item whose reference label was changed after a judge prompt; the report MUST state how many items were left out for this reason.
-- **FR-028**: The page MUST offer a spot-check of a random 10% of judge-recorded labels (seeded, so the sample is reproducible), and compute the overturn rate on spot-checked labels only; overturns made outside the spot-check are shown but not counted. When at least 30 labels have been spot-checked and more than 5% were overturned, the judge MUST stop recording on its own (every item goes to the queue) until a new benchmark passes, and every judge-recorded label no person has reviewed MUST be marked unverified and sent back to the queue. Unverified labels MUST NOT count in the recall evals; nothing is deleted, and a person confirming one makes it count again. The 10%, 30 and 5% are run options with these defaults (`--spot-rate`, `--spot-min`, `--overturn-limit`, plus `--spot-seed`).
-- **FR-027**: The page MUST make no paid request and contact nothing outside the machine. It keeps the existing page's protections: local-only address, rejection of foreign hosts, a per-run write token, and web text shown as text, never as markup.
+- **FR-025**: There MUST be a simple local page for this step with five views: the review queue, the labels the judge recorded, the spot-check (FR-028), the "check reference" list (FR-029), and the latest benchmark report. It is a page of the run console (spec 008), reached from the console's header.
+- **FR-026**: In the queue, each item MUST show its URL, title, exam and method, both classifiers' labels, confidences and reasons, and why it was queued. The queue holds every unconfirmed item with a verdict, including one both classifiers agreed on that the judge was not allowed to record, and every unverified label. Saving a decision records it with source "person". Overturning a judge-recorded label replaces it with source "person" and keeps the judge's original answer. A save made against labels that have changed since the page was loaded MUST be refused and change nothing.
+- **FR-029**: After a benchmark, items where both classifiers gave the same label with high confidence and it differs from the reference label MUST be listed on the page as "check reference". When the label rules differ from those the benchmark ran under, the page MUST say so. A person's decision on such an item (keep or correct) MUST be recorded with source "person" and a mark that a judge prompted it. Each benchmark MUST record a fingerprint of the reference labels it scored against, and MUST leave out every item whose reference label was changed after a judge prompt; the report MUST state how many items were left out for this reason.
+- **FR-028**: The page MUST offer a spot-check of a random 10% of judge-recorded labels (seeded, so the sample is reproducible), and compute the overturn rate on spot-checked labels only; overturns made outside the spot-check are shown but not counted. When at least 30 labels have been spot-checked and more than 5% were overturned, the judge MUST stop recording on its own (every item goes to the queue) until a new benchmark passes, and every judge-recorded label no person has reviewed MUST be marked unverified and sent back to the queue. Unverified labels MUST NOT count in the recall evals; nothing is deleted, and a person confirming one makes it count again. Spot-checks are counted per benchmark, so a new passing benchmark starts a new count. The 10%, 30 and 5% are run options with these defaults (`--spot-rate`, `--spot-min`, `--overturn-limit`, plus `--spot-seed`).
+- **FR-027**: The page MUST make no paid request and contact nothing outside the machine. It has the run console's protections: local-only address, rejection of foreign hosts, a per-run write token, and web text shown as text, never as markup.
 
 **Safety, cost and observability**
 

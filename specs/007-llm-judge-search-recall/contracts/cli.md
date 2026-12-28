@@ -65,8 +65,16 @@ Runs both classifiers over unconfirmed index items. It records combined high-con
 
 Exit codes as for `benchmark`, plus 9 = the run completed but recorded nothing because the gate, the carry-over setting or the stop rule refused it (advice only). Code 9 is new (`EXIT_ADVICE_ONLY` in `crawler/evals/recall/cli.py`); 4 stays `EXIT_BUSY`.
 
-## `crawler eval label --web` (extended)
+## `crawler eval judge review`
 
-**Not built yet** (tasks T033 to T042): the existing `--web` page works, without the views and flags below.
+Prints the state of the [review page](review-page.md) as one JSON object on stdout. Free: no model, no web request.
 
-The existing command, extended with the queue, recorded, spot-check, check-reference and report views ([review-page.md](review-page.md)). `--judge-run RUN_DIR` points it at the run whose verdicts and report it shows; default: the latest run under `results/crawler/evals/judge/`. It also takes `--spot-rate`, `--spot-min`, `--overturn-limit` and `--spot-seed`, with the same defaults as `judge label`.
+| Flag | Default | Meaning |
+|---|---|---|
+| `--save` | off | first read one save (JSON) from standard input and write it |
+| `--spot-rate`, `--spot-min`, `--overturn-limit`, `--spot-seed` | as for `judge label` | the spot-check and the stop rule |
+| `--dumps DIR` | the recordings | as for `benchmark` |
+
+Exit codes: 0 = printed, and saved if asked; 2 = a flag or the save is malformed; 7 = refused, nothing written (labels changed since they were loaded, an item not in that view, recordings missing or damaged). Everything but the JSON goes to stderr.
+
+`crawler eval label --web` is unchanged: it confirms the rule's suggestions, with no judge involved.

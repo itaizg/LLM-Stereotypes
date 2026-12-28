@@ -20,12 +20,14 @@ Address: `http://127.0.0.1:8780/`. A port in use is an error, not a reason to pi
 | `GET /api/runs/ID` | The run with steps, attempts, approvals, progress, seconds since last output, and which actions are allowed |
 | `GET /api/attempts/ID/log?from=OFFSET` | Up to 256 KB of whole lines, and the next offset. Without `from`: the latest part |
 | `GET /api/attempts/ID/log/full` | The whole log as `text/plain` |
+| `GET /review`, `GET /api/review` | The Judge review page and its state, defined in [spec 007](../../007-llm-judge-search-recall/contracts/review-page.md) |
 | `GET /reports/ID` | The run's own report, if any: only the fixed report file in that run's folder (agent: `report.html`; judges: `report.md`, sent as plain text), with a policy that blocks scripts and all outside requests |
 
 ## Changing
 
 | Request | Body | Result |
 |---|---|---|
+| `POST /api/review` | A save ([spec 007](../../007-llm-judge-search-recall/contracts/review-page.md)) | The new state; 409 if the labels changed; 502 if the crawler's command failed |
 | `POST /api/plan` | `kind`, `options`, or `resume_run_id` | The plan of a paid run. Saves nothing |
 | `POST /api/runs` | `request_id`, `kind`, `exams` or `options`; paid: `allowance_usd`, `fingerprint`, `expected_usd`, `approve` | 201 with the run; 200 with the first run if `request_id` was used before; 422 unknown exam or invalid value; 409 with the plan if approval is needed or the plan changed |
 | `POST /api/runs/ID/cancel` | | Cancels an active run, or removes a waiting one |
