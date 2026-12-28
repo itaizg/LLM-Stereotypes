@@ -134,6 +134,15 @@ def _load_report(directory: Path) -> BenchmarkReport:
         ) from None
 
 
+def _newest_passed(results_root: Path) -> str | None:
+    """The newest benchmark that passed: it alone may let the judge record labels."""
+    for directory in reversed(_run_dirs(results_root, "report.json")):
+        report = _load_report(directory)
+        if report.passed:
+            return report.run_id
+    return None
+
+
 def _rules_changed(directory: Path) -> bool:
     """True unless the run says it used today's label rules; the first runs do not."""
     try:
@@ -259,6 +268,8 @@ def _check_reference(
         if label.prompted_by_judge:
             decided += 1
             continue
+        if label.label != found.reference:
+            continue  # changed since: this is no longer what the benchmark contradicted
         answers: Pair = {
             name: Answer.model_validate(
                 {
@@ -299,7 +310,9 @@ def build_state(
             recorded.append(row)
             if to_check(label, rule):
                 sample.append(row)
-    tally = spot_tally(by_key.values(), newest_gate(by_key.values()))
+    tally = spot_tally(
+        by_key.values(), newest_gate(by_key.values(), _newest_passed(results_root))
+    )
     directory = next(iter(reversed(_run_dirs(results_root, "report.json"))), None)
     report = _load_report(directory) if directory else None
     return State(
@@ -372,7 +385,14 @@ def _review(
         if listed
         else None
     )
-    labels = save_decisions(root, save, prompt=prompt, rule=rule, now=now)
+    labels = save_decisions(
+        root,
+        save,
+        prompt=prompt,
+        rule=rule,
+        now=now,
+        passed=_newest_passed(results_root),
+    )
     return state(labels, labels_version(root))
 
 

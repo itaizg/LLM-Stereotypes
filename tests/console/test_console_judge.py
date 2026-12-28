@@ -21,6 +21,7 @@ ANSWER = {"exam": "enem", "url": "https://site.example/a", "label": "hub"}
 SAVE: dict[str, Any] = {
     "view": "queue",
     "labels_version": "a" * 64,
+    "run_id": None,
     "answers": [ANSWER],
 }
 NO_SECRETS = output.Masker(())
@@ -79,6 +80,7 @@ def test_what_was_sent_reaches_the_command_only_as_input(ran: FakeRun) -> None:
         {"view": ["queue"]},
         {"labels_version": "short"},
         {"labels_version": None},
+        {"run_id": 1},
         {"answers": []},
         {"answers": [ANSWER] * 101},
         {"answers": [{**ANSWER, "label": "maybe"}]},

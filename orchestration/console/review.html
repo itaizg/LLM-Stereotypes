@@ -32,6 +32,7 @@ __BASE_CSS__
   .scroll { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   caption { padding-bottom: 8px; text-align: left; font-size: 15px; font-weight: 600; }
+  td { overflow-wrap: anywhere; }
   th, td { padding: 6px 12px 6px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
   th { font-weight: 500; }
   thead th { border: 0; color: var(--muted); font-size: 13px; }
@@ -75,8 +76,9 @@ __BASE_CSS__
 <script nonce="__NONCE__">
 __BASE_JS__
 const PAGE_ROWS = 25;
-// A save this size stays under the server's body limit, whatever the addresses are.
 const SAVE_ROWS = 25;
+// Under the server's 64 KB body limit: addresses can be very long.
+const SAVE_BYTES = 60000;
 const LABELS = { exam_file: "Exam file", hub: "Hub", irrelevant: "Irrelevant" };
 const BECAUSE = {
   disagree: "The classifiers disagree",
@@ -273,7 +275,12 @@ function report(found) {
       ...Object.entries(found.items.left_out).map(([why, count]) => [`Left out: ${words(why)}`, count]),
       ...names.flatMap((name) => Object.entries(scores[name].no_verdict)
         .map(([why, count]) => [`${model(name)} gave no answer: ${words(why)}`, count])),
+      ["Fingerprint of the reference labels", found.labels_fingerprint],
     ]),
+    table(`Asked again: ${plural(found.stability.selected, "item")}`,
+      ["Who", "Label changed", "Was high confidence", "Was low confidence", "No label in one run"],
+      Object.entries(found.stability.per_classifier).map(([name, again]) => [model(name), rate(again.changed),
+        ...["high", "low"].map((level) => again.by_confidence[level] ? rate(again.by_confidence[level]) : ""), again.missing])),
   ];
 }
 
@@ -390,6 +397,19 @@ async function load() {
   show();
 }
 
+// The first choices that fit in one request; always at least one.
+function nextPart(mine) {
+  const part = [];
+  let bytes = 0;
+  for (const [key, label] of mine) {
+    const [of, url] = JSON.parse(key), answer = { exam: of, url, label };
+    bytes += new TextEncoder().encode(JSON.stringify(answer)).length + 1;
+    if (part.length && (bytes > SAVE_BYTES || part.length === SAVE_ROWS)) break;
+    part.push(answer);
+  }
+  return part;
+}
+
 async function save() {
   if (saving) return;
   saving = true;
@@ -399,15 +419,12 @@ async function save() {
   let saved = 0;
   try {
     while (mine.size) {
-      const part = [...mine].slice(0, SAVE_ROWS);
-      const answers = part.map(([key, label]) => {
-        const [of, url] = JSON.parse(key);
-        return { exam: of, url, label };
-      });
-      const next = await post("/api/review", { view, labels_version: state.labels_version, answers });
-      for (const [key] of part) mine.delete(key);
+      const answers = nextPart(mine);
+      const run_id = view === "check_reference" ? state.check_reference.run_id : null;
+      const next = await post("/api/review", { view, labels_version: state.labels_version, run_id, answers });
+      for (const answer of answers) mine.delete(keyOf(answer));
       take(next);
-      saved += part.length;
+      saved += answers.length;
       setText($("status"), `${plural(saved, "label")} saved`);
     }
     if (saved < wanted) {

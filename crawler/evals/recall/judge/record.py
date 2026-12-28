@@ -48,12 +48,15 @@ class Save(Contract):
 
     view: View
     labels_version: str
+    run_id: str | None = None  # the benchmark whose "check reference" list was shown
     answers: tuple[Decision, ...] = Field(min_length=1, max_length=MAX_ANSWERS)
 
     @model_validator(mode="after")
     def _one_answer_per_item(self) -> Save:
         if len({answer.key for answer in self.answers}) != len(self.answers):
             raise ValueError("two answers for one item")
+        if (self.view == "check_reference") != (self.run_id is not None):
+            raise ValueError("run_id goes with the check_reference view, and only it")
         return self
 
 
@@ -98,12 +101,15 @@ def judge_record(label: HitLabel) -> JudgeRecord | None:
     return label.judge or label.overturned
 
 
-def newest_gate(labels: Iterable[HitLabel]) -> str | None:
-    """The benchmark that allowed the judge's most recent labels."""
-    records = [record for label in labels if (record := judge_record(label))]
-    if not records:
-        return None
-    return max(records, key=lambda record: record.recorded_at).gate_run_id
+def newest_gate(labels: Iterable[HitLabel], passed: str | None) -> str | None:
+    """The benchmark whose labels are being checked now.
+
+    ``passed`` is the newest benchmark on this computer that passed. It ends an earlier
+    stop before the judge has recorded anything under it. A run id holds its start time,
+    so the larger one is the newer one.
+    """
+    gates = {record.gate_run_id for label in labels if (record := judge_record(label))}
+    return max(gates | ({passed} if passed else set()), default=None)
 
 
 def spot_tally(labels: Iterable[HitLabel], gate_run_id: str | None) -> SpotTally:
@@ -128,9 +134,11 @@ def to_check(label: HitLabel, rule: SpotRule) -> bool:
     return waiting and not label.unverified and rule.samples(label)
 
 
-def apply_stop(labels: Sequence[HitLabel], rule: SpotRule) -> list[HitLabel]:
+def apply_stop(
+    labels: Sequence[HitLabel], rule: SpotRule, passed: str | None
+) -> list[HitLabel]:
     """While the stop holds, no judge label counts until a person has reviewed it."""
-    if not rule.stops(spot_tally(labels, newest_gate(labels))):
+    if not rule.stops(spot_tally(labels, newest_gate(labels, passed))):
         return list(labels)
     return [
         _changed(label, unverified=True)
@@ -206,7 +214,13 @@ def labels_version(root: Path) -> str:
 
 
 def save_decisions(
-    root: Path, save: Save, *, prompt: Prompt | None, rule: SpotRule, now: datetime
+    root: Path,
+    save: Save,
+    *,
+    prompt: Prompt | None,
+    rule: SpotRule,
+    now: datetime,
+    passed: str | None = None,
 ) -> list[HitLabel]:
     """Write every answer of ``save`` at once and return all labels as they now are."""
     with dumps_lock(root, notify=[WAIT_MESSAGE]):
@@ -214,7 +228,14 @@ def save_decisions(
             raise RecordingError(
                 "nothing was saved: the labels changed after this page loaded them"
             )
-        labels = {(label.exam, label.url): label for label in read_labels(root)}
+        if save.run_id and (prompt is None or prompt.run_id != save.run_id):
+            raise RecordingError(
+                "nothing was saved: there is a newer benchmark than the one shown"
+            )
+        rows = read_labels(root)
+        labels = {(label.exam, label.url): label for label in rows}
+        if len(labels) != len(rows):
+            raise RecordingError("nothing was saved: two labels for one address")
         for answer in save.answers:
             if answer.key not in labels:
                 raise RecordingError(
@@ -228,6 +249,6 @@ def save_decisions(
                 rule=rule,
                 now=now,
             )
-        result = apply_stop(list(labels.values()), rule)
+        result = apply_stop(list(labels.values()), rule, passed)
         write_labels(root, result)
     return result

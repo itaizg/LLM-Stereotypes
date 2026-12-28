@@ -141,7 +141,7 @@ The exam files, the crawler's recordings and its run results live in a private S
 ### Run console (in progress, replaces Dagster)
 
 ```bash
-uv run --extra pipeline python -m orchestration.console
+uv run --extra pipeline --extra crawler python -m orchestration.console
 ```
 
 A local page on http://127.0.0.1:8780/ that runs catalog validation, acquisition and fetch-only runs, one step at a time, with live logs, a saved queue and history. It passes your environment to the pipeline, so set `PIPELINE_DSN` first. History and logs are in `~/Library/Application Support/llm-stereotypes-console/` (`RUN_CONSOLE_HOME` moves it). Stop it with Ctrl-C, which stops a running stage too.

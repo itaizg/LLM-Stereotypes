@@ -25,10 +25,10 @@ request off the machine (FR-027) and does not import `crawler/`: it runs
 ## A save
 
 ```json
-{"view": "queue", "labels_version": "<sha256>", "answers": [{"exam": "enem", "url": "https://...", "label": "hub"}]}
+{"view": "queue", "labels_version": "<sha256>", "run_id": null, "answers": [{"exam": "enem", "url": "https://...", "label": "hub"}]}
 ```
 
-1 to 100 answers. All are checked before anything is written; one bad answer writes nothing.
+`run_id` is the benchmark shown, for `check_reference` only, and null otherwise; a newer benchmark on disk is a 409. 1 to 100 answers. All are checked before anything is written; one bad answer writes nothing.
 
 | `view` | Accepts | Effect |
 |---|---|---|
@@ -49,7 +49,7 @@ judge label no person has reviewed is marked `unverified`.
 | `unjudged` | how many unconfirmed items have no verdict, so are not in the queue |
 | `recorded` | rows with `source: judge` that still count, with `spot_check` |
 | `spot_check` | `rows`, `overturned` (a rate with its Wilson interval over the checked labels), `needed`, `limit`, `stopped`, `elsewhere` (overturns outside the spot-check, not counted) |
-| `check_reference` | `run_id`, `rows`, `decided` |
+| `check_reference` | `run_id`, `rows` (without items whose label changed since that benchmark), `decided` |
 | `report` | the newest `report.json` without its request list and disagreement list, or null |
 | `rules_changed` | true when the label rules are not those that report was made under, or it does not say |
 

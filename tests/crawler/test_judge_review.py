@@ -18,7 +18,7 @@ from crawler.evals.recall.judge.items import build_scored_set, load_definitions
 from crawler.evals.recall.judge.record import SpotRule
 from crawler.evals.recall.judge.review import prompted_before, run_review, spot_rule
 from crawler.evals.recall.label import read_labels
-from crawler.evals.recall.recordings import HitLabel, load_tree
+from crawler.evals.recall.recordings import HitLabel, RecordingError, load_tree
 
 pytestmark = pytest.mark.usefixtures("no_outside_network")
 
@@ -43,9 +43,12 @@ class Review:
         return json.loads(self._capsys.readouterr().out)
 
     def save(self, view: str, answers: dict[str, str], *flags: str) -> dict[str, Any]:
+        shown = self(*flags)
+        listed = view == "check_reference"
         payload = {
             "view": view,
-            "labels_version": self(*flags)["labels_version"],
+            "labels_version": shown["labels_version"],
+            "run_id": shown["check_reference"]["run_id"] if listed else None,
             "answers": [
                 {"exam": "sat", "url": url, "label": value}
                 for url, value in answers.items()
@@ -198,6 +201,35 @@ def test_check_reference_items_leave_the_list_once_decided(review: Review) -> No
     assert before["rows"][0]["verdicts"]["a"]["label"] == "irrelevant"
     assert urls(after["check_reference"]["rows"]) == [link(2)]
     assert after["check_reference"]["decided"] == 2
+
+
+def test_a_label_changed_since_the_benchmark_is_not_listed(review: Review) -> None:
+    tree(
+        review.dumps, [label("sat", link(0), "exam_file"), label("sat", link(1), "hub")]
+    )
+    references: dict[str, Any] = {link(n): "hub" for n in range(2)}
+    judge_run(review.results, GATE, benchmark_answers(2), references)
+
+    assert urls(review()["check_reference"]["rows"]) == [link(1)]
+
+
+def test_a_decision_about_an_older_benchmark_is_refused(
+    review: Review, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tree(review.dumps, [label("sat", link(0), "hub")])
+    judge_run(review.results, GATE, benchmark_answers(1), {link(0): "hub"})
+    save = {
+        "view": "check_reference",
+        "labels_version": review()["labels_version"],
+        "run_id": GATE,
+        "answers": [{"exam": "sat", "url": link(0), "label": "irrelevant"}],
+    }
+    newer = "judge_20270101-000000"
+    judge_run(review.results, newer, benchmark_answers(1), {link(0): "hub"})
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(save)))
+
+    with pytest.raises(RecordingError, match="newer benchmark"):
+        review("--save")
 
 
 def test_a_kept_label_is_still_scored_and_a_corrected_one_is_not(

@@ -11,10 +11,10 @@ from review_fixtures import GATE, judged, later, link, tree
 
 from crawler.evals.recall.e1 import compute_e1
 from crawler.evals.recall.judge.record import (
-    Decision,
     Prompt,
     Save,
     SpotRule,
+    View,
     apply_stop,
     decide,
     labels_version,
@@ -23,7 +23,7 @@ from crawler.evals.recall.judge.record import (
     spot_tally,
     to_check,
 )
-from crawler.evals.recall.label import read_labels, select_hubs
+from crawler.evals.recall.label import read_labels, select_hubs, write_labels
 from crawler.evals.recall.recordings import (
     HitLabel,
     LabelValue,
@@ -101,7 +101,7 @@ def test_a_stop_withdraws_only_labels_nobody_has_reviewed() -> None:
     waiting = [judged(link(n)) for n in range(3)]
     by_person = label("sat", link(9), "hub")
 
-    after = apply_stop([*reviewed, *waiting, by_person], RULE)
+    after = apply_stop([*reviewed, *waiting, by_person], RULE, GATE)
 
     assert after[:30] == reviewed
     assert [row.unverified for row in after[30:33]] == [True] * 3
@@ -112,8 +112,16 @@ def test_labels_of_a_newer_benchmark_start_a_new_count() -> None:
     old = checked(30, 2)
     new = [judged(link(n), gate="judge_newer", at=later(24)) for n in range(3)]
 
-    assert newest_gate([*old, *new]) == "judge_newer"
-    assert not any(row.unverified for row in apply_stop([*old, *new], RULE))
+    assert newest_gate([*old, *new], None) == "judge_newer"
+    assert not any(row.unverified for row in apply_stop([*old, *new], RULE, None))
+
+
+def test_a_newer_benchmark_that_passed_ends_the_stop_before_any_new_label() -> None:
+    old = [*checked(30, 2), judged(link(0))]
+
+    assert apply_stop(old, RULE, None)[-1].unverified
+    assert not apply_stop(old, RULE, "judge_20270101-000000")[-1].unverified
+    assert apply_stop(old, RULE, "judge_20260101-000000")[-1].unverified  # an older one
 
 
 def test_overturns_outside_the_spot_check_are_shown_but_not_counted() -> None:
@@ -181,17 +189,11 @@ def test_a_check_reference_decision_names_the_benchmark_that_asked() -> None:
 
 
 @pytest.mark.parametrize("view", ["queue", "recorded", "spot_check", "check_reference"])
-def test_an_item_that_is_not_in_the_view_is_refused(view: str) -> None:
+def test_an_item_that_is_not_in_the_view_is_refused(view: View) -> None:
     decided = label("sat", link(0), "hub")
-    save = Save.model_validate(
-        {"view": view, "labels_version": "x", "answers": [ANSWER.model_dump()]}
-    )
 
     with pytest.raises(RecordingError, match="nothing to decide"):
-        decide(save.view, decided, "hub", prompt=None, rule=RULE, now=NOW)
-
-
-ANSWER = Decision(exam="sat", url=link(0), label="irrelevant")
+        decide(view, decided, "hub", prompt=None, rule=RULE, now=NOW)
 
 
 # --- the write ------------------------------------------------------------------------
@@ -254,6 +256,23 @@ def test_labels_changed_since_the_page_loaded_are_not_overwritten(
 
     with pytest.raises(RecordingError, match="labels changed"):
         save_decisions(root, second, prompt=None, rule=RULE, now=NOW)
+
+    assert files(root) == before
+
+
+def test_two_labels_for_one_address_are_refused_not_dropped(tmp_path: Path) -> None:
+    root = tree(tmp_path, [label("sat", link(0), "hub", confirmed=False)])
+    write_labels(root, read_labels(root) * 2)
+    before = files(root)
+
+    with pytest.raises(RecordingError, match="two labels"):
+        save_decisions(
+            root,
+            save_of(root, "queue", {link(0): "hub"}),
+            prompt=None,
+            rule=RULE,
+            now=NOW,
+        )
 
     assert files(root) == before
 

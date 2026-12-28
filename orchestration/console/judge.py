@@ -50,8 +50,10 @@ def _checked(save: dict[str, Any]) -> str:
     """The save as the command's input, or a refusal before anything is started."""
     version, answers = save.get("labels_version"), save.get("answers")
     problem = ""
-    if set(save) != {"view", "labels_version", "answers"}:
-        problem = "a save is a view, a labels_version and answers"
+    if set(save) != {"view", "labels_version", "run_id", "answers"}:
+        problem = "a save is a view, a labels_version, a run_id and answers"
+    elif not isinstance(save["run_id"], str | None):
+        problem = "bad run_id: reload the page"
     elif save["view"] not in VIEWS:
         problem = "unknown view"
     elif not isinstance(version, str) or not _VERSION.fullmatch(version):
