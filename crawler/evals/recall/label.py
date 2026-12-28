@@ -259,7 +259,7 @@ def select_hubs(rec: Recordings) -> list[SelectedHub]:
     by_exam: dict[str, list[SelectedHub]] = {}
     for label in rec.labels:
         key = (label.exam, label.url)
-        if not label.confirmed or label.label != "hub" or key in anchors:
+        if not label.counted or label.label != "hub" or key in anchors:
             continue
         if key in sampled and key not in listed and key not in ranks:
             continue

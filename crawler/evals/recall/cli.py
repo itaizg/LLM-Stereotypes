@@ -164,6 +164,19 @@ def register_eval(
     bench.add_argument("--fetch-rate", type=float, default=1.0)
     bench.add_argument("--fetch-hosts", type=int, default=4)
 
+    # Defaults repeat ``judge/record.py`` (SpotRule), for the reason given above.
+    review = judge_sub.add_parser(
+        "review", help="what the console's review page shows and saves, as JSON (free)"
+    )
+    review.add_argument(
+        "--save", action="store_true", help="first save the decisions on standard input"
+    )
+    review.add_argument("--dumps", metavar="DIR")
+    review.add_argument("--spot-rate", type=float, default=0.10)
+    review.add_argument("--spot-min", type=int, default=30)
+    review.add_argument("--overturn-limit", type=float, default=0.05)
+    review.add_argument("--spot-seed", default="spec-007")
+
 
 DUMPS_ENV = "CRAWLER_EVAL_DUMPS"
 

@@ -87,7 +87,7 @@ def _plain_method(provider: str, page: int) -> str:
 
 def compute_e1(rec: Recordings, *, allow_unlabelled: bool = False) -> E1Metrics:
     """The E1 metrics for ``rec``; ``UnconfirmedLabels`` if a hit is unconfirmed."""
-    confirmed = {(x.exam, x.url): x.label for x in rec.labels if x.confirmed}
+    confirmed = {(x.exam, x.url): x.label for x in rec.labels if x.counted}
     exam_of = {q.id: q.exam for q in rec.queries.queries}
 
     def is_relevant(exam: str, url: str) -> bool:
@@ -127,7 +127,7 @@ def compute_e1(rec: Recordings, *, allow_unlabelled: bool = False) -> E1Metrics:
     totals["unlabelled"] = len(unlabelled)
 
     methods, all_methods, shares = _by_method(rec, is_relevant, totals)
-    in_use = [x for x in rec.labels if x.confirmed and (x.exam, x.url) in present]
+    in_use = [x for x in rec.labels if x.counted and (x.exam, x.url) in present]
     corrections = sum(1 for x in in_use if x.label != x.suggested)
     corrected = rate(corrections, len(in_use))
     return E1Metrics(

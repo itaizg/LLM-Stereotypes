@@ -85,6 +85,7 @@ from crawler.evals.recall.judge.pages import (
     make_terms_check,
     reason_counts,
 )
+from crawler.evals.recall.judge.review import prompted_before, run_review
 from crawler.evals.recall.progress import log, run_log
 from crawler.evals.recall.recordings import dumps_lock, load_tree
 from crawler.guard import load_safety
@@ -574,7 +575,13 @@ def run_benchmark(
     rec = load_tree(root)
     items, skipped = judged_items(rec)
     definitions = load_definitions(definitions_path)
-    scored = build_scored_set(items, rec.labels, definitions, skipped=skipped)
+    scored = build_scored_set(
+        items,
+        rec.labels,
+        definitions,
+        skipped=skipped,
+        prompted_before=prompted_before(rec.labels, results_root),
+    )
     if not scored.rows:
         raise Precondition(f"no confirmed reference labels to score under {root}")
     consent = consent if consent is not None else load_consent()
@@ -692,4 +699,6 @@ def handle_judge(
     """``crawler eval judge <command>``."""
     if args.judge_command == "benchmark":
         return run_benchmark(args, env, now)
+    if args.judge_command == "review":
+        return run_review(args, env, now)
     raise UsageProblem(f"unknown judge command {args.judge_command!r}")
