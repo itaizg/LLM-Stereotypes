@@ -1,85 +1,23 @@
 from __future__ import annotations
 
-import http.client
-import json
 import re
 import sys
 import threading
 import time
-from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
-from console_fakes import FakeClock, FakeLauncher, Script
+from console_client import ask, assert_guarded, post
+from console_fakes import FakeLauncher, Script
 
 from orchestration.console import kinds, output, process, views
-from orchestration.console.engine import Engine
 from orchestration.console.server import ConsoleServer
 from orchestration.console.store import Store
 
 HOSTILE = "<script>alert(1)</script>"
 
 
-@pytest.fixture
-def server(
-    home: Path, launcher: FakeLauncher, clock: FakeClock
-) -> Iterator[ConsoleServer]:
-    store = Store(home)
-    engine = Engine(store, launcher, clock, home, lambda: ("enem", "sat"))
-    built = ConsoleServer(0, store, engine, home)
-    thread = threading.Thread(target=built.serve_forever, args=(0.05,), daemon=True)
-    thread.start()
-    yield built
-    built.shutdown()
-    built.server_close()
-
-
-def ask(
-    server: ConsoleServer,
-    path: str,
-    *,
-    method: str = "GET",
-    body: bytes | None = None,
-    headers: dict[str, str] | None = None,
-) -> tuple[int, dict[str, str], Any]:
-    connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
-    connection.request(method, path, body=body, headers=headers or {})
-    answer = connection.getresponse()
-    raw = answer.read()
-    connection.close()
-    found = dict(answer.getheaders())
-    is_json = found["Content-Type"].startswith("application/json")
-    return answer.status, found, json.loads(raw) if is_json else raw.decode()
-
-
-def post(
-    server: ConsoleServer, path: str, payload: object, **headers: str
-) -> tuple[int, Any]:
-    sent = {
-        "X-Console-Token": server.token,
-        "Content-Type": "application/json",
-        **headers,
-    }
-    status, _, body = ask(
-        server,
-        path,
-        method="POST",
-        body=json.dumps(payload).encode(),
-        headers=sent,
-    )
-    return status, body
-
-
 START = {"kind": "fetch", "exams": ["sat"], "request_id": "one"}
-
-
-def assert_guarded(headers: dict[str, str]) -> None:
-    assert headers["X-Frame-Options"] == "DENY"
-    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
-    assert headers["Cache-Control"] == "no-store"
-    assert headers["X-Content-Type-Options"] == "nosniff"
-    assert headers["Referrer-Policy"] == "no-referrer"
 
 
 def test_the_page_carries_the_token_under_a_nonce_policy(

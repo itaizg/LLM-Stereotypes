@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Judge review - Run console</title>
+<style nonce="__NONCE__">
+__BASE_CSS__
+  main { display: flex; flex-direction: column; gap: 16px; max-width: 1100px; margin: 0 auto; padding: 20px 24px 96px; }
+  #tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+  #tabs button { min-height: 44px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); font-weight: 500; }
+  #tabs [aria-selected=true] { border-color: var(--accent); color: var(--ink); }
+  #tabs span { margin-left: 6px; font-variant-numeric: tabular-nums; }
+  #about { max-width: 75ch; }
+  select { min-height: 36px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: inherit; font: inherit; }
+  #panel { display: flex; flex-direction: column; gap: 16px; }
+  #banners { display: grid; gap: 8px; }
+  .banner { padding: 10px 14px; border: 1px solid var(--tone-line); border-radius: 8px; background: var(--tone-bg); color: var(--tone); font-weight: 500; }
+  .item { display: grid; gap: 12px; }
+  .item.chosen { border-color: var(--accent); }
+  .item h2 { overflow-wrap: anywhere; }
+  a { color: var(--accent); }
+  .item .mono { color: var(--muted); font-size: 12px; line-height: 18px; }
+  .answers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .answers > div { padding: 8px 12px; border-radius: 6px; background: var(--idle-bg); overflow-wrap: anywhere; }
+  .answers b { font-size: 15px; }
+  .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .pick button { min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font-weight: 500; }
+  .pick [aria-pressed=true] { border-color: var(--button); background: var(--button); color: #fff; }
+  #save-bar { position: fixed; inset: auto 0 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 16px; padding: 12px 24px; border-top: 1px solid var(--line); background: var(--card); font-weight: 500; }
+  #save { min-height: 44px; padding: 0 20px; border: 0; border-radius: 6px; background: var(--button); color: #fff; font-weight: 600; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  caption { padding-bottom: 8px; text-align: left; font-size: 15px; font-weight: 600; }
+  th, td { padding: 6px 12px 6px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { font-weight: 500; }
+  thead th { border: 0; color: var(--muted); font-size: 13px; }
+  .flag { color: var(--tone); font-weight: 600; }
+  @media (max-width: 640px) {
+    main { padding: 16px 16px 120px; }
+    .answers { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+<header class="spread">
+  <div class="spread title">
+    <h1>Run console</h1>
+    <nav aria-label="Pages"><a href="/">Runs</a> <a href="/review" aria-current="page">Judge review</a></nav>
+  </div>
+  <p id="status" role="status" aria-live="polite">Loading the labels</p>
+</header>
+<div id="problem" class="notice" role="alert" hidden></div>
+
+<main>
+  <div id="tabs" role="tablist" aria-label="Judge review"></div>
+  <div id="banners"></div>
+  <div class="spread">
+    <p id="about" class="muted"></p>
+    <label id="filter" hidden>Exam <select id="exam"></select></label>
+  </div>
+  <div id="panel" role="tabpanel" tabindex="-1"></div>
+  <div id="pages" class="spread" hidden>
+    <button type="button" id="back" class="plain">Previous</button>
+    <span id="where" class="muted"></span>
+    <button type="button" id="next" class="plain">Next</button>
+  </div>
+</main>
+<div id="save-bar" hidden>
+  <span id="unsaved"></span>
+  <button type="button" id="drop" class="plain">Discard</button>
+  <button type="button" id="save">Save</button>
+</div>
+
+<script nonce="__NONCE__">
+__BASE_JS__
+const PAGE_ROWS = 25;
+// A save this size stays under the server's body limit, whatever the addresses are.
+const SAVE_ROWS = 25;
+const LABELS = { exam_file: "Exam file", hub: "Hub", irrelevant: "Irrelevant" };
+const BECAUSE = {
+  disagree: "The classifiers disagree",
+  low_confidence: "A classifier was not sure",
+  missing_verdict: "A classifier gave no answer",
+  not_recorded: "They agree, but the judge did not record it",
+  unverified: "Withdrawn by the stop rule",
+};
+const VIEWS = {
+  queue: {
+    name: "Queue",
+    about: "Addresses the judge could not label on its own. Your choice becomes the label.",
+    empty: () => state.unjudged
+      ? `Nothing to decide. No run has judged ${plural(state.unjudged, "unconfirmed item")} yet.`
+      : "Nothing to decide. Every label is confirmed.",
+    rows: () => state.queue,
+  },
+  check_reference: {
+    name: "Check reference",
+    about: "Both classifiers were sure, and both contradict the reference label. Pick the label that is right. Picking the current one keeps it.",
+    empty: () => state.check_reference
+      ? `Nothing left to check in benchmark ${state.check_reference.run_id}.`
+      : "No benchmark report on this computer (results/crawler/evals/judge/).",
+    rows: () => state.check_reference ? state.check_reference.rows : [],
+  },
+  spot_check: {
+    name: "Spot-check",
+    about: "A random sample of the labels the judge recorded. Pick the label that is right. Picking the current one confirms it.",
+    empty: () => state.recorded.length ? "Every sampled label is checked." : "The judge has not recorded any label yet.",
+    rows: () => state.spot_check.rows,
+  },
+  recorded: {
+    name: "Recorded",
+    about: "Every label the judge recorded that still counts. Pick another label to overturn one.",
+    empty: () => "The judge has not recorded any label yet.",
+    rows: () => state.recorded,
+  },
+  report: {
+    name: "Report",
+    about: "The newest benchmark on this computer. Intervals are 95%.",
+    empty: () => "No benchmark report on this computer (results/crawler/evals/judge/).",
+    rows: () => [],
+  },
+};
+
+// choices: view -> item key -> what the person picked and has not saved.
+const choices = Object.fromEntries(Object.keys(VIEWS).map((view) => [view, new Map()]));
+let state = null, view = "queue", page = 0, exam = "", saving = false;
+
+const keyOf = (row) => JSON.stringify([row.exam, row.url]);
+const labelName = (value) => LABELS[value] || value || "No answer";
+const percent = (value) => (100 * value).toFixed(1) + "%";
+function rate(found) {
+  return found.rate === null ? `${found.k} of ${found.n}`
+    : `${found.k} of ${found.n} = ${percent(found.rate)} (${percent(found.low)} to ${percent(found.high)})`;
+}
+
+// --- rows ---
+
+function readable(url) { try { return decodeURI(url); } catch { return url; } }
+
+function link(row) {
+  const text = row.title || readable(row.url);
+  // An address comes from the web: only a web link may become one.
+  if (!/^https?:\/\//i.test(row.url)) return el("span", text);
+  const node = el("a", text);
+  node.href = row.url;
+  node.target = "_blank";
+  node.rel = "noopener noreferrer";
+  return node;
+}
+
+function answer(name, given) {
+  const node = el("div");
+  if (!given) {
+    node.append(el("p", `Classifier ${name}`, "muted"), el("b", "No answer"));
+    return node;
+  }
+  node.append(el("p", given.model, "muted"), el("b", labelName(given.label)),
+    ` · ${given.confidence} confidence`, el("p", given.reason));
+  return node;
+}
+
+function picker(row, card) {
+  const node = el("div", undefined, "pick"), mine = choices[view], key = keyOf(row);
+  node.setAttribute("role", "group");
+  node.setAttribute("aria-label", "Label for " + (row.title || row.url));
+  const buttons = Object.keys(LABELS).map((value) => {
+    const now = value === row.label && view !== "queue";
+    const button = el("button", labelName(value) + (now ? " (current)" : ""));
+    button.type = "button";
+    button.dataset.value = value;
+    // Nothing would change, and the command refuses it.
+    button.disabled = now && view === "recorded";
+    button.addEventListener("click", () => {
+      if (saving) return;
+      if (mine.get(key) === value) mine.delete(key);
+      else mine.set(key, value);
+      mark();
+      showSaveBar();
+    });
+    return button;
+  });
+  function mark() {
+    card.classList.toggle("chosen", mine.has(key));
+    for (const button of buttons) button.setAttribute("aria-pressed", String(mine.get(key) === button.dataset.value));
+  }
+  mark();
+  node.append(...buttons);
+  return node;
+}
+
+function card(row) {
+  const node = el("article", undefined, "card item"), top = el("div"), title = el("h2");
+  title.append(link(row));
+  top.append(title);
+  if (title.textContent !== row.url) top.append(el("p", row.url, "mono"));
+  const facts = [row.exam, row.method ? "found by " + row.method : "no longer in the recordings"];
+  if (row.because) facts.push(BECAUSE[row.because]);
+  if (row.spot_check) facts.push("spot-check: " + row.spot_check);
+  top.append(el("p", facts.join(" · "), "muted"));
+  const answers = el("div", undefined, "answers");
+  answers.append(answer("A", row.verdicts.a), answer("B", row.verdicts.b));
+  node.append(top, answers, picker(row, node));
+  return node;
+}
+
+// --- the report ---
+
+function table(caption, heads, rows) {
+  const box = el("section", undefined, "card scroll"), node = el("table");
+  node.append(el("caption", caption));
+  if (heads) {
+    const head = el("thead"), line = el("tr");
+    for (const text of heads) { const cell = el("th", text); cell.scope = "col"; line.append(cell); }
+    head.append(line);
+    node.append(head);
+  }
+  const body = el("tbody");
+  for (const [first, ...rest] of rows) {
+    const line = el("tr"), cell = el("th", first);
+    cell.scope = "row";
+    line.append(cell, ...rest.map((value) => {
+      if (value !== true && value !== false) return el("td", String(value));
+      return el("td", value ? "Passed" : "Failed", "flag " + (value ? "ok" : "bad"));
+    }));
+    body.append(line);
+  }
+  node.append(body);
+  box.append(node);
+  return box;
+}
+
+function report(found) {
+  const names = Object.keys(found.per_classifier), scores = found.per_classifier;
+  const model = (name) => found.models[name] || name;
+  const checks = names.flatMap((name) => ["vs_rule", "vs_irrelevant", "recall"].map((key) => {
+    const check = found.gate[name][key];
+    return [`${model(name)}: ${check.name}`, check.passed, check.text];
+  }));
+  const both = found.combined;
+  checks.push([`Both: ${both.high_confidence.name}`, both.high_confidence.passed, both.high_confidence.text]);
+  const top = el("section", undefined, "card");
+  const line = el("div", undefined, "spread title");
+  line.append(el("h2", `Benchmark ${found.run_id}`),
+    el("span", found.passed ? "Passed" : "Failed", "chip " + (found.passed ? "ok" : "bad")));
+  top.append(line, el("p", `${found.date} · ${names.map(model).join(" and ")} · ${plural(found.items.total, "item")}`, "muted"));
+  for (const note of found.notes) top.append(el("p", note));
+  const kinds = Object.keys(LABELS);
+  return [
+    top,
+    table("What it had to pass", ["Check", "Result", "Measured"], checks),
+    table("Agreement with the reference labels", ["Who", "All answers", "High confidence", "Low confidence"], [
+      ["URL rule", rate(found.rule), "", ""],
+      ...names.map((name) => {
+        const by = scores[name].by_confidence;
+        return [model(name), rate(scores[name].agreement),
+          by.high ? rate(by.high) : "", by.low ? rate(by.low) : ""];
+      }),
+    ]),
+    table("The two classifiers together", null, [
+      ["Gave the same label", rate(both.classifiers_agree)],
+      ["Would go to your queue", rate(both.routed_to_review)],
+      ["Would be recorded", both.recorded.toLocaleString()],
+      ["Of those, not the reference label", both.wrong.toLocaleString()],
+      ["Of the rest, could change on a re-run", both.unstable.toLocaleString()],
+    ]),
+    ...names.map((name) => table(`${model(name)}: answers for each reference label`,
+      ["Reference label", ...kinds.map((kind) => `Said ${labelName(kind).toLowerCase()}`)],
+      kinds.map((kind) => [labelName(kind), ...kinds.map((said) => (scores[name].confusion[kind] || {})[said] || 0)]))),
+    table("Items", null, [
+      ...kinds.map((kind) => [labelName(kind), found.items.per_label[kind] || 0]),
+      ["Page was read", rate(found.items.page_read_share)],
+      ...Object.entries(found.items.left_out).map(([why, count]) => [`Left out: ${words(why)}`, count]),
+      ...names.flatMap((name) => Object.entries(scores[name].no_verdict)
+        .map(([why, count]) => [`${model(name)} gave no answer: ${words(why)}`, count])),
+    ]),
+  ];
+}
+
+// --- the page ---
+
+function shown() { return VIEWS[view].rows().filter((row) => !exam || row.exam === exam); }
+
+function showTabs() {
+  $("tabs").replaceChildren(...Object.entries(VIEWS).map(([name, { name: text, rows }]) => {
+    const tab = el("button", text), on = name === view;
+    tab.type = "button";
+    tab.id = "tab-" + name;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", String(on));
+    tab.setAttribute("aria-controls", "panel");
+    tab.tabIndex = on ? 0 : -1;
+    if (name !== "report") tab.append(el("span", rows().length.toLocaleString()));
+    tab.addEventListener("click", () => open(name));
+    return tab;
+  }));
+  $("panel").setAttribute("aria-labelledby", "tab-" + view);
+}
+
+function banners() {
+  const found = [], spot = state.spot_check;
+  if (spot.stopped) {
+    found.push(["bad", `The judge is stopped: ${rate(spot.overturned)} spot-checked labels were overturned, ` +
+      `over the ${percent(spot.limit)} limit. Labels nobody reviewed are back in the queue. A new benchmark starts a new count.`]);
+  } else if (view === "spot_check" && state.recorded.length) {
+    found.push(["idle", `Overturned so far: ${rate(spot.overturned)}. The judge stops above ${percent(spot.limit)}, ` +
+      `once ${spot.needed} are checked.` + (spot.elsewhere ? ` ${spot.elsewhere} more overturned outside the spot-check, not counted.` : "")]);
+  }
+  if (state.rules_changed && (view === "report" || view === "check_reference")) {
+    found.push(["warn", "The label rules have changed since this benchmark, or it does not say which it used. " +
+      "Some of its answers may follow the older rules."]);
+  }
+  if (view === "check_reference" && state.check_reference && state.check_reference.decided) {
+    found.push(["idle", `${state.check_reference.decided.toLocaleString()} already decided.`]);
+  }
+  return found.map(([kind, text]) => el("p", text, "banner " + kind));
+}
+
+function showPanel() {
+  const rows = shown(), last = Math.max(0, Math.ceil(rows.length / PAGE_ROWS) - 1);
+  page = Math.min(page, last);
+  const from = page * PAGE_ROWS, part = rows.slice(from, from + PAGE_ROWS);
+  const isReport = view === "report" && state.report;
+  $("panel").replaceChildren(...(isReport ? report(state.report)
+    : part.length ? part.map(card) : [el("p", VIEWS[view].empty(), "card")]));
+  $("pages").hidden = last === 0;
+  $("back").disabled = page === 0;
+  $("next").disabled = page === last;
+  setText($("where"), `${from + 1} to ${from + part.length} of ${rows.length.toLocaleString()}`);
+}
+
+function showFilter() {
+  const exams = [...new Set(VIEWS[view].rows().map((row) => row.exam))].sort();
+  if (!exams.includes(exam)) exam = "";
+  $("filter").hidden = exams.length < 2;
+  $("exam").replaceChildren(...["", ...exams].map((name) => {
+    const option = el("option", name || "All exams");
+    option.value = name;
+    option.selected = name === exam;
+    return option;
+  }));
+}
+
+function showSaveBar() {
+  const count = choices[view].size;
+  $("save-bar").hidden = !count;
+  setText($("unsaved"), `${plural(count, "choice")} not saved`);
+  $("save").disabled = $("drop").disabled = saving;
+  setText($("save"), saving ? "Saving" : "Save");
+}
+
+function show() {
+  showTabs();
+  $("banners").replaceChildren(...banners());
+  setText($("about"), VIEWS[view].about);
+  showFilter();
+  showPanel();
+  showSaveBar();
+}
+
+function open(name) {
+  if (saving) return;
+  view = name;
+  page = 0;
+  exam = "";
+  history.replaceState(null, "", "#" + name);
+  show();
+  $("tab-" + name).focus();
+}
+
+function turn(by) {
+  page += by;
+  showPanel();
+  $("panel").focus({ preventScroll: true });
+  scrollTo(0, 0);
+}
+
+// Choices for rows that have left a view go: there is nothing to save them on.
+function take(next) {
+  state = next;
+  for (const [name, { rows }] of Object.entries(VIEWS)) {
+    const here = new Set(rows().map(keyOf));
+    for (const key of choices[name].keys()) if (!here.has(key)) choices[name].delete(key);
+  }
+}
+
+async function load() {
+  take(await get("/api/review"));
+  setText($("status"), "");
+  show();
+}
+
+async function save() {
+  if (saving) return;
+  saving = true;
+  showSaveBar();
+  showProblem("");
+  const mine = choices[view], wanted = mine.size;
+  let saved = 0;
+  try {
+    while (mine.size) {
+      const part = [...mine].slice(0, SAVE_ROWS);
+      const answers = part.map(([key, label]) => {
+        const [of, url] = JSON.parse(key);
+        return { exam: of, url, label };
+      });
+      const next = await post("/api/review", { view, labels_version: state.labels_version, answers });
+      for (const [key] of part) mine.delete(key);
+      take(next);
+      saved += part.length;
+      setText($("status"), `${plural(saved, "label")} saved`);
+    }
+    if (saved < wanted) {
+      showProblem(`${plural(saved, "label")} saved, ${wanted - saved} not. ` +
+        "The stop rule moved the rest to the queue: decide them there.");
+    }
+  } catch (error) {
+    // Read again: the labels may have changed, or a lost answer may have been saved.
+    const before = mine.size;
+    try { take(await get("/api/review")); } catch { /* the first error says enough */ }
+    showProblem(`${error.message}. ` + (mine.size
+      ? `${plural(mine.size, "choice")} still not saved: check and save again.`
+      : before ? "The choices no longer apply, so nothing is left to save." : ""));
+  }
+  saving = false;
+  show();
+}
+
+$("tabs").addEventListener("keydown", (event) => {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+  if (!step) return;
+  const names = Object.keys(VIEWS);
+  open(names[(names.indexOf(view) + step + names.length) % names.length]);
+});
+$("exam").addEventListener("change", (event) => { exam = event.target.value; page = 0; showPanel(); });
+$("back").addEventListener("click", () => turn(-1));
+$("next").addEventListener("click", () => turn(1));
+$("save").addEventListener("click", save);
+$("drop").addEventListener("click", () => { choices[view].clear(); show(); });
+addEventListener("beforeunload", (event) => {
+  if (Object.values(choices).some((mine) => mine.size)) event.preventDefault();
+});
+
+if (Object.hasOwn(VIEWS, location.hash.slice(1))) view = location.hash.slice(1);
+load().catch((error) => {
+  setText($("status"), "");
+  showProblem("The labels cannot be shown: " + error.message);
+});
+</script>
+</body>
+</html>

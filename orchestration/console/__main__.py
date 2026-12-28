@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
 
-from orchestration.console import kinds, output
+from orchestration.console import judge, kinds, output
 from orchestration.console.engine import Engine
 from orchestration.console.process import SubprocessLauncher, SystemClock
 from orchestration.console.server import ConsoleServer
@@ -77,7 +77,9 @@ def run(env: Mapping[str, str], port: int) -> int:
         exams = partial(kinds.read_exams, masker)
         engine = Engine(store, launcher, SystemClock(), home, exams)
         try:
-            server = ConsoleServer(port, store, engine, home)
+            server = ConsoleServer(
+                port, store, engine, home, partial(judge.review, masker)
+            )
         except OSError as error:
             log.error("port %d is not free: %s", port, error)
             return 1

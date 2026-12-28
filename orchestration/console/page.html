@@ -5,54 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Run console</title>
 <style nonce="__NONCE__">
-  :root {
-    color-scheme: light dark;
-    --page: #eef1f4; --card: #ffffff; --ink: #17212b; --muted: #55636f; --line: #d5dce3;
-    --bar: #17212b; --accent: #1c5fa8; --button: #1c5fa8; --log: #17212b;
-    --ok: #1f7a5c; --ok-line: #c3cfd8;
-    --warn: #a65208; --warn-bg: #fff6ea; --warn-line: #dd9a55;
-    --bad: #b3261e; --bad-bg: #fdeeec; --bad-line: #df928b;
-    --run: #1c5fa8; --run-bg: #eaf2fb; --run-line: #6d9fd3;
-    --idle: #66737f; --idle-bg: #f6f8f9;
-    --sans: "IBM Plex Sans", system-ui, sans-serif;
-    --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
-    --lane: 6.5rem; --wire: 28px;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --page: #11181f; --card: #1a232c; --ink: #e4eaf0; --muted: #a3b1bd; --line: #33414d;
-      --bar: #0b1015; --accent: #7db4ee; --button: #2a6fb8; --log: #0b1015;
-      --ok: #5cc4a0; --ok-line: #3f505e;
-      --warn: #f0a860; --warn-bg: #33261a; --warn-line: #8f6233;
-      --bad: #ff9a90; --bad-bg: #38211f; --bad-line: #95504a;
-      --run: #7db4ee; --run-bg: #1a2d41; --run-line: #44729f;
-      --idle: #97a5b1; --idle-bg: #161e26;
-    }
-  }
-  * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/20px var(--sans); }
-  h1, h2, h3, p, ol, fieldset { margin: 0; padding: 0; }
-  h1 { font-size: 17px; line-height: 24px; }
-  h2 { font-size: 15px; }
-  h3 { font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: 4px; }
-  button { font: inherit; color: inherit; cursor: pointer; }
-  button:disabled { opacity: .5; cursor: not-allowed; }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  .mono { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
-  .muted { color: var(--muted); }
-  .error { color: var(--bad); }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
-  .plain { min-height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font-weight: 500; }
-  .link { min-height: 36px; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 500; }
-  .spread { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
-
-  .title { justify-content: flex-start; }
-
-  header { padding: 14px 24px; background: var(--bar); color: #fff; }
-  header p { color: #d3dbe3; }
-  .notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 24px; background: var(--warn-bg); color: var(--warn); border-bottom: 1px solid var(--warn-line); font-weight: 500; }
-
+__BASE_CSS__
   .layout { display: grid; grid-template-columns: 232px minmax(0, 1fr) 340px; gap: 20px; align-items: start; padding: 20px 24px 24px; }
   .side, main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   @media (max-width: 1240px) {
@@ -68,20 +21,11 @@
   form { display: flex; flex-direction: column; gap: 16px; }
   fieldset { border: 0; min-width: 0; }
   legend { padding: 0 0 4px; font-size: 13px; color: var(--muted); }
-  label { display: flex; align-items: center; gap: 10px; min-height: 34px; cursor: pointer; }
-  input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); }
   [type=submit] { min-height: 44px; border: 0; border-radius: 6px; background: var(--button); color: #fff; font-weight: 600; }
   #queue { list-style: none; }
   #queue li { padding: 6px 0; }
 
   #run-title { font-size: 24px; line-height: 32px; font-weight: 600; }
-  .chip { padding: 3px 10px; border: 1px solid; border-radius: 4px; font-size: 13px; font-weight: 500; }
-  .ok { --tone: var(--ok); --tone-bg: var(--card); --tone-line: var(--ok-line); }
-  .warn { --tone: var(--warn); --tone-bg: var(--warn-bg); --tone-line: var(--warn-line); }
-  .bad { --tone: var(--bad); --tone-bg: var(--bad-bg); --tone-line: var(--bad-line); }
-  .run { --tone: var(--run); --tone-bg: var(--run-bg); --tone-line: var(--run-line); }
-  .idle { --tone: var(--idle); --tone-bg: var(--idle-bg); --tone-line: var(--line); }
-  .chip { color: var(--tone); background: var(--tone-bg); border-color: var(--tone-line); }
 
   .scroll { overflow-x: auto; }
   #pipeline { display: grid; grid-template-columns: var(--lane) repeat(var(--columns, 3), minmax(150px, 1fr)); gap: 8px var(--wire); align-items: center; }
@@ -127,7 +71,10 @@
 </head>
 <body>
 <header class="spread">
-  <h1>Run console</h1>
+  <div class="spread title">
+    <h1>Run console</h1>
+    <nav aria-label="Pages"><a href="/" aria-current="page">Runs</a> <a href="/review">Judge review</a></nav>
+  </div>
   <p id="status" role="status" aria-live="polite"></p>
 </header>
 <div id="problem" class="notice" role="alert" hidden></div>
@@ -213,8 +160,7 @@
 <template id="icon-wire"><svg class="wire" aria-hidden="true" width="28" height="12" viewBox="0 0 28 12"><path d="M3 6H25M20 2 25 6 20 10" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></template>
 
 <script nonce="__NONCE__">
-"use strict";
-const TOKEN = "__TOKEN__";
+__BASE_JS__
 const LOG_LINES = 10000;
 const LOG_CHARS = 1000000;
 const FIRST_IDS = 5;
@@ -223,11 +169,8 @@ const TONES = {
   succeeded: "ok", succeeded_with_errors: "warn", failed: "bad", interrupted: "bad",
   running: "run", retry_wait: "run",
 };
-const $ = (id) => document.getElementById(id);
-const words = (state) => state.replaceAll("_", " ");
 const label = (state) => words(state).replace(/^./, (first) => first.toUpperCase());
 const tone = (state) => TONES[state] || "idle";
-const plural = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
 const title = (step) => step.name + (step.exam ? " " + step.exam : "");
 const runName = (run) => `Run ${run.id}: ${words(run.kind)}`;
 const seconds = (from, to) => Math.max(0, (to - Date.parse(from)) / 1000);
@@ -236,18 +179,8 @@ const time = (at) => new Date(at).toLocaleTimeString([], { hour12: false });
 // chosen: the step the maintainer clicked; null follows the run by itself.
 let run = null, chosen = null, cells = [], followed = null, offset = null;
 
-function el(tag, content, className) {
-  const node = document.createElement(tag);
-  if (content !== undefined) node.textContent = content;
-  if (className) node.className = className;
-  return node;
-}
-
 function icon(name) { return $("icon-" + name).content.firstElementChild.cloneNode(true); }
 
-// Written only when it changed, so focus, selection and screen readers are left alone.
-function setText(node, content) { if (node.textContent !== content) node.textContent = content; }
-function setClass(node, name) { if (node.className !== name) node.className = name; }
 function rebuild(node, key, build) {
   const text = JSON.stringify(key);
   if (node.dataset.key === text) return;
@@ -260,28 +193,6 @@ function duration(value) {
   if (whole >= 3600) return `${Math.floor(whole / 3600)}h ${two(Math.floor(whole / 60) % 60)}m`;
   if (whole >= 60) return `${Math.floor(whole / 60)}m ${two(whole % 60)}s`;
   return `${whole >= 10 || Number.isInteger(value) ? whole : value.toFixed(1)}s`;
-}
-
-async function answered(answer) {
-  const body = await answer.json();
-  if (!answer.ok) throw Object.assign(new Error(body.error), { refused: answer.status < 500 });
-  return body;
-}
-
-async function get(path) { return answered(await fetch(path)); }
-
-async function post(path, body) {
-  return answered(await fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Console-Token": TOKEN },
-    body: JSON.stringify(body || {}),
-  }));
-}
-
-// Kept apart from the status line, which the next poll writes again.
-function showProblem(message) {
-  $("problem").textContent = message;
-  $("problem").hidden = !message;
 }
 
 function changeQueue(path) {
