@@ -146,6 +146,8 @@ uv run --extra pipeline python -m orchestration.console
 
 A local page on http://127.0.0.1:8780/ that runs catalog validation, acquisition and fetch-only runs, one step at a time, with live logs, a saved queue and history. It passes your environment to the pipeline, so set `PIPELINE_DSN` first. History and logs are in `~/Library/Application Support/llm-stereotypes-console/` (`RUN_CONSOLE_HOME` moves it). Stop it with Ctrl-C, which stops a running stage too.
 
+**Judge review** (spec 007), linked from the header, shows what the two LLM classifiers could not label, the reference labels they both contradict, a random spot-check of the labels they recorded, and the newest benchmark report. Each decision is saved in `labels.yaml` as a person's, and the judge's labels stop counting when more than 5% of at least 30 checked ones are overturned. It needs the recordings (`python -m pipeline data pull`) and the judge's runs in `results/crawler/evals/judge/`.
+
 Not yet there: automatic retries, a stage time limit, cancel and resume of a running run, browsing older runs, paid agent and judge runs. Dagster stays until the console has all of it ([specs/008-run-console](specs/008-run-console/tasks.md)).
 
 ### Dagster
