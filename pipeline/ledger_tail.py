@@ -14,17 +14,19 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 
-def _is_event(raw: bytes) -> bool:
+def _is_whole(raw: bytes) -> bool:
+    """A cut event is never valid JSON. What parses is kept, for the reader to judge."""
     try:
-        return isinstance(json.loads(raw.decode("utf-8")), dict)
+        json.loads(raw.decode("utf-8"))
     except ValueError:
         return False
+    return True
 
 
 def whole_lines(path: Path) -> list[bytes]:
     """The ledger's lines without a torn last one. A torn line was never committed."""
     *lines, tail = path.read_bytes().split(b"\n")
-    return [*lines, tail] if tail and _is_event(tail) else lines
+    return [*lines, tail] if tail and _is_whole(tail) else lines
 
 
 def repair(path: Path) -> None:
@@ -38,7 +40,7 @@ def repair(path: Path) -> None:
     if not data or data.endswith(b"\n"):
         return
     keep = data.rfind(b"\n") + 1
-    if _is_event(data[keep:]):
+    if _is_whole(data[keep:]):
         with path.open("ab") as handle:
             handle.write(b"\n")
         return

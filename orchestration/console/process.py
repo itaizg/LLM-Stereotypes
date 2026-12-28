@@ -135,6 +135,8 @@ class _Process:
             code = self._popen.wait(timeout=timeout_s)
         except subprocess.TimeoutExpired:
             return None
+        # What the command left behind would hold the step lock and block the queue.
+        self._signal(signal.SIGKILL)
         self._finish()
         return code
 

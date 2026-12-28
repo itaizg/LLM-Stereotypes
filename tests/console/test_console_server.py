@@ -125,6 +125,14 @@ def test_a_foreign_host_name_is_refused(server: ConsoleServer) -> None:
     assert status == 403
 
 
+@pytest.mark.parametrize("site", ["cross-site", "same-site"])
+def test_another_site_cannot_start_lookups(server: ConsoleServer, site: str) -> None:
+    sent = {"Sec-Fetch-Site": site}
+
+    assert ask(server, "/api/options", headers=sent)[0] == 403
+    assert ask(server, "/", headers=sent)[0] == 200  # a link to the page still works
+
+
 @pytest.mark.parametrize(
     ("headers", "expected"),
     [

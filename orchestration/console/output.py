@@ -15,6 +15,10 @@ _SECRET_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|DSN", re.IGNORECASE)
 _HEADERS = "OTEL_EXPORTER_OTLP_HEADERS"
 _SHORTEST_SECRET = 4
 _URL_PASSWORD = re.compile(r"(://[^/\s:@]*:)[^/\s]*@")
+# ``?password=…`` in an address, or the ``password=…`` form of a connection string.
+_NAMED_PASSWORD = re.compile(
+    r"(\b(?:ssl)?password\s*=\s*)(?:'(?:[^'\\]|\\.)*'|[^\s&'\"]+)", re.IGNORECASE
+)
 _LOG_PREFIX = re.compile(r"^(?:\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} [A-Z]+ |.*? msg=)")
 _PROGRESS = re.compile(r"^[a-z_]+ (\d+) of (\d+|\?)\s")
 _CANDIDATE = re.compile(r"^candidate (\S+) exam=(\S+) domain=(\S+)$")
@@ -55,7 +59,8 @@ class Masker:
     def mask(self, text: str) -> str:
         for secret in self.secrets:
             text = text.replace(secret, "***")
-        return _URL_PASSWORD.sub(r"\1***@", text)
+        text = _URL_PASSWORD.sub(r"\1***@", text)
+        return _NAMED_PASSWORD.sub(r"\1***", text)
 
 
 def unprefixed(line: str) -> str:
@@ -75,7 +80,7 @@ def progress(line: str) -> tuple[int, int | None] | None:
 
 def summary_line(lines: Sequence[str], prefix: str) -> str:
     """The command's last ``<prefix>: …`` line, or ``""``."""
-    found = [line for line in lines if line.startswith(f"{prefix}:")]
+    found = [line for line in map(unprefixed, lines) if line.startswith(f"{prefix}:")]
     return found[-1] if found else ""
 
 
@@ -88,12 +93,14 @@ def count(summary: str, key: str) -> int:
 def listed_ids(lines: Sequence[str], summary_prefix: str) -> list[str]:
     """The ids a listing command printed above its summary line."""
     marker = f"{summary_prefix}:"
-    return [line for line in lines if line and not line.startswith(marker)]
+    return [
+        line for line in map(unprefixed, lines) if line and not line.startswith(marker)
+    ]
 
 
 def pending_ids(lines: Sequence[str]) -> list[str]:
     """Source ids from ``candidate <id> exam=<exam> domain=<domain>`` lines."""
-    return [match[1] for line in lines if (match := _CANDIDATE.match(line))]
+    return [match[1] for line in lines if (match := _CANDIDATE.match(unprefixed(line)))]
 
 
 def headline(errors: Sequence[str]) -> str:

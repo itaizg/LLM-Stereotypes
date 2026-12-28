@@ -132,6 +132,10 @@ class Handler(BaseHTTPRequestHandler):
     def _get(self) -> None:
         url = urlsplit(self.path)
         app = self.app
+        # Another site cannot read an answer, but each lookup would start a process.
+        site = self.headers.get("Sec-Fetch-Site", "none")
+        if url.path != "/" and site not in ("same-origin", "none"):
+            raise _Bad(HTTPStatus.FORBIDDEN, "ask from the console's own page")
         if url.path == "/":
             self._page()
         elif url.path == "/api/state":

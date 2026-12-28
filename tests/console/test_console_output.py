@@ -34,6 +34,22 @@ def test_a_password_inside_a_url_is_masked_without_being_known() -> None:
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        "postgresql://localhost/db?user=u&password=hunter2&sslmode=require",
+        "host=localhost password=hunter2 dbname=db",
+        "host=localhost password='hunter2 x' dbname=db",
+    ],
+)
+def test_a_named_password_is_masked_and_the_rest_is_kept(text: str) -> None:
+    masked = output.Masker(()).mask(f"bad {text} end")
+
+    assert "hunter2" not in masked
+    assert "password=***" in masked
+    assert "db" in masked and masked.endswith(" end")
+
+
+@pytest.mark.parametrize(
     "line",
     [
         "fetch 12 of 40  src_1  fetched  3.2s",
@@ -59,6 +75,16 @@ def test_the_summary_is_the_last_matching_line_and_counts_are_read() -> None:
     assert summary == lines[-1]
     assert output.count(summary, "errors") == 3
     assert output.count(summary, "missing") == 0
+
+
+def test_a_log_prefix_is_removed_from_every_line_that_is_read() -> None:
+    at = "2026-01-01 10:00:00,123 INFO "
+
+    summary = output.summary_line([f"{at}fetch: errors=1"], "fetch")
+    listed = output.listed_ids([f"{at}sat", f"{at}exams: count=1"], "exams")
+    pending = output.pending_ids([f"{at}candidate src_1 exam=sat domain=a.org"])
+
+    assert (summary, listed, pending) == ("fetch: errors=1", ["sat"], ["src_1"])
 
 
 def test_listed_and_pending_ids() -> None:

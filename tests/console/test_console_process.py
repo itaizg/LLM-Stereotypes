@@ -120,6 +120,15 @@ def test_stop_kills_a_child_that_ignores_sigterm_and_its_child(tmp_path: Path) -
     wait_until(gone)
 
 
+def test_a_child_left_behind_by_a_finished_step_frees_the_lock(
+    runner: process.SubprocessLauncher, tmp_path: Path
+) -> None:
+    running = runner.start(argv("--child"), tmp_path / "a.log", lambda *_: None)
+
+    assert running.wait(20) == 0
+    wait_until(lambda: runner.orphan_pid() is None, seconds=5)
+
+
 def test_the_lock_stays_held_after_the_console_is_killed(tmp_path: Path) -> None:
     lock = tmp_path / "step.lock"
     script = (

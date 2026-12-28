@@ -49,6 +49,7 @@ class Engine:
         self._wake = threading.Event()
         self._stopping = threading.Event()
         self._running: Running | None = None
+        self._busy = False
         self.paused: str | None = None
         self.history_error: str | None = None
         self._recover()
@@ -126,6 +127,9 @@ class Engine:
     def continue_queue(self) -> None:
         if self.orphan_pid() is not None:
             raise Refused("a stage from an earlier console is still running")
+        if self._busy:
+            # Its error is still being handled: unpaused now, it would run on.
+            raise Refused("a run is still ending; try again in a moment")
         self.paused = None
         self._wake.set()
 
@@ -167,12 +171,15 @@ class Engine:
             )
             log.warning("run %d not started: %s", run.id, reason)
         elif self._store.set_run_state(run.id, "queued", "running", at=self._now()):
+            self._busy = True
             try:
                 self._execute(run)
             except Exception as error:  # whatever it was, the run must not stay open
                 log.exception("run %d stopped by an error", run.id)
                 self._pause(error)
                 self._abandon(run)
+            finally:
+                self._busy = False
         return True
 
     def _abandon(self, run: Run) -> None:

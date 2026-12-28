@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from console_fakes import FakeClock, FakeLauncher, Script
@@ -242,6 +243,29 @@ def test_nothing_more_runs_once_output_cannot_be_recorded(
     assert names(launcher) == ["fetch enem"]
     assert step_states(home, run_id) == ["failed", "not_run"]
     assert state_of(home, run_id) == "failed"
+
+
+def test_the_queue_cannot_continue_while_a_failed_run_is_closing(
+    engine: Engine, launcher: FakeLauncher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launcher.scripts[tuple(kinds.command("fetch", "enem"))] = Script(
+        hang=True, log_error="disk full"
+    )
+    finish = Store.finish_attempt
+
+    def continued(*args: Any, **named: Any) -> None:
+        with pytest.raises(Refused):
+            engine.continue_queue()
+        finish(*args, **named)
+
+    monkeypatch.setattr(Store, "finish_attempt", continued)
+    engine.start_run("fetch", ["enem", "sat"], "a")
+
+    drain(engine)
+
+    assert names(launcher) == ["fetch enem"]
+    engine.continue_queue()
+    assert engine.paused is None
 
 
 def test_a_stage_that_cannot_start_closes_the_run(

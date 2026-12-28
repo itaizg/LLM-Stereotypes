@@ -67,12 +67,13 @@ def test_damage_in_the_middle_is_still_refused(tmp_path: Path) -> None:
         _append(path)
 
 
+@pytest.mark.parametrize("line", [b'{"seq":3,"note":"by hand"}', b'["by hand"]', b"3"])
 def test_a_parseable_last_line_that_is_not_an_event_is_refused_and_kept(
-    tmp_path: Path,
+    tmp_path: Path, line: bytes
 ) -> None:
     """A torn write is never valid JSON, so this is someone's edit: do not delete it."""
     path = _ledger(tmp_path)
-    path.write_bytes(path.read_bytes() + b'{"seq":3,"note":"by hand"}')
+    path.write_bytes(path.read_bytes() + line)
     before = path.read_bytes()
 
     with pytest.raises(LedgerError):
