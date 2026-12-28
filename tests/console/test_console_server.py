@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import sys
 import threading
 import time
@@ -92,6 +93,16 @@ def test_the_page_carries_the_token_under_a_nonce_policy(
     assert f'<script nonce="{nonce.split(chr(39))[0]}">' in page
     assert "innerHTML" not in page
     assert_guarded(headers)
+
+
+def test_the_page_holds_nothing_its_policy_would_block(server: ConsoleServer) -> None:
+    """The browser drops these silently, so the page would only look wrong."""
+    _, _, page = ask(server, "/")
+
+    assert " style=" not in page
+    assert re.search(r"\son[a-z]+=", page) is None
+    assert re.search(r"https?://|url\(|@import|<link", page) is None
+    assert re.search(r"<(script|style)>", page) is None
 
 
 @pytest.mark.parametrize(

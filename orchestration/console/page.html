@@ -5,96 +5,295 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Run console</title>
 <style nonce="__NONCE__">
-  :root { color-scheme: light dark; --line: #8886; --bad: #c0392b; --warn: #b9770e; --good: #1e8449; }
-  body { font: 15px/1.45 system-ui, sans-serif; max-width: 62rem; margin: 0 auto; padding: 1rem; }
-  h1 { font-size: 1.35rem; } h2 { font-size: 1.1rem; margin: 1.5rem 0 .5rem; }
-  fieldset { border: 1px solid var(--line); border-radius: 6px; }
-  label { margin-right: 1rem; white-space: nowrap; }
-  button { font: inherit; padding: .25rem .8rem; cursor: pointer; }
-  :focus-visible { outline: 3px solid #2e86de; outline-offset: 2px; }
-  table { border-collapse: collapse; width: 100%; }
-  th, td { border-bottom: 1px solid var(--line); text-align: left; padding: .3rem .5rem; vertical-align: top; }
-  pre { border: 1px solid var(--line); border-radius: 6px; padding: .6rem; height: 20rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
-  .notice { border: 1px solid var(--warn); border-radius: 6px; padding: .6rem; margin: .5rem 0; }
-  .failed, .interrupted, .error { color: var(--bad); }
-  .succeeded_with_errors, .running { color: var(--warn); }
-  .succeeded { color: var(--good); }
-  [hidden] { display: none; }
+  :root {
+    color-scheme: light dark;
+    --page: #eef1f4; --card: #ffffff; --ink: #17212b; --muted: #55636f; --line: #d5dce3;
+    --bar: #17212b; --accent: #1c5fa8; --button: #1c5fa8; --log: #17212b;
+    --ok: #1f7a5c; --ok-line: #c3cfd8;
+    --warn: #a65208; --warn-bg: #fff6ea; --warn-line: #dd9a55;
+    --bad: #b3261e; --bad-bg: #fdeeec; --bad-line: #df928b;
+    --run: #1c5fa8; --run-bg: #eaf2fb; --run-line: #6d9fd3;
+    --idle: #66737f; --idle-bg: #f6f8f9;
+    --sans: "IBM Plex Sans", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    --lane: 6.5rem; --wire: 28px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #11181f; --card: #1a232c; --ink: #e4eaf0; --muted: #a3b1bd; --line: #33414d;
+      --bar: #0b1015; --accent: #7db4ee; --button: #2a6fb8; --log: #0b1015;
+      --ok: #5cc4a0; --ok-line: #3f505e;
+      --warn: #f0a860; --warn-bg: #33261a; --warn-line: #8f6233;
+      --bad: #ff9a90; --bad-bg: #38211f; --bad-line: #95504a;
+      --run: #7db4ee; --run-bg: #1a2d41; --run-line: #44729f;
+      --idle: #97a5b1; --idle-bg: #161e26;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/20px var(--sans); }
+  h1, h2, h3, p, ol, fieldset { margin: 0; padding: 0; }
+  h1 { font-size: 17px; line-height: 24px; }
+  h2 { font-size: 15px; }
+  h3 { font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: 4px; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .mono { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+  .muted { color: var(--muted); }
+  .error { color: var(--bad); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  .plain { min-height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font-weight: 500; }
+  .link { min-height: 36px; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 500; }
+  .spread { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
+
+  .title { justify-content: flex-start; }
+
+  header { padding: 14px 24px; background: var(--bar); color: #fff; }
+  header p { color: #d3dbe3; }
+  .notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 24px; background: var(--warn-bg); color: var(--warn); border-bottom: 1px solid var(--warn-line); font-weight: 500; }
+
+  .layout { display: grid; grid-template-columns: 232px minmax(0, 1fr) 340px; gap: 20px; align-items: start; padding: 20px 24px 24px; }
+  .side, main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  @media (max-width: 1240px) {
+    .layout { grid-template-columns: 232px minmax(0, 1fr); }
+    #details { grid-column: 2; }
+  }
+  @media (max-width: 760px) {
+    .layout { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+    #details { grid-column: 1; }
+    .axis span:nth-last-child(2):not(:first-child) { display: none; }
+  }
+
+  form { display: flex; flex-direction: column; gap: 16px; }
+  fieldset { border: 0; min-width: 0; }
+  legend { padding: 0 0 4px; font-size: 13px; color: var(--muted); }
+  label { display: flex; align-items: center; gap: 10px; min-height: 34px; cursor: pointer; }
+  input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); }
+  [type=submit] { min-height: 44px; border: 0; border-radius: 6px; background: var(--button); color: #fff; font-weight: 600; }
+  #queue { list-style: none; }
+  #queue li { padding: 6px 0; }
+
+  #run-title { font-size: 24px; line-height: 32px; font-weight: 600; }
+  .chip { padding: 3px 10px; border: 1px solid; border-radius: 4px; font-size: 13px; font-weight: 500; }
+  .ok { --tone: var(--ok); --tone-bg: var(--card); --tone-line: var(--ok-line); }
+  .warn { --tone: var(--warn); --tone-bg: var(--warn-bg); --tone-line: var(--warn-line); }
+  .bad { --tone: var(--bad); --tone-bg: var(--bad-bg); --tone-line: var(--bad-line); }
+  .run { --tone: var(--run); --tone-bg: var(--run-bg); --tone-line: var(--run-line); }
+  .idle { --tone: var(--idle); --tone-bg: var(--idle-bg); --tone-line: var(--line); }
+  .chip { color: var(--tone); background: var(--tone-bg); border-color: var(--tone-line); }
+
+  .scroll { overflow-x: auto; }
+  #pipeline { display: grid; grid-template-columns: var(--lane) repeat(var(--columns, 3), minmax(150px, 1fr)); gap: 8px var(--wire); align-items: center; }
+  #pipeline .head { font-size: 13px; font-weight: 500; color: var(--muted); }
+  .cell { position: relative; min-width: 0; align-self: stretch; }
+  .wire { position: absolute; left: calc(-1 * var(--wire)); top: calc(50% - 6px); color: var(--muted); }
+  .step { display: flex; align-items: flex-start; gap: 8px; width: 100%; height: 100%; min-height: 56px; padding: 8px 10px; text-align: left; border: 1px solid var(--tone-line); border-radius: 6px; background: var(--tone-bg); }
+  .step.idle { border-style: dashed; }
+  .step[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .step svg { flex: 0 0 18px; margin-top: 1px; color: var(--tone); }
+  .step span { display: block; min-width: 0; }
+  .step .what { font-weight: 600; }
+  .step .flag, .flag { color: var(--warn); }
+  .bad .what, .idle .what { color: var(--tone); }
+  .step .more { font-size: 12px; line-height: 16px; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+  .mark { stroke: var(--card); }
+
+  .lane { display: grid; grid-template-columns: var(--lane) minmax(0, 1fr); align-items: center; }
+  .lane .mono { font-size: 12px; padding-right: 8px; }
+  .track { position: relative; min-height: 24px; height: 100%; border: solid var(--line); border-width: 0 1px; }
+  .track i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
+  .track b { position: absolute; top: 4px; height: 16px; min-width: 4px; border-radius: 2px; background: var(--tone); box-shadow: 0 0 0 1px var(--card); cursor: pointer; }
+  .track b.chosen { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); z-index: 1; }
+  .axis { position: relative; height: 16px; margin: 4px 0 0 var(--lane); font-size: 12px; line-height: 16px; color: var(--muted); }
+  .axis span { position: absolute; transform: translateX(-50%); }
+  .axis span:first-child { transform: none; }
+  .axis span:last-child { right: 0; transform: none; }
+
+  #details { padding: 0; min-width: 0; }
+  #details > div { padding: 12px 16px; }
+  #details > div + div { border-top: 1px solid var(--line); }
+  #step-title { font-size: 18px; line-height: 24px; }
+  #step-state { font-weight: 500; color: var(--tone); }
+  .metric { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .metric.zero { font-weight: 400; color: var(--muted); }
+  details summary { min-height: 32px; line-height: 32px; color: var(--accent); font-weight: 500; cursor: pointer; }
+  .ids { max-height: 16rem; overflow: auto; }
+  .ids div, #first-ids div { line-height: 24px; }
+  #log { max-height: 20rem; padding: 12px; overflow: auto; border-radius: 6px; background: var(--log); color: #e4eaf0; font: 12px/19px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  #log time { color: #9fb0bf; }
+  #review button { display: flex; justify-content: space-between; align-items: center; width: 100%; }
 </style>
 </head>
 <body>
-<h1>Run console</h1>
-<p id="status" role="status" aria-live="polite"></p>
+<header class="spread">
+  <h1>Run console</h1>
+  <p id="status" role="status" aria-live="polite"></p>
+</header>
 <div id="orphan" class="notice" hidden></div>
-<div id="paused" class="notice" hidden><span></span> <button type="button">Continue the queue</button></div>
+<div id="paused" class="notice" hidden><span></span> <button type="button" class="plain">Continue the queue</button></div>
 
-<h2>Start a run</h2>
-<form id="start">
-  <fieldset>
-    <legend>Kind</legend>
-    <label><input type="radio" name="kind" value="acquisition" checked> Acquisition</label>
-    <label><input type="radio" name="kind" value="fetch"> Fetch only</label>
-    <label><input type="radio" name="kind" value="catalog"> Catalog validation</label>
-  </fieldset>
-  <fieldset id="exams">
-    <legend>Exams</legend>
-    <p><button type="button" id="all">Select all</button></p>
-    <div></div>
-  </fieldset>
-  <p><button type="submit">Start</button> <span id="start-error" class="error" role="alert"></span></p>
-</form>
+<div class="layout">
+  <div class="side">
+    <form id="start" class="card">
+      <h2>Start a run</h2>
+      <fieldset>
+        <legend>Kind</legend>
+        <label><input type="radio" name="kind" value="acquisition" checked> Acquisition</label>
+        <label><input type="radio" name="kind" value="fetch"> Fetch only</label>
+        <label><input type="radio" name="kind" value="catalog"> Catalog validation</label>
+      </fieldset>
+      <fieldset id="exams">
+        <legend>Exams</legend>
+        <div></div>
+        <button type="button" id="all" class="link">Select all</button>
+      </fieldset>
+      <button type="submit" disabled>Start</button>
+      <p id="start-error" class="error" role="alert"></p>
+    </form>
+    <section class="card" aria-labelledby="queue-title">
+      <h2 id="queue-title">Queue</h2>
+      <ol id="queue"></ol>
+    </section>
+  </div>
 
-<h2 id="run-title">Run</h2>
-<p id="run-state"></p>
-<div id="notices"></div>
-<table>
-  <thead><tr><th>Step</th><th>State</th><th>Progress</th><th>Result</th><th>Log</th></tr></thead>
-  <tbody id="steps"></tbody>
-</table>
-<h2 id="log-title">Log</h2>
-<pre id="log" tabindex="0" aria-labelledby="log-title"></pre>
+  <main>
+    <div class="spread">
+      <div>
+        <div class="spread title">
+          <h2 id="run-title">No run yet</h2>
+          <span id="run-state" class="chip" hidden></span>
+        </div>
+        <p id="run-meta" class="muted">Start one, and its steps appear here.</p>
+        <p id="run-reason" class="error"></p>
+      </div>
+      <button type="button" id="live" class="plain" hidden>Follow the running step</button>
+    </div>
+    <section id="pipeline-card" class="card scroll" aria-label="Pipeline" hidden>
+      <div id="pipeline"></div>
+    </section>
+    <section id="timeline-card" class="card" aria-labelledby="timeline-title" hidden>
+      <div class="spread">
+        <h2 id="timeline-title">Timeline</h2>
+        <p class="muted">Steps run one at a time. <span id="clock"></span></p>
+      </div>
+      <!-- Hidden from screen readers: each step above already says its state and time. -->
+      <div id="timeline" aria-hidden="true"></div>
+    </section>
+  </main>
 
-<h2>Queue</h2>
-<ol id="queue"></ol>
+  <section id="details" class="card" aria-label="Step details" hidden>
+    <div>
+      <h2 id="step-title"></h2>
+      <p id="step-state"></p>
+      <p id="step-when" class="muted"></p>
+      <p id="step-why" class="error mono"></p>
+    </div>
+    <div id="result"><h3>Result</h3><div id="metrics"></div></div>
+    <div id="pending" hidden>
+      <h3>Awaiting your review</h3>
+      <div id="first-ids" class="mono"></div>
+      <details id="other-ids"><summary></summary><div class="ids mono" tabindex="0"></div></details>
+    </div>
+    <div>
+      <h3 id="log-title">Log</h3>
+      <p id="log-empty" class="muted">No output yet</p>
+      <div id="log" tabindex="0" role="region" aria-labelledby="log-title" hidden></div>
+    </div>
+    <div id="review" hidden><h2></h2><div></div></div>
+  </section>
+</div>
+
+<template id="icon-ok"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="8" fill="currentColor"/><path class="mark" d="M5.5 9.3 8 11.8 12.6 6.6" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></template>
+<template id="icon-warn"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M9 1 17.5 16.5H.5z" fill="currentColor"/><path class="mark" d="M9 7v4M9 13.6v.1" fill="none" stroke-width="2" stroke-linecap="round"/></svg></template>
+<template id="icon-bad"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="8" fill="currentColor"/><path class="mark" d="M6 6l6 6M12 6l-6 6" fill="none" stroke-width="2" stroke-linecap="round"/></svg></template>
+<template id="icon-run"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="3" fill="currentColor"/><path d="M9 2a7 7 0 1 1-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></template>
+<template id="icon-idle"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/></svg></template>
+<template id="icon-wire"><svg class="wire" aria-hidden="true" width="28" height="12" viewBox="0 0 28 12"><path d="M3 6H25M20 2 25 6 20 10" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></template>
 
 <script nonce="__NONCE__">
 "use strict";
 const TOKEN = "__TOKEN__";
+const LOG_LINES = 10000;
+const FIRST_IDS = 5;
+const TICKS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800];
+const TONES = {
+  succeeded: "ok", succeeded_with_errors: "warn", failed: "bad", interrupted: "bad",
+  running: "run", retry_wait: "run",
+};
 const $ = (id) => document.getElementById(id);
 const words = (state) => state.replaceAll("_", " ");
-let shown = "", followed = null, chosen = null, offset = null, runId = null;
+const label = (state) => words(state).replace(/^./, (first) => first.toUpperCase());
+const tone = (state) => TONES[state] || "idle";
+const plural = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
+const title = (step) => step.name + (step.exam ? " " + step.exam : "");
+const runName = (run) => `Run ${run.id}: ${words(run.kind)}`;
+const seconds = (from, to) => Math.max(0, (to - Date.parse(from)) / 1000);
+const time = (at) => new Date(at).toLocaleTimeString([], { hour12: false });
 
-function el(tag, text, className) {
+// chosen: the step the maintainer clicked; null follows the run by itself.
+let run = null, chosen = null, cells = [], followed = null, offset = null;
+
+function el(tag, content, className) {
   const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
+  if (content !== undefined) node.textContent = content;
   if (className) node.className = className;
   return node;
 }
 
-async function get(path) {
-  const answer = await fetch(path);
-  if (!answer.ok) throw new Error((await answer.json()).error);
-  return answer.json();
+function icon(name) { return $("icon-" + name).content.firstElementChild.cloneNode(true); }
+
+// Written only when it changed, so focus, selection and screen readers are left alone.
+function setText(node, content) { if (node.textContent !== content) node.textContent = content; }
+function setClass(node, name) { if (node.className !== name) node.className = name; }
+function rebuild(node, key, build) {
+  const text = JSON.stringify(key);
+  if (node.dataset.key === text) return;
+  node.dataset.key = text;
+  node.replaceChildren(...build());
 }
 
+function duration(value) {
+  const whole = Math.floor(value), two = (number) => String(number).padStart(2, "0");
+  if (whole >= 3600) return `${Math.floor(whole / 3600)}h ${two(Math.floor(whole / 60) % 60)}m`;
+  if (whole >= 60) return `${Math.floor(whole / 60)}m ${two(whole % 60)}s`;
+  return `${whole >= 10 || Number.isInteger(value) ? whole : value.toFixed(1)}s`;
+}
+
+async function answered(answer) {
+  const body = await answer.json();
+  if (!answer.ok) throw new Error(body.error);
+  return body;
+}
+
+async function get(path) { return answered(await fetch(path)); }
+
 async function post(path, body) {
-  const answer = await fetch(path, {
+  return answered(await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Console-Token": TOKEN },
     body: JSON.stringify(body || {}),
-  });
-  if (!answer.ok) throw new Error((await answer.json()).error);
-  return answer.json();
+  }));
+}
+
+function showProblem(error) { $("status").textContent = error.message; }
+
+// --- start a run ---
+
+function kind() { return document.querySelector("[name=kind]:checked").value; }
+function picked() { return [...document.querySelectorAll("[name=exam]:checked")].map((box) => box.value); }
+function showForm() {
+  $("exams").hidden = kind() === "catalog";
+  $("start").querySelector("[type=submit]").disabled = kind() !== "catalog" && !picked().length;
 }
 
 async function options() {
   const found = await get("/api/options");
-  const box = $("exams").querySelector("div");
-  box.replaceChildren(...found.exams.map((exam) => {
-    const label = el("label"), input = el("input");
+  $("exams").querySelector("div").replaceChildren(...found.exams.map((exam) => {
+    const line = el("label"), input = el("input");
     input.type = "checkbox"; input.name = "exam"; input.value = exam;
-    label.append(input, " " + exam);
-    return label;
+    line.append(input, el("span", exam, "mono"));
+    return line;
   }));
   if (found.catalog_error) {
     $("start-error").textContent = "The catalog cannot be read: " + found.catalog_error;
@@ -103,139 +302,327 @@ async function options() {
       radio.checked = radio.value === "catalog";
     }
   }
-  showExams();
+  showForm();
 }
 
-function kind() { return document.querySelector("[name=kind]:checked").value; }
-function showExams() { $("exams").hidden = kind() === "catalog"; }
-
-for (const radio of document.querySelectorAll("[name=kind]")) radio.addEventListener("change", showExams);
+$("start").addEventListener("change", showForm);
 $("all").addEventListener("click", () => {
   for (const box of document.querySelectorAll("[name=exam]")) box.checked = true;
+  showForm();
 });
 $("start").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const button = event.submitter;
-  button.disabled = true;
+  $("start").querySelector("[type=submit]").disabled = true;
   $("start-error").textContent = "";
-  const exams = kind() === "catalog" ? [] :
-    [...document.querySelectorAll("[name=exam]:checked")].map((box) => box.value);
   try {
+    const exams = kind() === "catalog" ? [] : picked();
     await post("/api/runs", { kind: kind(), exams, request_id: crypto.randomUUID() });
   } catch (error) {
     $("start-error").textContent = error.message;
   }
-  button.disabled = false;
+  showForm();
 });
 $("paused").querySelector("button").addEventListener("click", () =>
-  post("/api/queue/continue").catch((error) => { $("status").textContent = error.message; }));
+  post("/api/queue/continue").catch(showProblem));
 
-function follow(attempt, title) {
-  if (followed === attempt) return;
-  followed = attempt;
-  offset = null;
-  $("log").textContent = "";
-  $("log-title").textContent = "Log: " + title;
-}
-
-function stepRow(step) {
-  const title = step.name + (step.exam ? " " + step.exam : "");
-  const last = step.attempts.at(-1);
-  const row = el("tr");
-  const progress = last && last.progress_done !== null
-    ? `${last.progress_done} of ${last.progress_total ?? "?"}` : "";
-  const result = (last && last.headline) || step.summary || "";
-  const cell = el("td");
-  if (last) {
-    const button = el("button", "Show log");
+function showQueue(queue) {
+  rebuild($("queue"), queue, () => queue.length ? queue.map((waiting) => {
+    const item = el("li"), button = el("button", "Remove", "link");
     button.type = "button";
-    button.setAttribute("aria-label", "Show log of " + title);
-    button.addEventListener("click", () => { chosen = last.id; follow(last.id, title); });
-    cell.append(button);
-  }
-  row.append(el("td", title), el("td", words(step.state), step.state),
-             el("td", progress), el("td", result), cell);
-  return row;
-}
-
-function render(run) {
-  if (!run) {
-    $("run-title").textContent = "No run yet";
-    return;
-  }
-  if (run.id !== runId) { runId = run.id; chosen = null; }
-  $("run-title").textContent = `Run ${run.id}: ${words(run.kind)} ${run.exams.join(", ")}`;
-  $("run-state").textContent = words(run.state) + (run.reason ? `: ${run.reason}` : "") +
-    (run.started_at ? ` (started ${new Date(run.started_at).toLocaleString()})` : "");
-  $("run-state").className = run.state;
-  $("notices").replaceChildren(...run.steps
-    .filter((step) => step.facts.pending && step.facts.pending.length)
-    .map((step) => el("p", `${step.exam}: ${step.facts.pending.length} candidates await your review ` +
-      `(${step.facts.pending.join(", ")})`, "notice")));
-  $("steps").replaceChildren(...run.steps.map(stepRow));
-}
-
-function renderQueue(queue) {
-  $("queue").replaceChildren(...queue.map((run) => {
-    const item = el("li", `Run ${run.id}: ${words(run.kind)} ${run.exams.join(", ")} `);
-    const button = el("button", "Remove");
-    button.type = "button";
-    button.setAttribute("aria-label", "Remove run " + run.id);
+    button.setAttribute("aria-label", "Remove run " + waiting.id);
     button.addEventListener("click", () =>
-      post(`/api/runs/${run.id}/cancel`).catch((error) => { $("status").textContent = error.message; }));
-    item.append(button);
+      post(`/api/runs/${waiting.id}/cancel`).catch(showProblem));
+    const head = el("div", undefined, "spread");
+    head.append(el("strong", runName(waiting)), button);
+    item.append(head, el("div", waiting.exams.join(", ") || "Whole catalog", "muted"));
     return item;
+  }) : [el("li", "Nothing waiting", "muted")]);
+}
+
+// --- what a step says about itself ---
+
+function metrics(step) {
+  // "fetch: fetched=58 errors=0" becomes [["fetched", "58"], ["errors", "0"]].
+  return [...(step.summary || "").matchAll(/(\S+?)=(\S+)/g)].map((match) => [match[1], match[2]]);
+}
+
+function describe(step, now) {
+  const last = step.attempts.at(-1);
+  const took = last ? seconds(last.started_at, last.ended_at ? Date.parse(last.ended_at) : now) : 0;
+  const found = Object.fromEntries(metrics(step).map(([name, value]) => [name, parseInt(value, 10) || 0]));
+  const pending = step.facts.pending || [];
+  const seen = { last, took, pending, what: label(step.state), more: "", flagged: false };
+  if (step.state === "running") {
+    const count = last && last.progress_done !== null
+      ? `${last.progress_done} of ${last.progress_total ?? "?"} · ` : "";
+    seen.more = `${count}${duration(Math.floor(took))} so far`;
+  } else if (!last) {
+    seen.more = step.state === "waiting" ? "Not started" : "";
+  } else if (!step.state.startsWith("succeeded")) {
+    seen.more = last.headline || `After ${duration(took)}`;
+  } else {
+    const notes = [];
+    if (step.name === "candidates") {
+      seen.what = pending.length ? `${pending.length.toLocaleString()} to review` : "None pending";
+    } else if (found.errors || found.refused) {
+      // Trouble goes first, even in a step that succeeded.
+      seen.flagged = true;
+      seen.what = found.errors ? plural(found.errors, "error") : `${found.refused} refused`;
+      if (found.errors && found.refused) notes.push(`${found.refused} refused`);
+      if ("fetched" in found) notes.push(`${found.fetched.toLocaleString()} fetched`);
+    } else if ("fetched" in found) {
+      seen.what = `${found.fetched.toLocaleString()} fetched`;
+      notes.push(`${(found.skipped || 0).toLocaleString()} skipped`);
+    } else if ("candidates" in found) {
+      seen.what = plural(found.candidates, "new candidate");
+    }
+    if ("seeds" in found) notes.push(plural(found.seeds, "seed"));
+    seen.more = [...notes, duration(took)].join(" · ");
+  }
+  return seen;
+}
+
+// --- pipeline and timeline ---
+
+function select(index) {
+  chosen = index;
+  showRun(Date.now());
+  readLog().catch(showProblem);
+}
+
+function build() {
+  const names = [...new Set(run.steps.map((step) => step.name))];
+  const exams = [...new Set(run.steps.map((step) => step.exam))];
+  const pipeline = $("pipeline"), timeline = $("timeline");
+  pipeline.style.setProperty("--columns", names.length);
+  pipeline.replaceChildren(el("div", "Exam", "head"), ...names.map((name) => el("div", label(name), "head")));
+  timeline.replaceChildren();
+  cells = [];
+  for (const exam of exams) {
+    const lane = el("div", undefined, "lane"), track = el("div", undefined, "track");
+    lane.append(el("div", exam || "all", "mono"), track);
+    timeline.append(lane);
+    pipeline.append(el("div", exam || "all", "mono"));
+    names.forEach((name, column) => {
+      const cell = el("div", undefined, "cell");
+      pipeline.append(cell);
+      const index = run.steps.findIndex((step) => step.name === name && step.exam === exam);
+      if (index < 0) return;
+      const button = el("button"), body = el("span"), what = el("span"), more = el("span", "", "more");
+      button.type = "button";
+      button.addEventListener("click", () => select(index));
+      body.append(what, more);
+      button.append(icon("idle"), body);
+      if (column) cell.append(icon("wire"));
+      cell.append(button);
+      cells[index] = { button, what, more, track, bars: [], tone: "idle" };
+    });
+  }
+  timeline.append(el("div", undefined, "axis"));
+}
+
+function showStep(step, index, current, now) {
+  const cell = cells[index], seen = describe(step, now), look = tone(step.state);
+  setClass(cell.button, "step " + look);
+  if (cell.tone !== look) {
+    cell.tone = look;
+    cell.button.querySelector("svg").replaceWith(icon(look));
+  }
+  cell.button.setAttribute("aria-pressed", String(index === current));
+  cell.button.setAttribute("aria-label",
+    [title(step) + ": " + words(step.state), seen.what, seen.more].filter(Boolean).join(", "));
+  setText(cell.what, seen.what);
+  setClass(cell.what, seen.flagged ? "what flag" : "what");
+  setText(cell.more, seen.more);
+}
+
+function showBars(step, index, current, began, total, now) {
+  const cell = cells[index];
+  step.attempts.forEach((attempt, number) => {
+    if (!cell.bars[number]) {
+      cell.bars[number] = el("b");
+      cell.bars[number].addEventListener("click", () => select(index));
+      cell.track.append(cell.bars[number]);
+    }
+    const bar = cell.bars[number];
+    const from = seconds(began, Date.parse(attempt.started_at));
+    const took = seconds(attempt.started_at, attempt.ended_at ? Date.parse(attempt.ended_at) : now);
+    bar.style.left = `min(${100 * from / total}%, 100% - 4px)`;
+    bar.style.width = `${100 * took / total}%`;
+    bar.title = `${title(step)}: ${words(step.state)}, ${duration(took)}`;
+    setClass(bar, tone(step.state) + (index === current ? " chosen" : ""));
+  });
+}
+
+function showTimeline(current, now) {
+  $("timeline-card").hidden = !run.started_at;
+  if (!run.started_at) return;
+  // The length of a live run is not known, so the scale grows with it.
+  const total = Math.max(1, seconds(run.started_at, run.ended_at ? Date.parse(run.ended_at) : now));
+  setText($("clock"), duration(Math.floor(total)) + (run.ended_at ? " in total" : " so far"));
+  run.steps.forEach((step, index) => showBars(step, index, current, run.started_at, total, now));
+  const every = TICKS.find((tick) => total / tick <= 6) || Math.ceil(total / 6 / 86400) * 86400;
+  const ticks = [];
+  for (let at = every; at < total; at += every) ticks.push(at);
+  const place = (node, at) => { node.style.left = `${100 * at / total}%`; return node; };
+  // The labels stop short of the total, which is written at the end.
+  $("timeline").querySelector(".axis").replaceChildren(el("span", "0"),
+    ...ticks.filter((at) => at < total * .88)
+      .map((at) => place(el("span", duration(at).replace(/ 00[ms]$/, "")), at)),
+    el("span", duration(Math.floor(total))));
+  for (const track of $("timeline").querySelectorAll(".track")) {
+    for (const line of track.querySelectorAll("i")) line.remove();
+    track.prepend(...ticks.map((at) => place(el("i"), at)));
+  }
+}
+
+// --- details of one step ---
+
+function current() {
+  if (chosen !== null) return chosen;
+  const first = (state) => run.steps.findIndex((step) => step.state === state);
+  const tried = run.steps.findLastIndex((step) => step.attempts.length);
+  const order = [first("running"), ...(run.ended_at ? [first("failed"), first("succeeded_with_errors")] : []), tried];
+  return Math.max(0, order.find((index) => index >= 0) ?? 0);
+}
+
+function showDetails(step, now) {
+  const { last, took, pending } = describe(step, now);
+  setText($("step-title"), title(step));
+  setClass($("step-state"), tone(step.state));
+  const exit = last && last.exit_code ? ` (exit ${last.exit_code})` : "";
+  const again = last && last.number > 1 ? `, attempt ${last.number}` : "";
+  setText($("step-state"), label(step.state) + exit + again);
+  let when = run.ended_at ? "Did not run" : "Starts when the steps before it finish";
+  if (last) {
+    when = last.ended_at ? `Finished ${time(last.ended_at)}, took ${duration(took)}`
+      : `Started ${time(last.started_at)}, ${duration(Math.floor(took))} so far`;
+  }
+  setText($("step-when"), when);
+  setText($("step-why"), (last && last.headline) || "");
+  const found = metrics(step);
+  $("result").hidden = !step.summary;
+  rebuild($("metrics"), step.summary, () => found.length ? found.map(([name, value]) => {
+    const zero = parseInt(value, 10) === 0, bad = !zero && ["errors", "refused"].includes(name);
+    const line = el("div", undefined, "metric" + (zero ? " zero" : bad ? " flag" : ""));
+    line.append(el("span", words(name)), el("span", value));
+    return line;
+  }) : [el("p", step.summary || "")]);
+  $("pending").hidden = !pending.length;
+  $("other-ids").hidden = pending.length <= FIRST_IDS;
+  const ids = (from, to) => () => pending.slice(from, to).map((id) => el("div", id));
+  rebuild($("first-ids"), pending, ids(0, FIRST_IDS));
+  rebuild($("other-ids").querySelector("div"), pending, ids(FIRST_IDS));
+  setText($("other-ids").querySelector("summary"),
+    `Show ${(pending.length - FIRST_IDS).toLocaleString()} more`);
+}
+
+function showReview() {
+  const waiting = run.steps.flatMap((step, index) => {
+    const count = (step.facts.pending || []).length;
+    return count ? [{ index, exam: step.exam, count }] : [];
+  });
+  const total = waiting.reduce((sum, item) => sum + item.count, 0);
+  $("review").hidden = !total;
+  setText($("review").querySelector("h2"), plural(total, "candidate") + " to review");
+  rebuild($("review").querySelector("div"), [run.id, waiting], () => waiting.map((item) => {
+    const button = el("button", undefined, "link");
+    button.type = "button";
+    button.append(el("span", item.exam, "mono"), el("span", item.count.toLocaleString()));
+    button.addEventListener("click", () => select(item.index));
+    return button;
   }));
-  if (!queue.length) $("queue").append(el("li", "Nothing waiting"));
+}
+
+function showRun(now) {
+  const index = current(), step = run.steps[index];
+  const count = (state) => run.steps.filter((one) => one.state === state).length;
+  const done = count("succeeded") + count("succeeded_with_errors");
+  setText($("run-title"), runName(run));
+  $("run-state").hidden = false;
+  setText($("run-state"), label(run.state));
+  setClass($("run-state"), "chip " + tone(run.state));
+  setText($("run-meta"), [
+    run.started_at ? "Started " + new Date(run.started_at).toLocaleString([], { hour12: false }) : "Never started",
+    `${done} of ${plural(run.steps.length, "step")} done` +
+      (count("succeeded_with_errors") ? `, ${count("succeeded_with_errors")} with errors` : "") +
+      (count("failed") ? `, ${count("failed")} failed` : ""),
+  ].join(" · "));
+  setText($("run-reason"), run.reason || "");
+  $("live").hidden = chosen === null || Boolean(run.ended_at);
+  for (const id of ["pipeline-card", "details"]) $(id).hidden = false;
+  run.steps.forEach((one, at) => showStep(one, at, index, now));
+  showTimeline(index, now);
+  showDetails(step, now);
+  showReview();
+  follow(step.attempts.at(-1));
+}
+
+$("live").addEventListener("click", () => select(null));
+
+// --- log ---
+
+function follow(attempt) {
+  const id = attempt ? attempt.id : null;
+  if (followed === id) return;
+  followed = id;
+  offset = null;
+  $("log").replaceChildren();
+  $("log").hidden = true;
+  $("log-empty").hidden = false;
+}
+
+function logLine(line) {
+  const node = el("div"), match = /^(\S+Z) (?:out|err) (.*)$/.exec(line);
+  if (match) node.append(el("time", time(match[1])), " " + match[2]);
+  else node.textContent = line;
+  return node;
 }
 
 async function readLog() {
   if (followed === null) return;
-  const attempt = followed;
-  const part = await get(`/api/attempts/${attempt}/log` + (offset === null ? "" : `?from=${offset}`));
-  if (attempt !== followed || !part.text) { if (attempt === followed) offset = part.next; return; }
+  const attempt = followed, from = offset;
+  const part = await get(`/api/attempts/${attempt}/log` + (from === null ? "" : `?from=${from}`));
+  // A click may have changed the step, or read the same lines, in the meantime.
+  if (attempt !== followed || from !== offset) return;
   offset = part.next;
+  if (!part.text) return;
   const log = $("log");
   const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 20;
-  log.textContent = (log.textContent + part.text).slice(-500000);
+  log.append(...part.text.trimEnd().split("\n").slice(-LOG_LINES).map(logLine));
+  while (log.childElementCount > LOG_LINES) log.firstElementChild.remove();
+  log.hidden = false;
+  $("log-empty").hidden = true;
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
+
+// --- once a second ---
 
 async function poll() {
   try {
     const state = await get("/api/state");
-    const run = state.active || (state.latest ? await get(`/api/runs/${state.latest}`) : null);
-    const snapshot = JSON.stringify([run, state.queue, state.paused, state.orphan]);
-    if (snapshot !== shown) {
-      shown = snapshot;
-      render(run);
-      renderQueue(state.queue);
-      $("paused").hidden = !state.paused;
-      $("paused").querySelector("span").textContent = "Queue paused: " + state.paused;
-      $("orphan").hidden = state.orphan === null;
-      $("orphan").textContent = state.orphan === null ? "" :
-        `A stage from an earlier console is still running (process ${state.orphan}). ` +
-        "Nothing starts until it ends.";
+    const next = state.active || (state.latest ? await get(`/api/runs/${state.latest}`) : null);
+    showQueue(state.queue);
+    $("paused").hidden = !state.paused;
+    setText($("paused").querySelector("span"), "Queue paused: " + state.paused);
+    $("orphan").hidden = state.orphan === null;
+    setText($("orphan"), `A stage from an earlier console is still running (process ${state.orphan}). ` +
+      "Nothing starts until it ends.");
+    if (next) {
+      const changed = !run || run.id !== next.id;
+      run = next;
+      if (changed) { chosen = null; build(); }
+      showRun(Date.now());
     }
-    const message = state.active ? `Run ${state.active.id} is running` :
-      run ? `Run ${run.id}: ${words(run.state)}` : "Idle";
-    if ($("status").textContent !== message) $("status").textContent = message;
-    if (run) {
-      const all = run.steps.flatMap((step) =>
-        step.attempts.map((a) => [a.id, step.name + " " + (step.exam || ""), step.state]));
-      const current = all.find((a) => a[2] === "running") || all.at(-1);
-      if (chosen === null && current) follow(current[0], current[1]);
-    }
+    setText($("status"), run ? `Run ${run.id}: ${words(run.state)}` : "Idle");
     await readLog();
   } catch (error) {
-    $("status").textContent = "The console does not answer: " + error.message;
-    shown = "";
+    setText($("status"), "The console does not answer: " + error.message);
   }
   setTimeout(poll, 1000);
 }
 
 options().catch((error) => { $("start-error").textContent = error.message; });
-renderQueue([]);
 poll();
 </script>
 </body>
