@@ -59,6 +59,7 @@ def test_a_removed_run_never_starts(
 
     assert launcher.commands == []
     assert state_of(home, run_id) == "cancelled"
+    assert step_states(home, run_id) == ["not_run"]
 
 
 @pytest.mark.parametrize(
@@ -164,6 +165,7 @@ def test_a_run_whose_exam_left_the_catalog_fails_and_the_next_starts(
 
     assert names(launcher) == ["fetch sat"]
     assert state_of(home, gone) == "failed"
+    assert step_states(home, gone) == ["not_run"]
     assert state_of(home, kept) == "succeeded"
 
 

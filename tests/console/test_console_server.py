@@ -140,6 +140,7 @@ def test_another_site_cannot_start_lookups(server: ConsoleServer, site: str) -> 
         ({"Content-Type": "text/plain"}, 415),
         ({"Host": "evil.example"}, 403),
         ({"Content-Length": "70000"}, 413),
+        ({"Content-Length": "9" * 5000}, 413),
     ],
 )
 def test_a_refused_request_changes_nothing(

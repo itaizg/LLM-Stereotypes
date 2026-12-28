@@ -122,7 +122,17 @@ class Engine:
         return tuple(exam for exam in known if exam in exams)
 
     def cancel_queued(self, run_id: int) -> bool:
-        return self._store.set_run_state(run_id, "queued", "cancelled", at=self._now())
+        return self._end_queued(run_id, "cancelled")
+
+    def _end_queued(self, run_id: int, state: str, reason: str = "") -> bool:
+        """End a run that never started, and its steps with it."""
+        ended = self._store.set_run_state(
+            run_id, "queued", state, at=self._now(), reason=reason
+        )
+        if ended:
+            for step in self._store.steps(run_id):
+                self._store.set_step_state(step.id, "waiting", "not_run")
+        return ended
 
     def continue_queue(self) -> None:
         if self.orphan_pid() is not None:
@@ -166,9 +176,7 @@ class Engine:
             return False
         run = queued[0]
         if reason := self._recheck(run):
-            self._store.set_run_state(
-                run.id, "queued", "failed", at=self._now(), reason=reason
-            )
+            self._end_queued(run.id, "failed", reason)
             log.warning("run %d not started: %s", run.id, reason)
         elif self._store.set_run_state(run.id, "queued", "running", at=self._now()):
             self._busy = True

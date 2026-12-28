@@ -187,7 +187,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
             raise _Bad(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "send JSON")
         length = self.headers.get("Content-Length", "")
-        if not length.isdigit() or int(length) > MAX_BODY:
+        # Counted first: int() itself fails on a number of thousands of digits.
+        if not length.isdigit() or len(length) > 10 or int(length) > MAX_BODY:
             raise _Bad(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "bad length")
         try:
             body = json.loads(self.rfile.read(int(length)) or b"{}")

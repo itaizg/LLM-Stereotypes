@@ -62,14 +62,16 @@ def _serve(server: ConsoleServer, engine: Engine) -> None:
 
 def run(env: Mapping[str, str], port: int) -> int:
     home = home_folder(env)
-    store = Store(home)
     masker = output.Masker.from_env(env)
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (home / "console.lock").open("w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             print("another console is already running", file=sys.stderr)
             return 1
+        # Only now: a second console must not touch a history that is in use.
+        store = Store(home)
         _log_to(home, masker)
         launcher = SubprocessLauncher(home / "step.lock", masker)
         exams = partial(kinds.read_exams, masker)

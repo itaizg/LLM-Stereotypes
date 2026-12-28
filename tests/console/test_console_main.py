@@ -28,6 +28,7 @@ def test_a_second_console_is_refused(
 
         assert run(env(home), 0) == 1
 
+    assert not (home / "history.db").exists()
     assert "already running" in capsys.readouterr().err
 
 
