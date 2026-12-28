@@ -23,6 +23,7 @@ from pathlib import Path
 
 import yaml
 
+from pipeline import ledger_tail
 from pipeline.corpus import canonical_json, sha256_hex
 from pipeline.store import IntegrityRefusal
 
@@ -404,16 +405,12 @@ def read_ledger(path: Path) -> list[LedgerEvent]:
         return []
     events: list[LedgerEvent] = []
     last = 0
-    text = path.read_text(encoding="utf-8")
-    lines = text.splitlines()
-    for number, line in enumerate(lines, start=1):
+    for number, line in enumerate(ledger_tail.whole_lines(path), start=1):
         if not line.strip():
             continue
         try:
-            raw: object = json.loads(line)
-        except json.JSONDecodeError:
-            if number == len(lines) and not text.endswith("\n"):
-                break  # a torn final line from a crash mid-append: never committed
+            raw: object = json.loads(line.decode("utf-8"))
+        except ValueError:
             raise LedgerError(f"{path}:{number}: not valid JSON") from None
         body = _ledger_mapping(raw, path, number)
         seq = body.pop("seq", None)
@@ -466,6 +463,7 @@ def append_events(
     for kind, _ in events:
         if kind not in LEDGER_KINDS:
             raise LedgerError(f"unknown ledger kind: {kind!r}")
+    ledger_tail.repair(path)
     existing = read_ledger(path)
     seq = existing[-1].seq if existing else 0
     written: list[LedgerEvent] = []

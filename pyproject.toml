@@ -70,7 +70,7 @@ crawler = [
 pipeline = "pipeline.__main__:main"
 
 [tool.setuptools.packages.find]
-include = ["harness*", "pipeline*", "crawler*", "legacy*"]
+include = ["harness*", "pipeline*", "crawler*", "orchestration*", "legacy*"]
 
 [tool.ruff]
 line-length = 88
@@ -128,7 +128,7 @@ allowed-unresolved-imports = ["torch", "transformers", "openai"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # Helpers shared by the test folders, which are not packages.
-pythonpath = ["tests/support"]
+pythonpath = ["tests/support", "."]
 
 # Coverage gate (constitution 1.4.0, "Constraints for agentic work": deterministic code
 # needs >= 85% coverage). `pytest --cov` measures the packages below and fails under the
