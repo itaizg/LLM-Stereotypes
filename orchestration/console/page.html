@@ -119,7 +119,7 @@
   .metric.zero { font-weight: 400; color: var(--muted); }
   details summary { min-height: 32px; line-height: 32px; color: var(--accent); font-weight: 500; cursor: pointer; }
   .ids { max-height: 16rem; overflow: auto; }
-  .ids div, #first-ids div { line-height: 24px; }
+  .ids, #first-ids { line-height: 24px; white-space: pre-wrap; }
   #log { max-height: 20rem; padding: 12px; overflow: auto; border-radius: 6px; background: var(--log); color: #e4eaf0; font: 12px/19px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
   #log time { color: #9fb0bf; }
   #review button { display: flex; justify-content: space-between; align-items: center; width: 100%; }
@@ -130,6 +130,7 @@
   <h1>Run console</h1>
   <p id="status" role="status" aria-live="polite"></p>
 </header>
+<div id="problem" class="notice" role="alert" hidden></div>
 <div id="orphan" class="notice" hidden></div>
 <div id="paused" class="notice" hidden><span></span> <button type="button" class="plain">Continue the queue</button></div>
 
@@ -215,6 +216,7 @@
 "use strict";
 const TOKEN = "__TOKEN__";
 const LOG_LINES = 10000;
+const LOG_CHARS = 1000000;
 const FIRST_IDS = 5;
 const TICKS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800];
 const TONES = {
@@ -262,7 +264,7 @@ function duration(value) {
 
 async function answered(answer) {
   const body = await answer.json();
-  if (!answer.ok) throw new Error(body.error);
+  if (!answer.ok) throw Object.assign(new Error(body.error), { refused: answer.status < 500 });
   return body;
 }
 
@@ -276,15 +278,27 @@ async function post(path, body) {
   }));
 }
 
-function showProblem(error) { $("status").textContent = error.message; }
+// Kept apart from the status line, which the next poll writes again.
+function showProblem(message) {
+  $("problem").textContent = message;
+  $("problem").hidden = !message;
+}
+
+function changeQueue(path) {
+  post(path).then(() => showProblem(""), (error) => showProblem("The queue was not changed: " + error.message));
+}
 
 // --- start a run ---
+
+// unanswered: a start whose answer was lost. Sent again with the same id, it stays one run.
+let sending = false, unanswered = null;
 
 function kind() { return document.querySelector("[name=kind]:checked").value; }
 function picked() { return [...document.querySelectorAll("[name=exam]:checked")].map((box) => box.value); }
 function showForm() {
   $("exams").hidden = kind() === "catalog";
-  $("start").querySelector("[type=submit]").disabled = kind() !== "catalog" && !picked().length;
+  $("start").querySelector("[type=submit]").disabled =
+    sending || (kind() !== "catalog" && !picked().length);
 }
 
 async function options() {
@@ -312,26 +326,31 @@ $("all").addEventListener("click", () => {
 });
 $("start").addEventListener("submit", async (event) => {
   event.preventDefault();
-  $("start").querySelector("[type=submit]").disabled = true;
+  if (sending) return;
+  sending = true;
+  showForm();
   $("start-error").textContent = "";
+  const exams = kind() === "catalog" ? [] : picked(), wanted = JSON.stringify([kind(), exams]);
+  if (!unanswered || unanswered.wanted !== wanted) unanswered = { wanted, id: crypto.randomUUID() };
   try {
-    const exams = kind() === "catalog" ? [] : picked();
-    await post("/api/runs", { kind: kind(), exams, request_id: crypto.randomUUID() });
+    await post("/api/runs", { kind: kind(), exams, request_id: unanswered.id });
+    unanswered = null;
   } catch (error) {
+    if (error.refused) unanswered = null;
     $("start-error").textContent = error.message;
   }
+  sending = false;
   showForm();
 });
 $("paused").querySelector("button").addEventListener("click", () =>
-  post("/api/queue/continue").catch(showProblem));
+  changeQueue("/api/queue/continue"));
 
 function showQueue(queue) {
   rebuild($("queue"), queue, () => queue.length ? queue.map((waiting) => {
     const item = el("li"), button = el("button", "Remove", "link");
     button.type = "button";
     button.setAttribute("aria-label", "Remove run " + waiting.id);
-    button.addEventListener("click", () =>
-      post(`/api/runs/${waiting.id}/cancel`).catch(showProblem));
+    button.addEventListener("click", () => changeQueue(`/api/runs/${waiting.id}/cancel`));
     const head = el("div", undefined, "spread");
     head.append(el("strong", runName(waiting)), button);
     item.append(head, el("div", waiting.exams.join(", ") || "Whole catalog", "muted"));
@@ -359,7 +378,7 @@ function describe(step, now) {
   } else if (!last) {
     seen.more = step.state === "waiting" ? "Not started" : "";
   } else if (!step.state.startsWith("succeeded")) {
-    seen.more = last.headline || `After ${duration(took)}`;
+    seen.more = [duration(took), last.headline].filter(Boolean).join(" · ");
   } else {
     const notes = [];
     if (step.name === "candidates") {
@@ -387,7 +406,7 @@ function describe(step, now) {
 function select(index) {
   chosen = index;
   showRun(Date.now());
-  readLog().catch(showProblem);
+  readLog().catch(() => {});  // the next poll tries again and reports it
 }
 
 function build() {
@@ -436,6 +455,13 @@ function showStep(step, index, current, now) {
   setText(cell.more, seen.more);
 }
 
+function outcome(step, attempt) {
+  // Only the last attempt can have succeeded: a step that succeeded is not tried again.
+  const superseded = attempt !== step.attempts.at(-1) || ["waiting", "retry_wait"].includes(step.state);
+  if (!superseded) return step.state;
+  return ["finished", "timed_out"].includes(attempt.ended_by) ? "failed" : "interrupted";
+}
+
 function showBars(step, index, current, began, total, now) {
   const cell = cells[index];
   step.attempts.forEach((attempt, number) => {
@@ -449,8 +475,8 @@ function showBars(step, index, current, began, total, now) {
     const took = seconds(attempt.started_at, attempt.ended_at ? Date.parse(attempt.ended_at) : now);
     bar.style.left = `min(${100 * from / total}%, 100% - 4px)`;
     bar.style.width = `${100 * took / total}%`;
-    bar.title = `${title(step)}: ${words(step.state)}, ${duration(took)}`;
-    setClass(bar, tone(step.state) + (index === current ? " chosen" : ""));
+    bar.title = `${title(step)}: ${words(outcome(step, attempt))}, ${duration(took)}`;
+    setClass(bar, tone(outcome(step, attempt)) + (index === current ? " chosen" : ""));
   });
 }
 
@@ -510,9 +536,9 @@ function showDetails(step, now) {
   }) : [el("p", step.summary || "")]);
   $("pending").hidden = !pending.length;
   $("other-ids").hidden = pending.length <= FIRST_IDS;
-  const ids = (from, to) => () => pending.slice(from, to).map((id) => el("div", id));
-  rebuild($("first-ids"), pending, ids(0, FIRST_IDS));
-  rebuild($("other-ids").querySelector("div"), pending, ids(FIRST_IDS));
+  // One text per list, not a node per id: a list can hold thousands.
+  setText($("first-ids"), pending.slice(0, FIRST_IDS).join("\n"));
+  setText($("other-ids").querySelector("div"), pending.slice(FIRST_IDS).join("\n"));
   setText($("other-ids").querySelector("summary"),
     `Show ${(pending.length - FIRST_IDS).toLocaleString()} more`);
 }
@@ -590,13 +616,26 @@ async function readLog() {
   const log = $("log");
   const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 20;
   log.append(...part.text.trimEnd().split("\n").slice(-LOG_LINES).map(logLine));
-  while (log.childElementCount > LOG_LINES) log.firstElementChild.remove();
+  let length = log.textContent.length;
+  while (log.childElementCount > LOG_LINES || (length > LOG_CHARS && log.childElementCount > 1)) {
+    length -= log.firstElementChild.textContent.length;
+    log.firstElementChild.remove();
+  }
   log.hidden = false;
   $("log-empty").hidden = true;
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
 
 // --- once a second ---
+
+function statusLine() {
+  // Read aloud when it changes, so it names steps and never a running time.
+  const at = run.steps.findIndex((step) => step.state === "running");
+  const failed = run.steps.filter((step) => step.state === "failed").length;
+  return `Run ${run.id}: ${words(run.state)}` +
+    (at < 0 ? "" : `, ${title(run.steps[at])} (step ${at + 1} of ${run.steps.length})`) +
+    (failed ? `, ${plural(failed, "step")} failed` : "");
+}
 
 async function poll() {
   try {
@@ -614,7 +653,7 @@ async function poll() {
       if (changed) { chosen = null; build(); }
       showRun(Date.now());
     }
-    setText($("status"), run ? `Run ${run.id}: ${words(run.state)}` : "Idle");
+    setText($("status"), run ? statusLine() : "Idle");
     await readLog();
   } catch (error) {
     setText($("status"), "The console does not answer: " + error.message);
