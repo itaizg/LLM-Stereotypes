@@ -50,7 +50,7 @@ A "Judge review" page in the run console (spec 008) shows the queue and saves th
 | V. Law of Demeter | Pass | `tests/test_law_of_demeter.py` checks every module of `crawler/`. It cannot see a chain split over two variables, which is for review. |
 | V. Coupling | Pass, in part | `tests/crawler/test_crawler_guard.py`: no other package imports `crawler/`. Import cycles: not checked. This feature adds the first `crawler` to `harness` import, a deliberate decision: the constitution grants `crawler` to `pipeline` and forbids only the reverse |
 | Quality gates (pre-commit, CI `crawler` job) | Pass | `.github/workflows/ci.yml`; coverage through its `coverage gate` job. |
-| Agentic: contracts | Pass | `tests/crawler/test_judge_items.py`, `test_judge_classify.py`, `test_judge_benchmark.py`. `JudgeRecord`: `test_recall_recordings.py`; the command that writes it is not built. |
+| Agentic: contracts | Pass | `tests/crawler/test_judge_items.py`, `test_judge_classify.py`, `test_judge_benchmark.py`. `JudgeRecord`: `test_recall_recordings.py`; `test_judge_label.py` for the command that writes it. |
 | Agentic: handoff ticket, tracing, tool limit, max iterations | Not applicable | The judge is a batch classifier, not an agent: no tools, no graph (research R12). Its bounded run: `tests/crawler/test_judge_classify.py` (`test_the_run_stops_after_three_overloaded_batches_and_counts_the_rest`). |
 | Agentic: HITL before spending | Pass | `tests/crawler/test_judge_cli.py` (`test_the_plan_is_printed_and_approval_asked_before_anything_is_sent`, `test_no_terminal_means_no_approval_and_nothing_is_sent`). |
 | Coupling: `orchestration/` never imports `crawler/` | Pass | The console runs the crawler's command: `tests/crawler/test_crawler_guard.py`. |
