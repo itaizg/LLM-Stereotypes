@@ -120,6 +120,7 @@ from crawler.netsafe import SafeClient, SystemResolver
 from crawler.probe import RobotsCache
 
 EXIT_INTERRUPTED = 130
+LABEL_RUN = "judge-label_"  # how a labelling run's folder is named
 YES = frozenset({"y", "yes"})
 
 Ask = Callable[[str], str]
@@ -160,11 +161,19 @@ def check_options(args: argparse.Namespace) -> None:
             )
     if not args.pages_only and not (args.model_a and args.model_b):
         raise UsageProblem("--model-a and --model-b are required")
+    check_label_resume(args)
     if args.trial and args.pages_only:
         raise UsageProblem("--trial and --pages-only cannot be combined")
     if args.resume and Path(args.resume).name.startswith("trial_") != args.trial:
         raise UsageProblem("--resume: a test run and a benchmark cannot be mixed")
     check_flags(args)
+
+
+def check_label_resume(args: argparse.Namespace) -> None:
+    """A labelling run and a benchmark judge different items: never mix them."""
+    labelling = args.judge_command == "label"
+    if args.resume and Path(args.resume).name.startswith(LABEL_RUN) != labelling:
+        raise UsageProblem("--resume: a labelling run and a benchmark cannot be mixed")
 
 
 # --- the plan -------------------------------------------------------------------------
@@ -199,13 +208,24 @@ def plan_text(
     requests: tuple[int, int],
     pending: list[str],
 ) -> str:
-    hosts = {domain_of(u) for u in pending}
     lines = ["Judge test run plan" if args.trial else "Judge benchmark plan", ""]
     lines.append(
         f"  items scored: {len(scored.rows)} "
         f"(left out: {sum(scored.left_out.values())}, no longer recorded: "
         f"{scored.unrecorded})"
     )
+    lines += classifier_lines(args)
+    lines.append(
+        f"  requests per classifier: about {requests[0]} for the benchmark and "
+        f"{requests[1]} for the stability re-run of {args.stability_items} items, "
+        "plus 1 test request each"
+    )
+    lines += limit_lines(args, pending)
+    return "\n".join(lines)
+
+
+def classifier_lines(args: argparse.Namespace) -> list[str]:
+    lines = []
     for name, model in (("a", args.model_a), ("b", args.model_b)):
         provider = PROVIDERS[name]  # type: ignore[index]
         temp = getattr(args, f"temperature_{name}")
@@ -216,22 +236,19 @@ def plan_text(
             f"  classifier {name}: {model} at {provider.host}, key {provider.key_env}, "
             f"temperature {'not sent' if temp is None else temp}{tier}"
         )
-    lines.append(
-        f"  requests per classifier: about {requests[0]} for the benchmark and "
-        f"{requests[1]} for the stability re-run of {args.stability_items} items, "
-        "plus 1 test request each"
-    )
-    lines.append(
+    return lines
+
+
+def limit_lines(args: argparse.Namespace, pending: list[str]) -> list[str]:
+    hosts = {domain_of(u) for u in pending}
+    return [
         f"  limits: at most {args.batch_items} items and about {args.batch_tokens} "
         f"tokens per request, {args.excerpt_chars} characters of page text, "
-        f"read timeout {args.timeout:g}s"
-    )
-    lines.append(
+        f"read timeout {args.timeout:g}s",
         f"  pages first: {len(pending)} page requests to {len(hosts)} hosts "
         f"(robots.txt and terms are respected; {args.fetch_rate:g} request per second "
-        f"per host, {args.fetch_hosts} hosts at once)"
-    )
-    return "\n".join(lines)
+        f"per host, {args.fetch_hosts} hosts at once)",
+    ]
 
 
 def confirm(ask: Ask, interactive: Callable[[], bool], prompt: str, what: str) -> None:
@@ -244,7 +261,8 @@ def confirm(ask: Ask, interactive: Callable[[], bool], prompt: str, what: str) -
 # --- running --------------------------------------------------------------------------
 
 
-def settings_of(args: argparse.Namespace) -> dict[str, str | int | float | None]:
+def shared_settings(args: argparse.Namespace) -> dict[str, str | int | float | None]:
+    """What every paid judge run is set up with, and what a resume must keep."""
     return {
         "excerpt_chars": args.excerpt_chars,
         "batch_tokens": args.batch_tokens,
@@ -257,12 +275,18 @@ def settings_of(args: argparse.Namespace) -> dict[str, str | int | float | None]
         else args.temperature_b,
         "service_tier_a": args.service_tier_a or "standard",
         "read_timeout_s": args.timeout,
-        "stability_items": args.stability_items,
-        "high_target": args.high_target,
-        "recall_floor": args.recall_floor,
         "fetch_rate_per_s": args.fetch_rate,
         "fetch_hosts": args.fetch_hosts,
         "max_output_tokens": MAX_OUTPUT_TOKENS,
+    }
+
+
+def settings_of(args: argparse.Namespace) -> dict[str, str | int | float | None]:
+    return {
+        **shared_settings(args),
+        "stability_items": args.stability_items,
+        "high_target": args.high_target,
+        "recall_floor": args.recall_floor,
         **({"test_run": "yes"} if args.trial else {}),
     }
 
@@ -297,7 +321,7 @@ def check_resume(args: argparse.Namespace, store: RunStore, instructions: str) -
             "--resume: the label definitions (definitions.yaml) are not the ones this "
             "run's answers were given under. Start a new run. Nothing was sent."
         )
-    now = settings_of(args) | {"model_a": args.model_a, "model_b": args.model_b}
+    now = shared_settings(args) | {"model_a": args.model_a, "model_b": args.model_b}
     changed = [
         f"--{name.replace('_', '-')} was {before[name]}, now {now[name]}"
         for name in fixed
@@ -754,11 +778,15 @@ def handle_judge(
     args: argparse.Namespace, env: Mapping[str, str], now: datetime
 ) -> int:
     """``crawler eval judge <command>``."""
-    if args.judge_command == "benchmark":
+    if args.judge_command in {"benchmark", "label"}:
+        # It builds on this module, so it can only be imported from inside.
+        from crawler.evals.recall.judge.labelling import run_label
+
+        run = run_label if args.judge_command == "label" else run_benchmark
         # The console stops a run with SIGTERM: like Ctrl-C, nothing finished is lost.
         before = signal.signal(signal.SIGTERM, signal.default_int_handler)
         try:
-            return run_benchmark(args, env, now)
+            return run(args, env, now)
         finally:
             signal.signal(signal.SIGTERM, before)
     if args.judge_command == "models":

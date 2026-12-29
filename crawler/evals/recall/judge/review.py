@@ -125,19 +125,24 @@ def _run_dirs(results_root: Path, name: str) -> list[Path]:
     return sorted(path.parent for path in results_root.glob(f"judge*/{name}"))
 
 
-def _load_report(directory: Path) -> BenchmarkReport:
+def load_report(directory: Path) -> BenchmarkReport:
+    return load_report_file(directory / "report.json")
+
+
+def load_report_file(path: Path) -> BenchmarkReport:
     try:
-        return read_report(directory / "report.json")
+        return read_report(path)
     except (OSError, ValueError) as error:
+        name = f"{path.parent.name}/{path.name}"
         raise RecordingError(
-            f"{directory.name}/report.json cannot be read ({type(error).__name__})"
+            f"{name} cannot be read ({type(error).__name__})"
         ) from None
 
 
-def _newest_passed(results_root: Path) -> str | None:
+def newest_passed(results_root: Path) -> str | None:
     """The newest benchmark that passed: it alone may let the judge record labels."""
     for directory in reversed(_run_dirs(results_root, "report.json")):
-        report = _load_report(directory)
+        report = load_report(directory)
         if report.passed:
             return report.run_id
     return None
@@ -186,7 +191,7 @@ def prompted_before(
     if not prompted:
         return before
     for directory in _run_dirs(results_root, "report.json"):
-        report = _load_report(directory)
+        report = load_report(directory)
         for item in report.check_reference:
             key = (item.exam, item.url)
             if prompted.get(key) == report.run_id:
@@ -311,10 +316,10 @@ def build_state(
             if to_check(label, rule):
                 sample.append(row)
     tally = spot_tally(
-        by_key.values(), newest_gate(by_key.values(), _newest_passed(results_root))
+        by_key.values(), newest_gate(by_key.values(), newest_passed(results_root))
     )
     directory = next(iter(reversed(_run_dirs(results_root, "report.json"))), None)
-    report = _load_report(directory) if directory else None
+    report = load_report(directory) if directory else None
     return State(
         labels_version=version,
         queue=queue,
@@ -391,7 +396,7 @@ def _review(
         prompt=prompt,
         rule=rule,
         now=now,
-        passed=_newest_passed(results_root),
+        passed=newest_passed(results_root),
     )
     return state(labels, labels_version(root))
 

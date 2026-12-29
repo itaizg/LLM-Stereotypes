@@ -18,6 +18,7 @@ from crawler.evals.recall.judge.record import (
     apply_stop,
     decide,
     labels_version,
+    model_family,
     newest_gate,
     save_decisions,
     spot_tally,
@@ -301,3 +302,23 @@ def test_the_evals_leave_out_withdrawn_labels(tmp_path: Path) -> None:
     hubs = {hub.url for hub in select_hubs(rec)}
     assert kept.url in hubs and withdrawn.url not in hubs
     assert withdrawn.confirmed_at == T0
+
+
+# --- carry-over -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "same"),
+    [
+        ("gemini-3.6-flash", "gemini-3.8-flash", True),
+        ("gemini-3.6-flash", "models/gemini-3.6-flash-preview", True),
+        ("gpt-6.1-terra", "gpt-6.2-terra-2026-12-01", True),
+        ("gemini-3.6-flash", "gemini-3.6-pro", False),
+        ("gpt-6.1-terra", "gpt-6.1", False),
+        ("gemini-3.6-flash", "gpt-6.1-terra", False),
+    ],
+)
+def test_a_model_family_is_the_name_without_its_version(
+    one: str, other: str, same: bool
+) -> None:
+    assert (model_family(one) == model_family(other)) is same
