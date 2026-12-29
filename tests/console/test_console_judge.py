@@ -13,7 +13,7 @@ import pytest
 from console_client import ask, assert_guarded, post
 
 from orchestration.console import judge, output
-from orchestration.console.judge import ReviewError
+from orchestration.console.judge import JudgeError
 from orchestration.console.kinds import PROJECT_ROOT
 from orchestration.console.server import ConsoleServer
 
@@ -69,7 +69,7 @@ def test_what_was_sent_reaches_the_command_only_as_input(ran: FakeRun) -> None:
     judge.review(NO_SECRETS, {**SAVE, "answers": [hostile]})
 
     [(command, options)] = ran.calls
-    assert command == [*judge.COMMAND, "--save"]
+    assert command == [*judge.COMMAND, "review", "--save"]
     assert json.loads(options["input"])["answers"] == [hostile]
 
 
@@ -91,7 +91,7 @@ def test_what_was_sent_reaches_the_command_only_as_input(ran: FakeRun) -> None:
     ],
 )
 def test_a_bad_save_starts_nothing(ran: FakeRun, change: dict[str, Any]) -> None:
-    with pytest.raises(ReviewError) as refused:
+    with pytest.raises(JudgeError) as refused:
         judge.review(NO_SECRETS, {**SAVE, **change})
 
     assert refused.value.status == HTTPStatus.UNPROCESSABLE_ENTITY
@@ -109,7 +109,7 @@ def test_a_failed_command_becomes_a_status_and_one_masked_line(
         [], code, "", "Traceback\ncrawler eval judge: hunter22 is wrong\n"
     )
 
-    with pytest.raises(ReviewError) as failed:
+    with pytest.raises(JudgeError) as failed:
         judge.review(output.Masker(("hunter22",)), SAVE)
 
     assert failed.value.status == expected
@@ -120,7 +120,7 @@ def test_a_failed_command_becomes_a_status_and_one_masked_line(
 def test_output_that_is_not_the_state_is_502(ran: FakeRun, printed: str) -> None:
     ran.done.stdout = printed
 
-    with pytest.raises(ReviewError) as failed:
+    with pytest.raises(JudgeError) as failed:
         judge.review(NO_SECRETS, None)
 
     assert failed.value.status == HTTPStatus.BAD_GATEWAY
@@ -132,7 +132,7 @@ def test_a_command_that_hangs_or_cannot_start_is_502(
 ) -> None:
     ran.error = error
 
-    with pytest.raises(ReviewError) as failed:
+    with pytest.raises(JudgeError) as failed:
         judge.review(NO_SECRETS, None)
 
     assert failed.value.status == HTTPStatus.BAD_GATEWAY

@@ -49,13 +49,13 @@ def temperature(text: str) -> float | None:
 
 
 def dollars(text: str) -> float:
-    """An amount of money: above zero, finite, and never read as a flag's typo."""
+    """An amount of money; 0 is for a resume that has nothing left to send."""
     try:
         value = float(text)
     except ValueError as error:
         raise argparse.ArgumentTypeError("an amount in dollars") from error
-    if not 0 < value < 10_000:
-        raise argparse.ArgumentTypeError("an amount above 0 and below 10000")
+    if not 0 <= value < 10_000:
+        raise argparse.ArgumentTypeError("an amount from 0 to below 10000")
     return value
 
 

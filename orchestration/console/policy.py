@@ -15,8 +15,13 @@ def step_state(name: str, exit_code: int, summary: str) -> str:
     return "succeeded"
 
 
-def run_state(steps: Sequence[str], *, interrupted: bool = False) -> str:
+def run_state(
+    steps: Sequence[str], *, cancelled: bool = False, interrupted: bool = False
+) -> str:
     """FR-010, in order of precedence."""
+    # A cancel that came after the last step had ended changed nothing.
+    if cancelled and {"cancelled", "not_run"} & set(steps):
+        return "cancelled"
     if interrupted:
         return "interrupted"
     if "failed" in steps:

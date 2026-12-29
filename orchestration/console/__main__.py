@@ -18,6 +18,7 @@ from pathlib import Path
 
 from orchestration.console import judge, kinds, output
 from orchestration.console.engine import Engine
+from orchestration.console.paid import JudgeRuns
 from orchestration.console.process import SubprocessLauncher, SystemClock
 from orchestration.console.server import ConsoleServer
 from orchestration.console.store import Store, home_folder
@@ -75,10 +76,12 @@ def run(env: Mapping[str, str], port: int) -> int:
         _log_to(home, masker)
         launcher = SubprocessLauncher(home / "step.lock", masker)
         exams = partial(kinds.read_exams, masker)
-        engine = Engine(store, launcher, SystemClock(), home, exams)
+        clock = SystemClock()
+        judges = JudgeRuns(store, clock, partial(judge.ask, masker))
+        engine = Engine(store, launcher, clock, home, exams, judges)
         try:
             server = ConsoleServer(
-                port, store, engine, home, partial(judge.review, masker)
+                port, store, engine, home, partial(judge.review, masker), judges
             )
         except OSError as error:
             log.error("port %d is not free: %s", port, error)

@@ -7,15 +7,18 @@ import pytest
 from console_fakes import FakeClock, FakeLauncher, Script
 
 from orchestration.console import kinds
-from orchestration.console.engine import Engine, Refused
+from orchestration.console.engine import Engine
+from orchestration.console.paid import JudgeRuns, Refused
 from orchestration.console.store import Store, StoreError
 
 EXAMS = ("enem", "sat")
 
 
 @pytest.fixture
-def engine(home: Path, launcher: FakeLauncher, clock: FakeClock) -> Engine:
-    return Engine(Store(home), launcher, clock, home, lambda: EXAMS)
+def engine(
+    home: Path, launcher: FakeLauncher, clock: FakeClock, judges: JudgeRuns
+) -> Engine:
+    return Engine(Store(home), launcher, clock, home, lambda: EXAMS, judges)
 
 
 def drain(engine: Engine) -> None:
@@ -54,7 +57,7 @@ def test_a_removed_run_never_starts(
 ) -> None:
     run_id, _ = engine.start_run("catalog", [], "a")
 
-    assert engine.cancel_queued(run_id)
+    assert engine.cancel(run_id)
     drain(engine)
 
     assert launcher.commands == []
@@ -128,7 +131,7 @@ def test_summaries_pending_candidates_and_fetch_errors_are_recorded(
 
 
 def test_after_a_restart_the_queue_waits_and_the_cut_run_is_interrupted(
-    home: Path, launcher: FakeLauncher, clock: FakeClock
+    home: Path, launcher: FakeLauncher, clock: FakeClock, judges: JudgeRuns
 ) -> None:
     store = Store(home)
     two = [("fetch", "enem"), ("fetch", "sat")]
@@ -140,7 +143,7 @@ def test_after_a_restart_the_queue_waits_and_the_cut_run_is_interrupted(
     one = [("catalog", None)]
     waiting, _ = store.add_run("catalog", (), one, request_id="b", at="t")
 
-    engine = Engine(Store(home), launcher, clock, home, lambda: EXAMS)
+    engine = Engine(Store(home), launcher, clock, home, lambda: EXAMS, judges)
 
     assert not engine.run_next()
     assert launcher.commands == []
@@ -153,10 +156,10 @@ def test_after_a_restart_the_queue_waits_and_the_cut_run_is_interrupted(
 
 
 def test_a_run_whose_exam_left_the_catalog_fails_and_the_next_starts(
-    home: Path, launcher: FakeLauncher, clock: FakeClock
+    home: Path, launcher: FakeLauncher, clock: FakeClock, judges: JudgeRuns
 ) -> None:
     exams = ["enem", "sat"]
-    engine = Engine(Store(home), launcher, clock, home, lambda: tuple(exams))
+    engine = Engine(Store(home), launcher, clock, home, lambda: tuple(exams), judges)
     gone, _ = engine.start_run("fetch", ["enem"], "a")
     kept, _ = engine.start_run("fetch", ["sat"], "b")
     exams.remove("enem")
@@ -289,7 +292,7 @@ def test_a_stage_that_cannot_start_closes_the_run(
 
 def test_a_removed_run_stays_in_view(engine: Engine, home: Path) -> None:
     run_id, _ = engine.start_run("catalog", [], "a")
-    engine.cancel_queued(run_id)
+    engine.cancel(run_id)
 
     assert Store(home).latest_run_id() == run_id
 

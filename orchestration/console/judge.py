@@ -1,8 +1,9 @@
-"""The Judge review page's data, from ``crawler eval judge review``.
+"""The free ``crawler eval judge`` commands whose JSON the console passes on.
 
-The rules about labels are the crawler's. The console may not import it, so it runs one
-fixed command and passes the JSON on (spec 007, contracts/review-page.md). What a person
-sends is checked here first, and again by the command.
+The rules about labels, prices and plans are the crawler's. The console may not import
+it, so it runs a command and passes the JSON on (spec 007, contracts/review-page.md;
+spec 008, contracts/paid-commands.md). What a person sends is checked here first, and
+again by the command.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from typing import Any
 from orchestration.console import output
 from orchestration.console.kinds import PROJECT_ROOT
 
-COMMAND = (sys.executable, "-m", "crawler", "eval", "judge", "review")
+COMMAND = (sys.executable, "-m", "crawler", "eval", "judge")
 LIMIT_S = 120
 VIEWS = ("queue", "recorded", "spot_check", "check_reference")
 LABELS = ("exam_file", "hub", "irrelevant")
@@ -30,7 +31,7 @@ _REFUSALS = {2: HTTPStatus.UNPROCESSABLE_ENTITY, 7: HTTPStatus.CONFLICT}
 ReviewJudge = Callable[[dict[str, Any] | None], dict[str, Any]]
 
 
-class ReviewError(Exception):
+class JudgeError(Exception):
     def __init__(self, status: HTTPStatus, message: str) -> None:
         super().__init__(message)
         self.status = status
@@ -63,21 +64,21 @@ def _checked(save: dict[str, Any]) -> str:
     elif not all(map(_is_answer, answers)):
         problem = "an answer is an exam, a url and a known label"
     if problem:
-        raise ReviewError(HTTPStatus.UNPROCESSABLE_ENTITY, problem)
+        raise JudgeError(HTTPStatus.UNPROCESSABLE_ENTITY, problem)
     return json.dumps(save)
 
 
-def review(masker: output.Masker, save: dict[str, Any] | None) -> dict[str, Any]:
-    """The state of the review, after ``save`` if there is one."""
-    command = [*COMMAND] if save is None else [*COMMAND, "--save"]
-    text = "" if save is None else _checked(save)
+def ask(
+    masker: output.Masker, name: str, *flags: str, sent: str = ""
+) -> dict[str, Any]:
+    """The JSON one free ``crawler eval judge`` command prints, or a ``JudgeError``."""
     try:
-        # A fixed argument list, no shell; what the page sent goes in as input only.
+        # An argument list, no shell: this interpreter, a fixed command, checked flags.
         # nosemgrep: dangerous-subprocess-use-audit
-        done = subprocess.run(  # noqa: S603 - this interpreter, fixed arguments
-            command,
+        done = subprocess.run(  # noqa: S603 - this interpreter, no shell
+            [*COMMAND, name, *flags],
             cwd=PROJECT_ROOT,
-            input=text,
+            input=sent,
             capture_output=True,
             encoding="utf-8",
             errors="replace",
@@ -85,28 +86,35 @@ def review(masker: output.Masker, save: dict[str, Any] | None) -> dict[str, Any]
             check=False,
         )
     except subprocess.TimeoutExpired:
-        raise ReviewError(
+        raise JudgeError(
             HTTPStatus.BAD_GATEWAY,
-            f"the review command took longer than {LIMIT_S} seconds and was stopped; "
+            f"the {name} command took longer than {LIMIT_S} seconds and was stopped; "
             "reload the page to see what was saved",
         ) from None
     except OSError as error:
-        raise ReviewError(
-            HTTPStatus.BAD_GATEWAY, f"the review command did not start: {error}"
+        raise JudgeError(
+            HTTPStatus.BAD_GATEWAY, f"the {name} command did not start: {error}"
         ) from None
     if done.returncode != 0:
         reason = output.headline(masker.mask(done.stderr).splitlines())
         reason = reason.removeprefix("crawler eval judge: ")
-        raise ReviewError(
+        raise JudgeError(
             _REFUSALS.get(done.returncode, HTTPStatus.BAD_GATEWAY),
-            reason or f"the review command failed (exit code {done.returncode})",
+            reason or f"the {name} command failed (exit code {done.returncode})",
         )
     try:
-        state = json.loads(done.stdout)
+        answer = json.loads(done.stdout)
     except ValueError:
-        state = None
-    if not isinstance(state, dict):
-        raise ReviewError(
-            HTTPStatus.BAD_GATEWAY, "the review command did not print its JSON"
+        answer = None
+    if not isinstance(answer, dict):
+        raise JudgeError(
+            HTTPStatus.BAD_GATEWAY, f"the {name} command did not print its JSON"
         )
-    return state
+    return answer
+
+
+def review(masker: output.Masker, save: dict[str, Any] | None) -> dict[str, Any]:
+    """The state of the review, after ``save`` if there is one."""
+    if save is None:
+        return ask(masker, "review")
+    return ask(masker, "review", "--save", sent=_checked(save))

@@ -195,7 +195,7 @@ def test_flags_that_do_not_fit_together_are_a_usage_error(
     assert providers.seen == []
 
 
-@pytest.mark.parametrize("amount", ["0", "-1", "nan", "inf", "ten"])
+@pytest.mark.parametrize("amount", ["10000", "-1", "nan", "inf", "ten"])
 def test_an_amount_that_is_not_money_is_a_usage_error(amount: str) -> None:
     with pytest.raises(SystemExit) as stopped:
         arguments("--approved-usd", amount)

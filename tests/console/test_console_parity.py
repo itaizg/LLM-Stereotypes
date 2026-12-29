@@ -8,10 +8,11 @@ import sys
 from pathlib import Path
 
 import pytest
-from console_fakes import FakeClock, FakeLauncher
+from console_fakes import FakeAsk, FakeClock, FakeLauncher
 
 from orchestration.console import kinds, output
 from orchestration.console.engine import Engine
+from orchestration.console.paid import JudgeRuns
 from orchestration.console.store import Store
 
 FIXTURE = Path(__file__).parents[1] / "fixtures/orchestration_acquisition_argv.json"
@@ -20,7 +21,9 @@ CONTRACT = json.loads(FIXTURE.read_text(encoding="utf-8"))
 
 def issued(launcher: FakeLauncher, home: Path, *runs: str) -> list[list[str]]:
     exams = tuple(CONTRACT["exams"])
-    engine = Engine(Store(home), launcher, FakeClock(), home, lambda: exams)
+    store, clock = Store(home), FakeClock()
+    judges = JudgeRuns(store, clock, FakeAsk())
+    engine = Engine(store, launcher, clock, home, lambda: exams, judges)
     for number, kind in enumerate(runs):
         chosen = exams if kind in kinds.EXAM_KINDS else ()
         engine.start_run(kind, chosen, str(number))

@@ -54,17 +54,18 @@ def test_a_named_password_is_masked_and_the_rest_is_kept(text: str) -> None:
     [
         "fetch 12 of 40  src_1  fetched  3.2s",
         "2026-01-01 10:00:00,123 INFO fetch 12 of 40  src_1  fetched  3.2s",
+        "2026-01-01 10:00:00 INFO fetch 12 of 40  src_1  fetched  3.2s",
         "ts=x level=info msg=fetch 12 of 40  src_1  fetched  3.2s",
     ],
 )
 def test_progress_is_read_with_and_without_a_log_prefix(line: str) -> None:
-    assert output.progress(line) == (12, 40)
+    assert output.Progress().read(line) == (12, 40)
 
 
 def test_progress_with_an_unknown_total_and_lines_that_are_not_progress() -> None:
-    assert output.progress("discover 3 of ?  p  fetched  1.0s") == (3, None)
-    assert output.progress("fetch: finished 40 of 40 in 412s") is None
-    assert output.progress("fetch 41 of 40  x  fetched  1s") is None
+    assert output.Progress().read("discover 3 of ?  p  fetched  1.0s") == (3, None)
+    assert output.Progress().read("fetch: finished 40 of 40 in 412s") is None
+    assert output.Progress().read("fetch 41 of 40  x  fetched  1s") is None
 
 
 def test_the_summary_is_the_last_matching_line_and_counts_are_read() -> None:
@@ -110,3 +111,35 @@ def test_each_line_of_a_secret_of_several_lines_is_masked() -> None:
 
     assert masker.mask("got second-part here") == "got *** here"
     assert masker.mask("first-part") == "***"
+
+
+def test_work_side_by_side_is_added_up_and_a_new_phase_starts_again() -> None:
+    progress = output.Progress()
+    lines = [
+        "pages 7 of 9  https://x.example/  read  1.0s",
+        "judge a 3 of 52  batch  ok  8.1s",
+        "judge b 5 of 52  batch  ok  2.1s",
+        "judge a 4 of 52  batch  ok  8.1s",
+        "judge b 60 of 52  batch  ok  2.1s",
+        "run results 1 of 2  report.md  uploaded  0.1s",
+    ]
+
+    found = [progress.read(line) for line in lines]
+
+    assert found == [(7, 9), (3, 52), (8, 104), (9, 104), None, (1, 2)]
+
+
+def test_a_cost_line_is_read_in_micro_dollars() -> None:
+    line = "cost: spent_usd=0.412345 reserved_usd=0.030000 approved_usd=5.000000"
+
+    assert output.cost(f"2026-01-01 10:00:00,123 INFO {line}") == (412345, 30000)
+    assert output.cost("cost: spent_usd=much reserved_usd=0.1 approved_usd=1") is None
+    assert (
+        output.cost("the cost: spent_usd=1.0 reserved_usd=0.1 approved_usd=1") is None
+    )
+
+
+def test_a_refusal_of_an_eval_command_is_a_headline() -> None:
+    lines = ["crawler eval judge: the cost is unknown", "2026-01-01 INFO done"]
+
+    assert output.headline(lines) == lines[0]

@@ -1,4 +1,4 @@
-"""The free kinds of run, their steps, and the command of each step.
+"""The kinds of run, their steps, and the command of each free step.
 
 The console holds no stage logic (FR-004): a step is exactly what a maintainer types.
 """
@@ -15,19 +15,36 @@ from orchestration.console.process import PROJECT_ROOT
 
 EXAM_KINDS = ("acquisition", "fetch")
 KINDS = ("catalog", *EXAM_KINDS)
+JUDGES = "judges"
+JUDGE_STEPS = ("bucket_check", JUDGES, "copy")
 _PER_EXAM = {"acquisition": ("discover", "candidates", "fetch"), "fetch": ("fetch",)}
 # An exam id becomes an argument of a command: never anything that reads as an option.
 _EXAM_ID = re.compile(r"[a-z][a-z0-9_]{0,63}")
 LOOKUP_TIMEOUT_S = 60
+# After this a step is stopped, so that nothing blocks the queue for ever (FR-016).
+_LIMITS_S = {"bucket_check": 120.0, "copy": 1800.0}
+LONGEST_S = 6 * 3600.0
+# The start of a command's summary line, where it is not the step's own name.
+_SUMMARIES = {"bucket_check": "data check", "copy": "run results"}
 
 
 class CatalogError(Exception):
     """The exam list cannot be read; only validation runs can start."""
 
 
+def limit_s(step: str) -> float:
+    return _LIMITS_S.get(step, LONGEST_S)
+
+
+def summary_prefix(step: str) -> str:
+    return _SUMMARIES.get(step, step)
+
+
 def steps_for(kind: str, exams: Sequence[str]) -> list[tuple[str, str | None]]:
     if kind == "catalog":
         return [("catalog", None)]
+    if kind == JUDGES:
+        return [(name, None) for name in JUDGE_STEPS]
     return [(name, exam) for exam in exams for name in _PER_EXAM[kind]]
 
 
