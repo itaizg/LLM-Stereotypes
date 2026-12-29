@@ -243,9 +243,9 @@ class JudgeRuns:
         folder = self._folder(run.external_id)
         if folder is None:
             return None
-        path = (folder / "report.md").resolve()
-        inside = path.is_relative_to(self._root.resolve())
-        return path if inside and path.is_file() else None
+        path = folder / "report.md"
+        inside = path.resolve().is_relative_to(self._root.resolve())
+        return path if inside and path.is_file() and not path.is_symlink() else None
 
     def _resumable(self, run_id: int) -> Run:
         run = self._store.run(run_id)
@@ -338,7 +338,8 @@ class JudgeRuns:
         if external_id is None or not _RUN_FOLDER.fullmatch(external_id):
             return None
         folder = self._root / external_id
-        return folder if folder.is_dir() else None
+        # A link could lead to another run, shown or copied as if it were this one.
+        return folder if folder.is_dir() and not folder.is_symlink() else None
 
     def _resume_flags(self, external_id: str | None) -> Sequence[str]:
         if self._folder(external_id) is None:

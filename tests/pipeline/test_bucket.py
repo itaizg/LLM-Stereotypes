@@ -379,7 +379,9 @@ class TestRunFolder:
         assert cli.main(["data", "check"]) == 1
         assert "something else than was sent" in caplog.text
 
-    @pytest.mark.parametrize("place", ["outside", "root", "missing", "link", "inside"])
+    @pytest.mark.parametrize(
+        "place", ["outside", "root", "missing", "link", "inside", "sibling"]
+    )
     def test_a_folder_that_is_not_one_run_is_refused(
         self, run: Path, tmp_path: Path, place: str
     ) -> None:
@@ -392,7 +394,10 @@ class TestRunFolder:
             "missing": run.parent / "judge_9",
             "link": run.parent / "judge_2",
             "inside": run,
+            "sibling": run.parent / "judge_3",
         }
+        folders["sibling"].symlink_to(run.parent / "judge_4")
+        (run.parent / "judge_4").mkdir()
         folders["link"].symlink_to(secret.parent)
         (run / "note.txt").symlink_to(secret)
         assert self.push(folders[place], tmp_path) == cli.EXIT_INTEGRITY

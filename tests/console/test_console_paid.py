@@ -570,3 +570,20 @@ def test_a_report_that_links_elsewhere_is_not_served(
     Store(home).set_external_id(1, NAME)
 
     assert judges.report(run_of(home)) is None
+
+
+def test_a_link_to_another_run_is_never_this_run(
+    judges: JudgeRuns, folder: Path, home: Path
+) -> None:
+    (folder / "report.md").write_text("another run", encoding="utf-8")
+    linked = "trial_20260101-000000-r2"
+    (folder.parent / linked).symlink_to(folder)
+    own = folder.parent / "trial_20260101-000000-r3"
+    own.mkdir()
+    (own / "report.md").symlink_to(folder / "report.md")
+    judges.start(OPTIONS, asked(), "x")
+
+    Store(home).set_external_id(1, linked)
+    assert not judges.has_files(1) and judges.report(run_of(home)) is None
+    Store(home).set_external_id(1, own.name)
+    assert judges.has_files(1) and judges.report(run_of(home)) is None

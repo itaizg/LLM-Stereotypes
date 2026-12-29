@@ -326,6 +326,8 @@ def push_run(folder: Path, results: Path, remote: BlobStore) -> SyncCount:
     Links are refused, not followed: only what the run wrote may leave the machine.
     """
     root, run = results.resolve(), folder.resolve()
+    if folder.is_symlink():
+        raise BucketError(f"{folder} is a link, not the run's own folder")
     if run == root or not run.is_relative_to(root):
         raise BucketError(f"{folder} is not a folder inside {results}")
     if not run.is_dir():

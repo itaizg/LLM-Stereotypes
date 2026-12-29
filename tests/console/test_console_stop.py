@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -132,3 +133,45 @@ def test_a_history_from_before_resume_is_upgraded_and_keeps_its_order(
     assert [run.id for run in store.queued()] == run_ids
     new, _ = store.add_run("catalog", (), [("catalog", None)], request_id="c", at=NOW)
     assert [run.id for run in store.queued()] == [*run_ids, new]
+
+
+def test_a_removed_run_and_its_steps_end_together(
+    engine: Engine, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Written apart, a resume in between would have its new steps marked not run."""
+    run_id, _ = engine.start_run("fetch", ["enem"], "a")
+    monkeypatch.setattr(
+        Store, "set_step_state", lambda *_, **__: pytest.fail("a second write")
+    )
+
+    assert engine.cancel(run_id)
+
+    assert [step.state for step in Store(home).steps(run_id)] == ["not_run"]
+
+
+def test_a_stop_during_the_end_of_a_run_is_not_accepted(
+    engine: Engine, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id, _ = engine.start_run("catalog", [], "a")
+    answers: list[bool] = []
+    write = Store.set_run_state
+
+    def stop_while_writing(
+        self: Store, run: int, expected: str, state: str, *, at: str, reason: str = ""
+    ) -> bool:
+        if state == "succeeded":
+            ask = threading.Thread(target=lambda: answers.append(engine.cancel(run_id)))
+            ask.start()
+            ask.join(0.3)  # it has to wait until the end is written
+            assert answers == []
+        return write(self, run, expected, state, at=at, reason=reason)
+
+    monkeypatch.setattr(Store, "set_run_state", stop_while_writing)
+    engine.run_next()
+    for thread in threading.enumerate():
+        if thread is not threading.current_thread() and not thread.daemon:
+            thread.join(5)
+
+    run = Store(home).run(run_id)
+    assert answers == [False]
+    assert run is not None and run.state == "succeeded"

@@ -52,6 +52,8 @@ class Engine:
         self._running: Running | None = None
         # The run the maintainer stopped; its command ends within one poll.
         self._cancelled: int | None = None
+        # Held to accept a stop and to write a run's end: one of them comes first.
+        self._ending = threading.Lock()
         self._busy = False
         self.paused: str | None = None
         self.history_error: str | None = None
@@ -132,22 +134,17 @@ class Engine:
         """Remove a waiting run, or stop the active one (FR-017)."""
         if self._end_queued(run_id, "cancelled"):
             return True
-        run = self._store.run(run_id)
-        if run is None or run.state != "running":
-            return False
+        with self._ending:
+            run = self._store.run(run_id)
+            if run is None or run.state != "running":
+                return False
+            self._cancelled = run_id
         log.info("run %d: stopping, as asked", run_id)
-        self._cancelled = run_id
         return True
 
     def _end_queued(self, run_id: int, state: str, reason: str = "") -> bool:
         """End a run that never started, and its steps with it."""
-        ended = self._store.set_run_state(
-            run_id, "queued", state, at=self._now(), reason=reason
-        )
-        if ended:
-            for step in self._store.steps(run_id):
-                self._store.set_step_state(step.id, "waiting", "not_run")
-        return ended
+        return self._store.end_queued(run_id, state, at=self._now(), reason=reason)
 
     def continue_queue(self) -> None:
         if self.orphan_pid() is not None:
@@ -268,15 +265,16 @@ class Engine:
         return kinds.command(step.name, step.exam)
 
     def _finish(self, run: Run) -> None:
-        for step in self._store.steps(run.id):
-            self._store.set_step_state(step.id, "waiting", "not_run")
-        states = [step.state for step in self._store.steps(run.id)]
-        state = policy.run_state(
-            states,
-            cancelled=self._is_cancelled(run.id),
-            interrupted=self._stopping.is_set(),
-        )
-        self._store.set_run_state(run.id, "running", state, at=self._now())
+        with self._ending:
+            for step in self._store.steps(run.id):
+                self._store.set_step_state(step.id, "waiting", "not_run")
+            states = [step.state for step in self._store.steps(run.id)]
+            state = policy.run_state(
+                states,
+                cancelled=self._is_cancelled(run.id),
+                interrupted=self._stopping.is_set(),
+            )
+            self._store.set_run_state(run.id, "running", state, at=self._now())
         log.info(
             "run %d: finished %s; %d of %d steps failed",
             run.id,

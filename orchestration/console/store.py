@@ -403,6 +403,23 @@ class Store:
             )
         return cursor.rowcount == 1
 
+    def end_queued(self, run_id: int, state: str, *, at: str, reason: str) -> bool:
+        """End a waiting run and its steps in one go, so no resume comes in between."""
+        with self.session() as db:
+            db.execute("BEGIN IMMEDIATE")
+            cursor = db.execute(
+                "UPDATE runs SET state = ?, reason = NULLIF(?, ''), ended_at = ?"
+                " WHERE id = ? AND state = 'queued'",
+                (state, reason, at, run_id),
+            )
+            if cursor.rowcount == 1:
+                db.execute(
+                    "UPDATE steps SET state = 'not_run'"
+                    " WHERE run_id = ? AND state = 'waiting'",
+                    (run_id,),
+                )
+        return cursor.rowcount == 1
+
     def steps(self, run_id: int) -> list[Step]:
         with self.session() as db:
             rows = db.execute(
