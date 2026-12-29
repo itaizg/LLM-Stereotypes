@@ -10,6 +10,10 @@ doing either by accident:
   what is missing, and an interrupt loses nothing that was paid for;
 * it never writes ``labels.yaml`` or ``expected.yaml``: the benchmark only measures.
 
+The run console approves a run on its page instead: it reads the plan with
+``--plan-json`` and passes the approved amount, which the run never spends more than
+(``console.py``, ``budget.py``). ``--trial`` sends 30 items, to test the set-up.
+
 ``--pages-only`` reads and caches the pages without calling a model. It contacts
 third-party sites, so it also prints its plan and asks to proceed.
 """
@@ -20,10 +24,11 @@ import argparse
 import asyncio
 import dataclasses
 import json
+import signal
 import sys
 from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -33,6 +38,7 @@ from crawler.consent import Consent, load_consent
 from crawler.contracts import domain_of, normalise_url
 from crawler.evals.recall.cli import (
     EXIT_FAILED,
+    EXIT_LIMIT,
     EXIT_OK,
     NotApproved,
     Precondition,
@@ -47,6 +53,15 @@ from crawler.evals.recall.judge.benchmark import (
     stability_per_label,
     write_report,
 )
+from crawler.evals.recall.judge.budget import (
+    MAX_OUTPUT_TOKENS,
+    MICRO,
+    Budget,
+    BudgetReached,
+    load_prices,
+    priced_models,
+    spent_so_far,
+)
 from crawler.evals.recall.judge.classify import (
     CONNECT_TIMEOUT_S,
     PROVIDERS,
@@ -55,13 +70,25 @@ from crawler.evals.recall.judge.classify import (
     ClassifierName,
     ClassifierRun,
     HttpClassifier,
+    Meter,
     RunStore,
+    Unmetered,
     instructions_fingerprint,
     make_batches,
     probe_model,
     refusal,
     require_keys,
     run_classifier,
+)
+from crawler.evals.recall.judge.console import (
+    TRIAL_NOTE,
+    approved_budget,
+    batch_options,
+    check_flags,
+    console_plan,
+    result_line,
+    trial_of,
+    with_pages,
 )
 from crawler.evals.recall.judge.items import (
     DEFINITIONS_PATH,
@@ -133,26 +160,14 @@ def check_options(args: argparse.Namespace) -> None:
             )
     if not args.pages_only and not (args.model_a and args.model_b):
         raise UsageProblem("--model-a and --model-b are required")
+    if args.trial and args.pages_only:
+        raise UsageProblem("--trial and --pages-only cannot be combined")
+    if args.resume and Path(args.resume).name.startswith("trial_") != args.trial:
+        raise UsageProblem("--resume: a test run and a benchmark cannot be mixed")
+    check_flags(args)
 
 
 # --- the plan -------------------------------------------------------------------------
-
-
-def with_pages(items: list[JudgedItem], cache: PageCache) -> list[JudgedItem]:
-    """Items carrying their cached page, or a full-size placeholder for the estimate."""
-    filled = []
-    for item in items:
-        page = cache.get(item.url)
-        if page is None:
-            page = PageExcerpt(
-                url=item.url,
-                fetched_at=datetime(2000, 1, 1, tzinfo=UTC),
-                status="read",
-                kind="web_page",
-                text="x" * cache.excerpt_chars,
-            )
-        filled.append(item.model_copy(update={"page": page}))
-    return filled
 
 
 def estimate_requests(
@@ -168,11 +183,7 @@ def estimate_requests(
     full-size Latin page. A page in another script counts for more, so the real number
     can be a little higher.
     """
-    options = {
-        "max_tokens": args.batch_tokens,
-        "max_items": args.batch_items,
-        "excerpt_chars": args.excerpt_chars,
-    }
+    options = batch_options(args)
     first = len(make_batches(with_pages(items, cache), definitions, **options))
     chosen = set(select_stability(rows, stability_per_label(args.stability_items)))
     picked = [i for i in items if i.key in chosen]
@@ -189,7 +200,7 @@ def plan_text(
     pending: list[str],
 ) -> str:
     hosts = {domain_of(u) for u in pending}
-    lines = ["Judge benchmark plan", ""]
+    lines = ["Judge test run plan" if args.trial else "Judge benchmark plan", ""]
     lines.append(
         f"  items scored: {len(scored.rows)} "
         f"(left out: {sum(scored.left_out.values())}, no longer recorded: "
@@ -251,6 +262,8 @@ def settings_of(args: argparse.Namespace) -> dict[str, str | int | float | None]
         "recall_floor": args.recall_floor,
         "fetch_rate_per_s": args.fetch_rate,
         "fetch_hosts": args.fetch_hosts,
+        "max_output_tokens": MAX_OUTPUT_TOKENS,
+        **({"test_run": "yes"} if args.trial else {}),
     }
 
 
@@ -383,7 +396,9 @@ def build_classifiers(
     keys: Mapping[ClassifierName, str],
     args: argparse.Namespace,
     client: httpx.AsyncClient,
+    meter: Meter | None = None,
 ) -> dict[ClassifierName, Classifier]:
+    meter = meter or Unmetered()
     return {
         "a": HttpClassifier(
             "a",
@@ -393,9 +408,16 @@ def build_classifiers(
             PROVIDERS["a"],
             args.temperature_a,
             service_tier=args.service_tier_a,
+            meter=meter,
         ),
         "b": HttpClassifier(
-            "b", args.model_b, keys["b"], client, PROVIDERS["b"], args.temperature_b
+            "b",
+            args.model_b,
+            keys["b"],
+            client,
+            PROVIDERS["b"],
+            args.temperature_b,
+            meter=meter,
         ),
     }
 
@@ -467,6 +489,7 @@ async def model_clients(
     args: argparse.Namespace,
     keys: Mapping[ClassifierName, str],
     classifiers: Mapping[ClassifierName, Classifier] | None,
+    meter: Meter,
 ) -> AsyncGenerator[Mapping[ClassifierName, Classifier]]:
     """The given classifiers, or the two HTTP ones over one client."""
     if classifiers is not None:
@@ -474,7 +497,7 @@ async def model_clients(
         return
     timeout = httpx.Timeout(args.timeout, connect=CONNECT_TIMEOUT_S)
     async with httpx.AsyncClient(timeout=timeout) as client:
-        yield build_classifiers(keys, args, client)
+        yield build_classifiers(keys, args, client, meter)
 
 
 async def execute(
@@ -498,13 +521,9 @@ async def execute(
         for r in scored.rows
     ]
     items = [r.item for r in rows]
-    options = {
-        "max_tokens": args.batch_tokens,
-        "max_items": args.batch_items,
-        "excerpt_chars": args.excerpt_chars,
-    }
+    options = batch_options(args)
     names: tuple[ClassifierName, ...] = ("a", "b")
-    problems: list[str] = []
+    problems: list[str] = [TRIAL_NOTE] if args.trial else []
 
     def batches_for(
         pool: list[JudgedItem], pass_no: Literal[1, 2]
@@ -552,7 +571,7 @@ async def execute(
         incomplete="; ".join(problems) if problems else None,
         extra_notes=[n for n in [definitions.changed_after_results] if n],
     )
-    return report, problems
+    return report, [p for p in problems if p != TRIAL_NOTE]
 
 
 def run_benchmark(
@@ -571,6 +590,8 @@ def run_benchmark(
 ) -> int:
     """``definitions_path``, ``classifiers`` and the rest are test seams, not flags."""
     check_options(args)
+    if args.trial:
+        args = argparse.Namespace(**{**vars(args), "stability_items": 0})
     root = Path(args.dumps) if args.dumps else dumps_root(env)
     rec = load_tree(root)
     items, skipped = judged_items(rec)
@@ -584,9 +605,12 @@ def run_benchmark(
     )
     if not scored.rows:
         raise Precondition(f"no confirmed reference labels to score under {root}")
+    if args.trial:
+        scored = trial_of(scored)
     consent = consent if consent is not None else load_consent()
     cache = PageCache(pages_dir, args.excerpt_chars)
-    run_id = f"judge_{now:%Y%m%d-%H%M%S}"
+    kind = "trial" if args.trial else "judge"
+    run_id = args.run_id or f"{kind}_{now:%Y%m%d-%H%M%S}"
     if args.pages_only:
         return pages_only(
             args,
@@ -598,7 +622,8 @@ def run_benchmark(
             consent=consent,
             run_dir=results_root / run_id.replace("judge_", "pages_"),
         )
-    keys = require_keys(env)
+    # A plan needs no keys: it sends nothing.
+    keys = {} if args.plan_json else require_keys(env)
     require_confirmed_definitions(definitions)
     if args.resume and not Path(args.resume).is_dir():
         raise Precondition(f"--resume: {args.resume} is not a run directory")
@@ -615,8 +640,21 @@ def run_benchmark(
     requests = estimate_requests(
         [r.item for r in scored.rows], definitions, cache, args, scored.rows
     )
-    print(plan_text(args, scored, requests, pending))
-    confirm(ask, interactive, "Approve this spend? [y/N] ", "the benchmark")
+    text = plan_text(args, scored, requests, pending)
+    budget: Budget | None = None
+    if args.plan_json or args.approval == "console":
+        plan = console_plan(
+            args, scored, definitions, cache, store, pending, now, settings_of(args)
+        )
+        if args.plan_json:
+            print(plan.as_json())
+            return EXIT_OK
+        budget = approved_budget(args, plan, store)
+        print(text)
+        print(f"  approved in the run console: at most ${args.approved_usd:.4f}")
+    else:
+        print(text)
+        confirm(ask, interactive, "Approve this spend? [y/N] ", "the benchmark")
     # One writer per run directory: two resumes of one run would mix their answers.
     with dumps_lock(run_dir, notify=[f"waiting for another process in {run_dir}…"]):
         store.write_plan(
@@ -630,6 +668,8 @@ def run_benchmark(
                 "settings": settings_of(args),
                 "instructions": instructions_fingerprint(definitions),
                 "key_variables": [PROVIDERS[n].key_env for n in ("a", "b")],  # type: ignore[index]
+                "approved_by": args.approved_by or "terminal",
+                "approved_usd": args.approved_usd,
             }
         )
         try:
@@ -647,8 +687,15 @@ def run_benchmark(
                         pages_dir,
                         run_id,
                         now,
+                        budget or Unmetered(),
                     )
                 )
+        except BudgetReached as reached:
+            print(
+                f"crawler eval judge: stopped before any item: {reached}",
+                file=sys.stderr,
+            )
+            return EXIT_LIMIT
         except KeyboardInterrupt:
             print(
                 f"interrupted: finished batches are saved in {run_dir}; "
@@ -656,13 +703,22 @@ def run_benchmark(
                 file=sys.stderr,
             )
             return EXIT_INTERRUPTED
+    if budget is not None:
+        total = sum(spent_so_far(store.load_spend())) / MICRO
+        report = report.model_copy(update={"cost_usd": total})
     write_report(report, run_dir)
-    print(
-        ("PASSED" if report.passed else "FAILED")
-        + f": report in {run_dir / 'report.md'}"
-    )
+    word = "PASSED" if report.passed else "FAILED"
+    print(("TEST RUN" if args.trial else word) + f": report in {run_dir / 'report.md'}")
     for line in report.failed_checks:
         print(f"  - {line}")
+    print(result_line(report, trial=args.trial))
+    if budget is not None and budget.reached:
+        print(
+            "crawler eval judge: stopped at the approved amount of "
+            f"${args.approved_usd:.4f}; what was answered is saved in {run_dir}",
+            file=sys.stderr,
+        )
+        return EXIT_LIMIT
     if problems:
         print(f"incomplete: resume with --resume {run_dir}", file=sys.stderr)
         return EXIT_FAILED
@@ -681,10 +737,11 @@ async def run_all(
     pages_dir: Path,
     run_id: str,
     now: datetime,
+    meter: Meter,
 ) -> tuple[BenchmarkReport, list[str]]:
     log.info("judge benchmark %s: %d items", run_id, len(scored.rows))
     urls = [r.item.url for r in scored.rows]
-    async with model_clients(args, keys, classifiers) as built:
+    async with model_clients(args, keys, classifiers, meter) as built:
         await preflight(built, store, unfinished(args, scored, store))
         pages = await read_pages(urls, open_safe, consent, args, pages_dir)
         date = now.date().isoformat()
@@ -698,7 +755,15 @@ def handle_judge(
 ) -> int:
     """``crawler eval judge <command>``."""
     if args.judge_command == "benchmark":
-        return run_benchmark(args, env, now)
+        # The console stops a run with SIGTERM: like Ctrl-C, nothing finished is lost.
+        before = signal.signal(signal.SIGTERM, signal.default_int_handler)
+        try:
+            return run_benchmark(args, env, now)
+        finally:
+            signal.signal(signal.SIGTERM, before)
+    if args.judge_command == "models":
+        print(json.dumps(priced_models(load_prices(), now.date())))
+        return EXIT_OK
     if args.judge_command == "review":
         return run_review(args, env, now)
     raise UsageProblem(f"unknown judge command {args.judge_command!r}")

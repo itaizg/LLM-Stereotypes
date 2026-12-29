@@ -38,6 +38,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from crawler.contracts import Contract, clip, redact_url
 from crawler.evals.recall.cli import Precondition
+from crawler.evals.recall.judge.budget import (
+    MAX_OUTPUT_TOKENS,
+    BudgetReached,
+    SpendRecord,
+)
 from crawler.evals.recall.judge.items import (
     LABEL_VALUES,
     ItemKey,
@@ -103,6 +108,7 @@ Cause = Literal[
     "unknown_label",
     "overloaded_not_tried",
     "refused_not_tried",
+    "budget_not_tried",
 ]
 
 
@@ -169,6 +175,38 @@ class Reply:
     retries: int = 0
     input_tokens: int | None = None
     output_tokens: int | None = None
+    total_tokens: int | None = None
+    cut_off: bool = False  # the reply met the output limit
+
+    @property
+    def billed(self) -> tuple[int, int] | None:
+        """``(tokens in, out)`` to charge, or ``None`` when the answer does not say.
+
+        A provider may leave the thinking tokens out of the output count and still have
+        them in the total, so the larger figure counts (spec 008, research R9).
+        """
+        if self.input_tokens is None or self.output_tokens is None:
+            return None
+        rest = (self.total_tokens or 0) - self.input_tokens
+        return self.input_tokens, max(self.output_tokens, rest)
+
+
+class Meter(Protocol):
+    """Keeps a paid run under its approved amount (``budget.Budget``)."""
+
+    def reserve(self, classifier: str, prompt: str) -> str: ...
+
+    def settle(self, hold: str, tokens: tuple[int, int] | None) -> None: ...
+
+
+class Unmetered:
+    """A run a person approved at the terminal: it has no amount to stay under."""
+
+    def reserve(self, classifier: str, prompt: str) -> str:
+        return ""
+
+    def settle(self, hold: str, tokens: tuple[int, int] | None) -> None:
+        return None
 
 
 class Classifier(Protocol):
@@ -334,6 +372,7 @@ class HttpClassifier:
     # Gemini's ``priority`` tier costs more and is refused less often when it is busy.
     service_tier: str | None = None
     dropped: list[str] = field(default_factory=list, compare=False)
+    meter: Meter = field(default_factory=Unmetered, compare=False)
 
     async def probe(self) -> Reply:
         """Without the overload waits: the run goes on whether or not it is busy.
@@ -347,11 +386,14 @@ class HttpClassifier:
 
         One retry on a timeout. A 429/5xx is retried after each wait in ``backoff`` (or
         the server's ``Retry-After``); after the last wait ``ModelError`` is raised. A
-        429 that means the account cannot pay is raised at once.
+        429 that means the account cannot pay is raised at once. Every attempt is paid
+        for on its own: one with no answer may still have been billed, so it is charged
+        in full, and one the provider refused is free.
         """
         body: dict[str, Any] = {
             "model": self.model,
             "messages": [{"role": "user", "content": prompt}],
+            "max_completion_tokens": MAX_OUTPUT_TOKENS,
         }
         if self.temperature is not None and "temperature" not in self.dropped:
             body["temperature"] = self.temperature
@@ -366,6 +408,7 @@ class HttpClassifier:
             return time.monotonic() - began, busy + timed_out
 
         while True:
+            hold = self.meter.reserve(self.name, prompt)
             attempt = time.monotonic()
             try:
                 reply = await self.client.post(
@@ -374,6 +417,7 @@ class HttpClassifier:
                     headers={"Authorization": f"Bearer {self.key}"},
                 )
             except httpx.TimeoutException as error:
+                self.meter.settle(hold, None)
                 if timed_out:
                     seconds, retries = spent()
                     raise model_error(error, seconds=seconds, retries=retries) from None
@@ -385,11 +429,15 @@ class HttpClassifier:
                 )  # fmt: skip
                 continue
             except httpx.HTTPError as error:
+                self.meter.settle(hold, None)
                 seconds, retries = spent()
                 raise model_error(error, seconds=seconds, retries=retries) from None
             if reply.is_success:
                 seconds, retries = spent()
-                return _reply(reply, seconds, retries)
+                answer = _reply(reply, seconds, retries)
+                self.meter.settle(hold, answer.billed)
+                return answer
+            self.meter.settle(hold, (0, 0))
             if (
                 reply.status_code == 400
                 and "temperature" in body
@@ -424,12 +472,14 @@ class HttpClassifier:
 
 def _reply(response: httpx.Response, seconds: float, retries: int) -> Reply:
     """The text and usage of a 2xx chat-completions answer; empty text when absent."""
-    text, usage = "", {}
+    text, usage, cut_off = "", {}, False
     try:
         data = response.json()
-        content = data["choices"][0]["message"]["content"]
-        text = content if isinstance(content, str) else ""
         usage = data.get("usage") or {}
+        choice = data["choices"][0]
+        cut_off = choice.get("finish_reason") == "length"
+        content = choice["message"]["content"]
+        text = content if isinstance(content, str) else ""
     except (ValueError, KeyError, IndexError, TypeError, AttributeError):
         pass
     return Reply(
@@ -439,6 +489,8 @@ def _reply(response: httpx.Response, seconds: float, retries: int) -> Reply:
         retries=retries,
         input_tokens=_count(usage, "prompt_tokens"),
         output_tokens=_count(usage, "completion_tokens"),
+        total_tokens=_count(usage, "total_tokens"),
+        cut_off=cut_off,
     )
 
 
@@ -750,6 +802,8 @@ class RequestRecord(Contract):
     error_code: str | None = None  # the provider's code word, never its message
     input_tokens: int | None = None
     output_tokens: int | None = None
+    total_tokens: int | None = None
+    cut_off: bool = False
     outcome: str  # "ok", or the cause the batch failed for
 
 
@@ -766,6 +820,7 @@ class RunStore:
         self.verdicts_path = directory / "verdicts.jsonl"
         self.requests_path = directory / "requests.jsonl"
         self.plan_path = directory / "plan.json"
+        self.spend_path = directory / "spend.jsonl"
 
     def _append(self, path: Path, lines: Iterable[str]) -> None:
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -791,6 +846,15 @@ class RunStore:
 
     def append_request(self, record: RequestRecord) -> None:
         self._append(self.requests_path, [record.model_dump_json()])
+
+    def append_spend(self, record: SpendRecord) -> None:
+        self._append(self.spend_path, [record.model_dump_json()])
+
+    def load_spend(self) -> list[SpendRecord]:
+        return [
+            SpendRecord.model_validate_json(line)
+            for line in self._rows(self.spend_path)
+        ]
 
     def write_plan(self, plan: Mapping[str, object]) -> None:
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -863,7 +927,19 @@ async def run_classifier(
                     unit.outcome = (
                         f"HTTP {reply.status}, {reply.retries} retries, "
                         f"{reply.input_tokens}/{reply.output_tokens} tokens in/out"
+                        + (", CUT OFF at the output limit" if reply.cut_off else "")
                     )
+            except BudgetReached as reached:
+                stop = f"stopped at the approved amount: {reached}"
+                _leave(
+                    classifier,
+                    outcome,
+                    stop,
+                    batches[index:],
+                    "budget_not_tried",
+                    store,
+                )
+                break
             except (httpx.HTTPError, ValueError) as caught:
                 failure = model_error(caught)  # Progress.unit already logged it
             if reply is not None:
@@ -898,6 +974,8 @@ async def run_classifier(
                     error_code=failure.code if failure else None,
                     input_tokens=reply.input_tokens if reply else None,
                     output_tokens=reply.output_tokens if reply else None,
+                    total_tokens=reply.total_tokens if reply else None,
+                    cut_off=reply.cut_off if reply else False,
                     outcome=result,
                 )
             )
@@ -920,17 +998,26 @@ async def run_classifier(
                     f"or {other}"
                 )
             if stop is not None:
-                outcome.stopped = stop
-                outcome.not_tried = list(batches[index + 1 :])
-                log.error(
-                    "%s: %s (%d batches not tried)", name, stop, len(outcome.not_tried)
-                )
-                for batch_left in outcome.not_tried:
-                    store.append_verdicts(
-                        to_verdicts(batch_left, classifier, None, skipped)
-                    )
+                _leave(classifier, outcome, stop, batches[index + 1 :], skipped, store)
                 break
     return outcome
+
+
+def _leave(
+    classifier: Classifier,
+    outcome: ClassifierRun,
+    stop: str,
+    batches: Sequence[Batch],
+    cause: Cause,
+    store: RunStore,
+) -> None:
+    """End the run early and record why each batch left over has no verdict."""
+    outcome.stopped, outcome.not_tried = stop, list(batches)
+    log.error(
+        "judge %s: %s (%d batches not tried)", classifier.name, stop, len(batches)
+    )
+    for batch in batches:
+        store.append_verdicts(to_verdicts(batch, classifier, None, cause))
 
 
 async def probe_model(classifier: Classifier, store: RunStore) -> ModelError | None:
@@ -958,6 +1045,7 @@ async def probe_model(classifier: Classifier, store: RunStore) -> ModelError | N
             error_code=failure.code if failure else None,
             input_tokens=reply.input_tokens if reply else None,
             output_tokens=reply.output_tokens if reply else None,
+            total_tokens=reply.total_tokens if reply else None,
             outcome=failure.cause if failure else "ok",
         )
     )

@@ -178,6 +178,7 @@ class RequestSummary(Contract):
     output_tokens: int
     by_status: dict[str, int]
     by_outcome: dict[str, int]
+    cut_off: int = 0  # replies that met the output limit
 
 
 class BenchmarkReport(Contract):
@@ -199,6 +200,8 @@ class BenchmarkReport(Contract):
     passed: bool
     failed_checks: list[str]
     notes: list[str]
+    # At most this, over every start of the run; None when no limit was kept.
+    cost_usd: float | None = None
 
 
 # --- text for a contrast --------------------------------------------------------------
@@ -503,6 +506,7 @@ def _summarise(requests: Sequence[RequestRecord]) -> RequestSummary:
         output_tokens=sum(r.output_tokens or 0 for r in requests),
         by_status=dict(Counter(str(r.status) for r in requests)),
         by_outcome=dict(Counter(r.outcome for r in requests)),
+        cut_off=sum(r.cut_off for r in requests),
     )
 
 
@@ -650,9 +654,13 @@ def _confusion_table(score_: ClassifierScore) -> list[str]:
 
 def render_markdown(report: BenchmarkReport) -> str:
     """The report a person reads. Same numbers as ``report.json``, in words."""
-    out = [f"# Judge benchmark {report.run_id}", ""]
+    trial = "test_run" in report.settings
+    word = "PASSED" if report.passed else "FAILED"
+    out = [f"# Judge {'test run' if trial else 'benchmark'} {report.run_id}", ""]
     out += [
-        f"**{'PASSED' if report.passed else 'FAILED'}**"
+        "**TEST RUN**: the numbers below mean nothing."
+        if trial
+        else f"**{word}**"
         + ("" if report.passed else ": the judge stays advice only."),
         "",
     ]
@@ -760,7 +768,11 @@ def render_markdown(report: BenchmarkReport) -> str:
         "",
         f"{r.requests} requests, {r.seconds}s in total, {r.retries} retries, "
         f"{r.input_tokens} tokens in, {r.output_tokens} tokens out. "
-        f"By status: {r.by_status}. By outcome: {r.by_outcome}.",
+        f"By status: {r.by_status}. By outcome: {r.by_outcome}. "
+        f"Cut off at the output limit: {r.cut_off}.",
+        "",
+        "Cost: "
+        + ("not measured." if report.cost_usd is None else f"${report.cost_usd:.4f}."),
         "",
         "## Notes",
         "",

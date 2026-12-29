@@ -28,6 +28,8 @@ REPO = Path(__file__).resolve().parents[3]
 RESULTS = REPO / "results" / "crawler" / "evals"
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_NOT_APPROVED, EXIT_BUSY = 0, 1, 2, 3, 4
+# Stopped at the amount the run console approved; what was done is saved.
+EXIT_LIMIT = 6
 EXIT_PRECONDITION, EXIT_REGRESSION = 7, 8
 # The judge ran but recorded nothing because its gate, carry-over or stop rule said no.
 EXIT_ADVICE_ONLY = 9
@@ -44,6 +46,17 @@ def temperature(text: str) -> float | None:
         return float(text)
     except ValueError as error:
         raise argparse.ArgumentTypeError("a number, or none") from error
+
+
+def dollars(text: str) -> float:
+    """An amount of money: above zero, finite, and never read as a flag's typo."""
+    try:
+        value = float(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("an amount in dollars") from error
+    if not 0 < value < 10_000:
+        raise argparse.ArgumentTypeError("an amount above 0 and below 10000")
+    return value
 
 
 class Precondition(Exception):
@@ -163,6 +176,22 @@ def register_eval(
     bench.add_argument("--pages-only", action="store_true")
     bench.add_argument("--fetch-rate", type=float, default=1.0)
     bench.add_argument("--fetch-hosts", type=int, default=4)
+    bench.add_argument(
+        "--trial",
+        action="store_true",
+        help="a test run: 10 items of each label; its score is never used",
+    )
+    # How the run console plans and approves a run (spec 008, paid-commands.md).
+    bench.add_argument(
+        "--plan-json", action="store_true", help="print the plan; send nothing"
+    )
+    bench.add_argument("--approval", choices=["terminal", "console"])
+    bench.add_argument("--approved-usd", type=dollars, metavar="USD")
+    bench.add_argument("--approved-plan", metavar="FINGERPRINT")
+    bench.add_argument("--approved-by", metavar="NAME")
+    bench.add_argument("--run-id", metavar="ID")
+
+    judge_sub.add_parser("models", help="the models with a price, as JSON (free)")
 
     # Defaults repeat ``judge/record.py`` (SpotRule), for the reason given above.
     review = judge_sub.add_parser(
