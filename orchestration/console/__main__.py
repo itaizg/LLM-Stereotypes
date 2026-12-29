@@ -13,8 +13,10 @@ import signal
 import sys
 import threading
 from collections.abc import Mapping
+from contextlib import suppress
 from functools import partial
 from pathlib import Path
+from queue import Empty, SimpleQueue
 
 from orchestration.console import judge, kinds, output
 from orchestration.console.engine import Engine
@@ -44,15 +46,21 @@ def _log_to(home: Path, masker: output.Masker) -> None:
 
 
 def _serve(server: ConsoleServer, engine: Engine) -> None:
-    stop = threading.Event()
+    # A queue, because an Event is not safe to set in a signal handler of the thread
+    # that waits for it.
+    stop: SimpleQueue[None] = SimpleQueue()
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(number, lambda *_: stop.set())
+        signal.signal(number, lambda *_: stop.put(None))
     worker = threading.Thread(target=engine.serve, name="engine")
     web = threading.Thread(target=server.serve_forever, name="web", daemon=True)
     worker.start()
     web.start()
     log.info("open http://127.0.0.1:%d/ (stop with Ctrl-C)", server.port)
-    stop.wait()
+    # Asked again and again: a signal that comes just before a wait does not end it.
+    while True:
+        with suppress(Empty):
+            stop.get(timeout=0.5)
+            break
     log.info("stopping; a running stage is stopped first")
     engine.shutdown()
     worker.join()
