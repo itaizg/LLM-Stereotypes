@@ -185,6 +185,7 @@ class Budget:
     write: Callable[[SpendRecord], None]
     spent: int = 0
     reached: bool = False
+    overcharged: bool = False
     _open: dict[str, tuple[str, int]] = field(default_factory=dict)
 
     @property
@@ -194,6 +195,12 @@ class Budget:
     def reserve(self, classifier: str, prompt: str) -> str:
         """Set aside the most this request can cost, or refuse to send it."""
         most = self.prices[classifier].most(len(prompt.encode("utf-8")))
+        if self.overcharged:
+            self.reached = True
+            raise BudgetReached(
+                "a request cost more than the most it should have, so the limit of the "
+                "next one cannot be trusted; check prices.yaml and the provider's bill"
+            )
         if self.spent + self.reserved + most > self.approved:
             self.reached = True
             raise BudgetReached(
@@ -215,6 +222,8 @@ class Budget:
         classifier, most = self._open.pop(hold)
         cost = most if tokens is None else self.prices[classifier].cost(*tokens)
         if cost > most:
+            # The provider passed its own output limit: nothing more is sent.
+            self.overcharged = True
             log.warning(
                 "judge %s: a request cost $%.4f, above its limit of $%.4f",
                 classifier, cost / MICRO, most / MICRO,

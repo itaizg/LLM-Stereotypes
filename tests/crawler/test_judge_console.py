@@ -264,6 +264,7 @@ def test_a_test_run_is_small_and_never_counts(
     report = read_report(harness.run_dir / "report.json")
     assert report.items.per_label == {"exam_file": 10, "hub": 10, "irrelevant": 10}
     assert not report.passed and report.stability.selected == 0
+    assert any("test run" in check for check in report.failed_checks)
     assert "test run" in (harness.run_dir / "report.md").read_text().splitlines()[0]
     assert shown() == before
 

@@ -388,7 +388,8 @@ class HttpClassifier:
         the server's ``Retry-After``); after the last wait ``ModelError`` is raised. A
         429 that means the account cannot pay is raised at once. Every attempt is paid
         for on its own: one with no answer may still have been billed, so it is charged
-        in full, and one the provider refused is free.
+        in full, and so is a server error that may have come after the work was done. One
+        the provider refused or was too busy for is free.
         """
         body: dict[str, Any] = {
             "model": self.model,
@@ -437,7 +438,7 @@ class HttpClassifier:
                 answer = _reply(reply, seconds, retries)
                 self.meter.settle(hold, answer.billed)
                 return answer
-            self.meter.settle(hold, (0, 0))
+            self.meter.settle(hold, None if may_be_billed(reply) else (0, 0))
             if (
                 reply.status_code == 400
                 and "temperature" in body
@@ -468,6 +469,11 @@ class HttpClassifier:
                 time.monotonic() - attempt, busy, len(self.backoff), wait,
             )  # fmt: skip
             await asyncio.sleep(wait)
+
+
+def may_be_billed(refusal: httpx.Response) -> bool:
+    """A server error other than "busy" can come after the model has answered."""
+    return refusal.status_code >= 500 and refusal.status_code not in (503, 529)
 
 
 def _reply(response: httpx.Response, seconds: float, retries: int) -> Reply:

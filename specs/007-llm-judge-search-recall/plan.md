@@ -28,7 +28,7 @@ A "Judge review" page in the run console (spec 008) shows the queue and saves th
 
 **Performance Goals**: a full benchmark is about 35 batches per classifier plus about 4 stability batches each (≈ 80 paid requests), and 1,319 page fetches done once and cached. Neither is latency-critical; politeness and resumability matter more than speed.
 
-**Constraints**: every paid request is approved at a real terminal (FR-011). Keys come from env only and are never printed. Prompts are capped at about 30k tokens and 40 items. No `labels.yaml` change before the gate passes (SC-003). Page text that reads like an instruction is never sent to a model.
+**Constraints**: every paid request is approved by a person, at a real terminal or in the run console (FR-011). Keys come from env only and are never printed. Prompts are capped at about 30k tokens and 40 items. No `labels.yaml` change before the gate passes (SC-003). Page text that reads like an instruction is never sent to a model.
 
 **Scale/Scope**: 1,319 reference labels (83 `exam_file`, 466 `hub`, 770 `irrelevant`). 54 search dumps and 36 site-candidate files. Hubs (727 recordings) are out of scope for v1.
 

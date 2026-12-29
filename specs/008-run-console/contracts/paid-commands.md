@@ -45,7 +45,8 @@ Prints one JSON object on standard output and exits 0. It asks nothing, needs no
 ## Spending
 
 - Before each attempt, retries included, the most it can cost is reserved. For an agent call with a fallback, that is both models' worst cases added together. If that does not fit in X, the run stops and keeps its finished work: the agent as "stopped at a limit" (6), the judges with the new exit code 6.
-- After each request, the real cost replaces the reservation. If a request may have been billed but gave no usage (a timeout or a dropped connection), the full reservation is charged.
+- After each request, the real cost replaces the reservation. If a request may have been billed but gave no usage (a timeout, a dropped connection, or for the judges a server error other than 503), the full reservation is charged.
+- If a judge request ever costs more than its reservation, nothing more is sent: the provider passed its own output limit, so the next reservation cannot be trusted either.
 - An agent call is charged per attempt from `usage.iterations`, each at its own model's price. The agent's trace names the model that answered each step, and `summary.json` gets `fallback_steps` with their number.
 - `cost: spent_usd=… reserved_usd=… approved_usd=…` is printed and flushed before each request (with its reservation) and after it.
 - The judges also write each reservation to the run folder before the request. On resume, an open one counts as spent in full and the plan says so.

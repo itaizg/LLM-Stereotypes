@@ -238,6 +238,28 @@ async def test_a_refused_attempt_is_free_and_its_retry_is_paid_for() -> None:
     assert len(seen) == 2 and budget.spent == 60
 
 
+@pytest.mark.parametrize(
+    ("status", "charged"), [(500, True), (502, True), (504, True), (429, False)]
+)
+@sync
+async def test_a_server_error_that_may_be_billed_is_charged_in_full(
+    status: int, charged: bool
+) -> None:
+    usage = {"prompt_tokens": 10, "completion_tokens": 5}
+    budget, seen, _ = await spend(httpx.Response(status), answer(usage))
+    assert len(seen) == 2 and budget.spent == 60 + (MOST if charged else 0)
+
+
+def test_after_a_charge_above_its_reservation_nothing_more_is_sent() -> None:
+    budget, _ = make(100 * MICRO)
+    budget.settle(budget.reserve("a", "x"), (10, 2 * MAX_OUTPUT_TOKENS))
+
+    with pytest.raises(BudgetReached, match="cost more than"):
+        budget.reserve("a", "x")
+
+    assert budget.reached and budget.reserved == 0
+
+
 @sync
 async def test_a_reply_that_met_the_output_limit_is_marked() -> None:
     assert (await spend(answer(None, "length")))[2] == "cut off"
