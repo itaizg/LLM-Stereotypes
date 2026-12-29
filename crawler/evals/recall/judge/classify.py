@@ -388,8 +388,8 @@ class HttpClassifier:
         the server's ``Retry-After``); after the last wait ``ModelError`` is raised. A
         429 that means the account cannot pay is raised at once. Every attempt is paid
         for on its own: one with no answer may still have been billed, so it is charged
-        in full, and so is a server error that may have come after the work was done. One
-        the provider refused or was too busy for is free.
+        in full, and so is a server error that may have come after the work was done.
+        One the provider refused or was too busy for is free.
         """
         body: dict[str, Any] = {
             "model": self.model,
