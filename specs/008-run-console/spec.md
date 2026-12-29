@@ -24,7 +24,8 @@ This feature gives the maintainer a small console that covers that job and shows
 - **Attempt**: one execution of a step. A retried step has several.
 - **Agent**: the crawler agent, which searches the web for exam sources and proposes them for review.
 - **Judges**: the two LLM classifiers from spec 007. They label a found page as `exam_file`, `hub` or `irrelevant`.
-- **Judge run**: the benchmark, which scores the judges against the existing reference labels.
+- **Judge run**: the benchmark, which scores the judges against the existing reference labels, or a test run.
+- **Test run**: a judge run over about 30 of the reference items, to check keys, models, prices and the bucket for little money. Its score is never used.
 - **Paid run**: an agent or judge run. Both make model calls that cost money.
 - **Cost allowance**: an amount in US dollars for one paid run, $10 unless the maintainer changes it when starting that run. A paid run expected to cost less than its allowance is approved without a further question.
 - **Maintainer**: the one person who uses the console.
@@ -44,6 +45,10 @@ On the same day this spec was split. The agent's reusable record and the labelli
 - Q: What should a judge run started from the console judge? → A: In this spec, the benchmark on the reference labels. Labelling an agent run's new results is in spec 009.
 - Q: Which judge run must work from the console before Dagster can be removed? → A: One benchmark run that finishes, whatever its score. Spec 009 can come after the removal.
 - Q: May a paid run fall back to another model? → A: The agent may, to one named model whose price is part of the approved plan. The judges never may, because the benchmark measures one specific model.
+
+### Session 2026-12-29
+
+- Q: Should the console also offer a small, cheap test run of the judge? → A: Yes, next to the full benchmark. Its score means nothing, so it is marked as a test and kept away from the review page.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -141,6 +146,7 @@ As the maintainer, I start the agent or its judges from the same page, see what 
 7. **Given** a paid run ends, **When** I open it, **Then** I see its outcome, actual cost, log and a link to its report, and its output files have been copied to the bucket.
 8. **Given** a judge run was interrupted, **When** I resume it, **Then** answers already paid for are reused, and only the remaining cost is checked against the allowance shown for the resume.
 9. **Given** the judges finish but miss their accuracy target, **When** I open the run, **Then** it shows as succeeded with the target marked as missed.
+10. **Given** I choose a test run, **When** I start and finish it, **Then** it goes through the same cost check, limit, log and copy as a benchmark, is named a test run everywhere, and the Judge review page still shows the last benchmark.
 
 ---
 
@@ -229,6 +235,8 @@ As the maintainer, I have one way to run the pipeline, with no Dagster code, pac
 - **FR-044**: A paid run MUST end with a step that copies its output files to the project's bucket and confirms that each file arrived intact. This step costs nothing to repeat. It MUST also run when the paid command failed or reached its time limit. After a cancel or an interruption nothing further starts, so the files stay on the Mac: a judge run copies them when it is resumed, and for an agent run the page says so and shows the command that uploads them.
 - **FR-045**: The page MUST show the agent's and judges' own outcomes. An agent that stopped at a limit is `succeeded with errors` with the limit named, and one that gave up after repeated failures is `failed`. A judge accuracy target that was missed is shown as a result, not as a failed run.
 - **FR-048**: The judges MUST NOT switch to another model during a run. If a judge model fails, the run stops and can be resumed with the same model. The agent MAY fall back to at most one model, only when the first declines a request, and only if that model is named in the run's configuration with its price. The page MUST show the fallback model and price before the run starts, and the run MUST record which model answered each step.
+
+- **FR-049**: The start form for a judge run MUST offer a test run of about 30 reference items, spread evenly over the three labels. It MUST be named a test run on the page and in its report, MUST never count as a passed benchmark, and MUST NOT change what the Judge review page shows.
 
 **Logging and progress**
 

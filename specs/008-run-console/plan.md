@@ -163,12 +163,22 @@ PR 1 is worth merging even if the rest waits: it fixes a fault that can block ev
 | `kinds.py`, `policy.py` | FR-002, 003, 006, 010, 013, 015, 045 |
 | `engine.py`, `process.py` | FR-004, 005, 007, 011, 012, 016, 017, 018, 036, 047 |
 | `store.py` | FR-009, 014, 046 |
-| `paid.py` and the paid commands | FR-021, 038 to 044, 048 |
+| `paid.py` and the paid commands | FR-021, 038 to 044, 048, 049 |
 | `output.py`, `page.html` | FR-001, 008, 019, 023, 026, 028 |
 | `server.py` | FR-024, 025 |
 | `pipeline/` | FR-020, 021, 022, 027, 037, 044 |
 | PR 4 and PR 5 | FR-029 to 034 |
 | Tests | FR-032, 035 |
+
+## Slice of 2026-12-29: judge runs
+
+The maintainer asked for the judges first. This slice is one pull request on top of PR 30 and takes from delivery PR 3 only what a judge run needs:
+
+- **In**: the bucket commands (T036, T037), the judges' plan, limit and approval (T044 to T047), the test run (T065, T066), and in the console: cancelling the active run, time limits, a queue place for resumed runs, resuming a judge run, and the paid form and records (T067 to T070).
+- **Not in**: the agent (T038 to T043 and the rest of T048 to T051), retries and resuming a pipeline run (rest of T025 to T030), history (US2).
+- The Constitution Check above still holds. New rows for `docs/security.md`: a model name in a command, a plan a command prints, and the run folder that is uploaded and shown.
+
+`feat/crawler-search-recall` was compared with `main` on 2026-12-29: its judge code is on `main`, in a later version.
 
 ## Risks
 

@@ -15,6 +15,8 @@ Changing a line below is a breaking change: update the console's reader and its 
 
 A log prefix (time and level, or the crawler's `msg=` form) is removed before matching. Anything else is only shown.
 
+A phase may be followed by one letter for work that runs side by side (`judge a 3 of 52`, `judge b 5 of 52`): the console adds those counts up. A new phase starts a new count.
+
 ## New progress lines
 
 ```text

@@ -25,7 +25,8 @@ Prints one JSON object on standard output and exits 0. It asks nothing, needs no
 
 - `expected_usd` is null, with a reason, when a model has no price. Such a run cannot be approved.
 - The fingerprint covers models, prices, limits and settings. It leaves out the expected cost, which can change while a run waits; the console compares that separately.
-- With `--resume DIR`, the judges' plan covers only what is left.
+- With `--resume DIR`, the judges' plan covers only what is left, and a note says what the run may have cost so far.
+- With `--trial`, the judges' plan covers the test run (research R16).
 - The agent's plan also lists the page classifier, and `agent_fallback` when one is set. The judges' plan never has a fallback.
 - The judges' expected cost includes room for the last requests to start (research R10).
 
@@ -36,9 +37,9 @@ Prints one JSON object on standard output and exits 0. It asks nothing, needs no
 | `--approved-usd X` | The run never spends more than X |
 | `--approved-plan FINGERPRINT` | Refused if the plan is no longer the same |
 | `--approved-by NAME` | Recorded with the run |
-| `--run-id ID` | Agent: exists today. Judges: new, for a new run only |
+| `--run-id ID` | Agent: exists today. Judges: new, for a new run only: `judge_` or, with `--trial`, `trial_`, then the date and time, then an optional `-r` and number |
 
-- A missing flag is a usage error (2). A different fingerprint, or an agent `max_cost_usd` above X, exits 3. Nothing is spent in either case.
+- A missing flag is a usage error (2). A different fingerprint, or an agent `max_cost_usd` above X, exits 3. The judges' unknown price exits 7. Nothing is spent in any of these cases.
 - Site rules, robots.txt, terms, keys and the "already running" lock are checked as today.
 
 ## Spending
@@ -62,6 +63,14 @@ Prints one JSON object on standard output and exits 0. It asks nothing, needs no
 ```
 
 The maintainer confirms every entry. An unknown field, a negative price or a repeated model and tier is an error.
+
+Optional fields: `from` and `until` (dates, both included) for a price that changes; two entries for one model and tier may not overlap. `classifier` (`a` or `b`) says which of the two the model can be.
+
+`crawler eval judge models` prints `{"a": [...], "b": [...]}`: the models with a price for today. It is free and reads no recordings. The console's form offers only these.
+
+## Judge run result line
+
+The last line on standard output, for the console: `judges: scored=30 no_verdict=0 target=met|missed|test cost_usd=0.0412`.
 
 ## Bucket: `pipeline data`
 

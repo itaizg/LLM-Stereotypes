@@ -127,7 +127,19 @@
 - [ ] T046 [US5] In `crawler/evals/recall/judge/classify.py` send `max_completion_tokens: 32768`, read `total_tokens`, and reserve and settle each request (that file is over 800 lines, so put new logic in `budget.py`).
 - [ ] T047 [US5] In `crawler/evals/recall/judge/cli.py` and `crawler/evals/recall/cli.py` add `--plan-json`, `--approval console`, `--approved-usd`, `--approved-plan`, `--approved-by`, `--run-id`, exit 6 at the amount, `cost:` lines, actual cost in the report files, and `SIGTERM` handled like Ctrl-C; extend `tests/crawler/test_judge_cli.py`.
 
-### Console
+- [ ] T065 [P] [US5] Write failing tests in `tests/crawler/test_judge_console.py`: `--trial` scores 10 items of each label with no stability pass, reads only their pages, writes to a `trial_` folder, never reads as passed, and leaves `judge review` unchanged (FR-049, research R16).
+- [ ] T066 [US5] Add `--trial` and the `judge models` command in `crawler/evals/recall/judge/cli.py` and `crawler/evals/recall/cli.py`.
+
+### Console, judge runs (slice of 2026-12-29)
+
+- [ ] T067 [US5] Tests, then code, in `tests/console/test_console_stop.py`, `orchestration/console/engine.py`, `policy.py` and `store.py`: cancel the active run (the judges' part of T025, T027, T029), a time limit per step, `queue_position` with an upgrade of an existing history, and a step that is sent back to `waiting` (FR-016, FR-017).
+- [ ] T068 [P] [US5] Write failing tests in `tests/console/test_console_paid.py`: everything T048 lists that concerns the judges, and the test run.
+- [ ] T069 [US5] Implement `orchestration/console/paid.py` for the judges (plans, approval rule, recheck before the start, cost records, run id, resume), and add the judges' steps to `kinds.py`, `engine.py` and `policy.py` (FR-016, FR-018, FR-038 to FR-042, FR-044, FR-045, FR-047, FR-049).
+- [ ] T070 [US5] In `orchestration/console/server.py` add `GET /api/judge`, `POST /api/plan`, paid fields on `/api/runs`, resume of a judge run, cancel of the active run and `GET /reports/ID`; in `page.html` the judges' form, plan, approval, cost, **Stop**, **Resume** and report link. Rows in `docs/security.md`.
+
+### Console, agent runs
+
+T048 to T051 now cover only what the agent adds: the judges' part is T067 to T070.
 
 - [ ] T048 [P] [US5] Write failing tests in `tests/console/test_paid.py`: below, equal, above and unknown cost; $10 default not carried over; empty, negative or non-numeric allowance refused, $0 always asks; nothing saved or started before approval; approval lapses on changed fingerprint, cost rise or 30 days; never retried; time limits of 3 h, 6 h, 2 min (check) and 30 min (copy); `bucket_check` failure spends nothing; copy runs after a failure or timeout but not after a cancel, and then the page shows the upload command; only the copy repeats; `--results` follows `CRAWLER_RESULTS_DIR` for the agent and stays `results/crawler` for the judges; agent exit 6 and 5, judge missed target and exit 6; stopped agent offers a new run (SC-014, SC-015, SC-016). Also: approval of a shown cost that has since risen is refused with the new plan; a killed run records spent plus reserved as an upper bound; resuming a failed judge run repeats `bucket_check`, `judges` and `copy`.
 - [ ] T049 [US5] Implement `orchestration/console/paid.py` (plans, approval rule, cost records) and add the paid step lists to `kinds.py`, `engine.py` and `policy.py`, including the judges' run id, resume with a new plan, and the results root passed to the copy (FR-016, FR-038 to FR-042, FR-044, FR-045, FR-047).
@@ -176,7 +188,7 @@ Setup ─► Foundational ─► US1 ─► US2 ─► US3 ─┐
 
 - US2 and US3 change the same files as US1, so they follow it in order.
 - T032–T034 need no other phase; T035 needs US1.
-- T036–T047 (commands) need no console, and T043 needs T033; T048–T051 need US1–US3.
+- T036–T047 (commands) need no console, and T043 needs T033. T065 and T066 follow T047. T067 needs US1; T068–T070 need T037, T047, T066 and T067. T048–T051 need T069 and US1–US3.
 
 ## Delivery: five pull requests
 
@@ -184,7 +196,8 @@ Setup ─► Foundational ─► US1 ─► US2 ─► US3 ─┐
 |---|---|---|
 | 1. Safer, visible stages | T004, T005, T031–T034, T036, T037 | Ledger fix, kill-and-resume proof, progress lines, bucket commands |
 | 2. Console for free runs (MVP) | T001–T003, T006–T030, T035, T060–T063 | Stories 1 to 4 |
-| 3. Paid runs | T038–T051, extending T060 | Story 5 |
+| 3a. Judge runs | T036, T037, T044–T047, T065–T070 | Story 5 for the judges |
+| 3b. Agent runs | T038–T043, T048–T051, extending T060 | Story 5 for the agent |
 | 4. Real runs | T052 | Evidence |
 | 5. Remove Dagster | T053–T059, T064 again | Story 6 |
 
@@ -195,7 +208,7 @@ Run T064 and the CI checks before every pull request.
 - Foundational: the test-and-code pairs for the ledger, `output.py`, `store.py` and `process.py` are independent.
 - US1: T013, T014 and T017 (tests) together; T015 beside them.
 - US4: T032–T034 can run while the console is being built.
-- US5: the bucket (T036–T037), agent (T038–T043) and judge (T044–T047) groups are independent of each other.
+- US5: the bucket (T036–T037), agent (T038–T043) and judge (T044–T047, T065–T066) groups are independent of each other.
 
 ## Implementation strategy
 

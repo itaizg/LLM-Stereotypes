@@ -9,10 +9,10 @@ SQLite database `history.db` in the console's home folder ([research R3](researc
 | `id` | integer | Primary key; also the queue order for new runs |
 | `kind` | text | `catalog`, `acquisition`, `fetch`, `agent`, `judges` |
 | `exams` | JSON list | Only for `acquisition` and `fetch`; not empty; each in the catalog when created |
-| `options` | JSON object | Paid runs: configuration file, or the two models |
-| `external_id` | text, null | The agent's or judges' own run id, chosen by the console, so its folder can be linked and resumed |
+| `options` | JSON object | Paid runs: configuration file, or the two models and whether it is a test run |
+| `external_id` | text, null | The agent's or judges' own run id, chosen by the console when the paid step first starts, so its folder can be linked and resumed |
 | `state` | text | See below |
-| `queue_position` | integer, null | Set only while `queued`; a resumed run gets a new last place |
+| `queue_position` | integer, null | The queue order; read only while `queued`. A resumed run gets a new last place. Null in a history made before 2026-12-29, where the id is the order |
 | `request_id` | text, null | Sent by the page with a start; unique, so a retried request finds the first run |
 | `repeats_run_id` | integer, null | The run that **Run again** came from |
 | `reason` | text, null | Why it ended this way, masked |
