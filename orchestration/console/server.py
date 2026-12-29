@@ -35,6 +35,11 @@ log = logging.getLogger(__name__)
 
 HERE = Path(__file__).parent
 PAGES = {"/": "page.html", "/review": "review.html"}
+SHARED = {
+    "__BASE_CSS__": "base.css",
+    "__BASE_JS__": "base.js",
+    "__PAID_JS__": "paid.js",
+}
 MAX_BODY = 64 * 1024
 MAX_EXAMS = 200
 _ID = r"(\d{1,12})"
@@ -208,7 +213,7 @@ class Handler(BaseHTTPRequestHandler):
         nonce = secrets.token_urlsafe(16)
         html = (HERE / name).read_text(encoding="utf-8")
         # Inlined, so the policy can go on refusing every file but the page itself.
-        for mark, shared in (("__BASE_CSS__", "base.css"), ("__BASE_JS__", "base.js")):
+        for mark, shared in SHARED.items():
             html = html.replace(mark, (HERE / shared).read_text(encoding="utf-8"))
         html = html.replace("__TOKEN__", self.app.token).replace("__NONCE__", nonce)
         policy = (

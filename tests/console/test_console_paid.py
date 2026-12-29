@@ -369,8 +369,10 @@ def test_resuming_failed_judges_needs_a_new_approval_and_repeats_all_three_steps
     with pytest.raises(Refused, match="approval"):
         judges.resume(1, None)
 
+    Store(home).set_actual(1, 200_000, 50_000)
     judges.resume(1, asked(allowance=3))
     engine.run_next()
+    assert Store(home).spent_before(1) == 250_000
 
     where = f"--resume {FOLDER}/{NAME}"
     assert all(where in " ".join(call) for call in ask.calls)
@@ -541,6 +543,7 @@ def test_a_report_is_served_as_text_that_can_run_nothing(
     assert headers["Content-Type"] == "text/plain; charset=utf-8"
     assert "default-src 'none'" in headers["Content-Security-Policy"]
     assert_guarded(headers)
+    assert "default-src 'none'; sandbox" in headers["Content-Security-Policy"]
     assert get(server, "/api/runs/1")[2]["report"] is True
 
 

@@ -30,7 +30,7 @@ def _step(store: Store, step: Step) -> dict[str, object]:
     }
 
 
-def _approval(approval: Approval) -> dict[str, object]:
+def _approval(approval: Approval, before: int) -> dict[str, object]:
     actual = approval.actual
     return {
         "allowance_usd": approval.allowance / MICRO,
@@ -40,6 +40,7 @@ def _approval(approval: Approval) -> dict[str, object]:
         "approved_at": approval.approved_at,
         "models": approval.plan.get("models", []),
         "actual_usd": None if actual is None else actual / MICRO,
+        "before_usd": before / MICRO,
         "at_most": approval.actual_is_upper_bound,
     }
 
@@ -48,7 +49,9 @@ def run_view(store: Store, run: Run, judges: JudgeRuns) -> dict[str, object]:
     fields: dict[str, object] = asdict(run)
     del fields["request_id"]
     approval = store.approval(run.id)
-    fields["approval"] = _approval(approval) if approval else None
+    fields["approval"] = (
+        _approval(approval, store.spent_before(run.id)) if approval else None
+    )
     fields["resume"] = judges.can_resume(run)
     fields["report"] = judges.report(run) is not None
     fields["steps"] = [_step(store, step) for step in store.steps(run.id)]

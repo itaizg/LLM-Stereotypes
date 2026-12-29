@@ -22,6 +22,15 @@ __BASE_CSS__
   fieldset { border: 0; min-width: 0; }
   legend { padding: 0 0 4px; font-size: 13px; color: var(--muted); }
   [type=submit] { min-height: 44px; border: 0; border-radius: 6px; background: var(--button); color: #fff; font-weight: 600; }
+  .field { display: block; min-height: 0; }
+  .field > span { display: block; font-size: 13px; color: var(--muted); }
+  select, [type=number] { width: 100%; min-height: 40px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: inherit; font: inherit; }
+  .plan { display: flex; flex-direction: column; gap: 8px; }
+  .plan ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+  .plan .price { font-size: 20px; line-height: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #resume-card form { max-width: 460px; margin-top: 12px; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .actions a { color: var(--accent); font-weight: 500; padding: 0 8px; }
   #queue { list-style: none; }
   #queue li { padding: 6px 0; }
 
@@ -90,12 +99,24 @@ __BASE_CSS__
         <label><input type="radio" name="kind" value="acquisition" checked> Acquisition</label>
         <label><input type="radio" name="kind" value="fetch"> Fetch only</label>
         <label><input type="radio" name="kind" value="catalog"> Catalog validation</label>
+        <label><input type="radio" name="kind" value="judges"> Judges (costs money)</label>
       </fieldset>
       <fieldset id="exams">
         <legend>Exams</legend>
         <div></div>
         <button type="button" id="all" class="link">Select all</button>
       </fieldset>
+      <div id="judge" class="plan" hidden>
+        <fieldset>
+          <legend>Size</legend>
+          <label><input type="radio" name="size" value="trial" checked> Test run, about 30 items</label>
+          <label><input type="radio" name="size" value="full"> Full benchmark</label>
+        </fieldset>
+        <label class="field"><span>First judge</span><select id="model-a"></select></label>
+        <label class="field"><span>Second judge</span><select id="model-b"></select></label>
+        <label class="field"><span>Allowance for this run, in dollars</span><input id="allowance" type="number" min="0" max="9999" step="0.01" value="10"></label>
+        <div id="plan" class="plan" role="status"></div>
+      </div>
       <button type="submit" disabled>Start</button>
       <p id="start-error" class="error" role="alert"></p>
     </form>
@@ -113,10 +134,26 @@ __BASE_CSS__
           <span id="run-state" class="chip" hidden></span>
         </div>
         <p id="run-meta" class="muted">Start one, and its steps appear here.</p>
+        <p id="run-cost" hidden></p>
         <p id="run-reason" class="error"></p>
       </div>
-      <button type="button" id="live" class="plain" hidden>Follow the running step</button>
+      <div class="actions">
+        <a id="report" target="_blank" rel="noopener" hidden>Open the report</a>
+        <button type="button" id="live" class="plain" hidden>Follow the running step</button>
+        <button type="button" id="resume" class="plain" hidden>Resume</button>
+        <button type="button" id="stop" class="plain" hidden>Stop</button>
+      </div>
     </div>
+    <section id="resume-card" class="card" aria-labelledby="resume-title" hidden>
+      <h2 id="resume-title">Resume the judges</h2>
+      <p class="muted">Answers already paid for are kept. This covers only what is left.</p>
+      <form>
+        <label class="field"><span>Allowance for the rest, in dollars</span><input type="number" min="0" max="9999" step="0.01" value="10"></label>
+        <div class="plan" role="status"></div>
+        <button type="submit" disabled>Resume</button>
+        <p class="error" role="alert"></p>
+      </form>
+    </section>
     <section id="pipeline-card" class="card scroll" aria-label="Pipeline" hidden>
       <div id="pipeline"></div>
     </section>
@@ -161,6 +198,7 @@ __BASE_CSS__
 
 <script nonce="__NONCE__">
 __BASE_JS__
+__PAID_JS__
 const LOG_LINES = 10000;
 const LOG_CHARS = 1000000;
 const FIRST_IDS = 5;
@@ -171,8 +209,10 @@ const TONES = {
 };
 const label = (state) => words(state).replace(/^./, (first) => first.toUpperCase());
 const tone = (state) => TONES[state] || "idle";
-const title = (step) => step.name + (step.exam ? " " + step.exam : "");
-const runName = (run) => `Run ${run.id}: ${words(run.kind)}`;
+const title = (step) => words(step.name) + (step.exam ? " " + step.exam : "");
+const size = (run) => run.options.trial ? "test run" : "full benchmark";
+const isJudges = (run) => run.kind === "judges";
+const runName = (run) => `Run ${run.id}: ${words(run.kind)}` + (isJudges(run) ? `, ${size(run)}` : "");
 const seconds = (from, to) => Math.max(0, (to - Date.parse(from)) / 1000);
 const time = (at) => new Date(at).toLocaleTimeString([], { hour12: false });
 
@@ -207,10 +247,58 @@ let sending = false, unanswered = null;
 function kind() { return document.querySelector("[name=kind]:checked").value; }
 function picked() { return [...document.querySelectorAll("[name=exam]:checked")].map((box) => box.value); }
 function showForm() {
-  $("exams").hidden = kind() === "catalog";
-  $("start").querySelector("[type=submit]").disabled =
-    sending || (kind() !== "catalog" && !picked().length);
+  const judges = kind() === "judges", button = $("start").querySelector("[type=submit]");
+  $("exams").hidden = judges || kind() === "catalog";
+  $("judge").hidden = !judges;
+  if (judges) {
+    if (!offered) offered = offer();
+    startPlan.show(sending || !$("model-a").value || !$("model-b").value);
+    return;
+  }
+  setText(button, "Start");
+  button.disabled = sending || (kind() !== "catalog" && !picked().length);
 }
+
+// --- the judges' form ---
+
+function judgeOptions() {
+  const trial = document.querySelector("[name=size]:checked").value === "trial";
+  return { model_a: $("model-a").value, model_b: $("model-b").value, trial };
+}
+
+let offered = null;
+async function offer() {
+  try {
+    const form = await get("/api/judge");
+    for (const [id, models, last] of [["model-a", form.a, form.last.model_a], ["model-b", form.b, form.last.model_b]]) {
+      $(id).replaceChildren(...models.map((model) => new Option(model, model, false, model === last)));
+    }
+  } catch (error) {
+    offered = null;  // choosing Judges again asks again
+    $("start-error").textContent = "The judge models cannot be read: " + error.message;
+    return;
+  }
+  showForm();
+}
+
+async function sendOnce(body) {
+  const wanted = JSON.stringify(body);
+  if (!unanswered || unanswered.wanted !== wanted) unanswered = { wanted, id: crypto.randomUUID() };
+  try {
+    await post("/api/runs", { ...body, request_id: unanswered.id });
+    unanswered = null;
+  } catch (error) {
+    if (error.refused) unanswered = null;
+    throw error;
+  }
+}
+
+const startPlan = new Approval({
+  box: $("plan"), allowance: $("allowance"), verb: "start",
+  button: $("start").querySelector("[type=submit]"), error: $("start-error"),
+  ask: () => post("/api/plan", { kind: "judges", options: judgeOptions() }),
+  send: (answer) => sendOnce({ kind: "judges", options: judgeOptions(), ...answer }),
+});
 
 async function options() {
   const found = await get("/api/options");
@@ -223,14 +311,20 @@ async function options() {
   if (found.catalog_error) {
     $("start-error").textContent = "The catalog cannot be read: " + found.catalog_error;
     for (const radio of document.querySelectorAll("[name=kind]")) {
-      radio.disabled = radio.value !== "catalog";
+      radio.disabled = !["catalog", "judges"].includes(radio.value);
       radio.checked = radio.value === "catalog";
     }
   }
   showForm();
 }
 
-$("start").addEventListener("change", showForm);
+$("start").addEventListener("change", (event) => {
+  // The allowance is not part of the plan; everything else in the form is.
+  if (event.target !== $("allowance")) startPlan.forget();
+  $("start-error").textContent = "";
+  showForm();
+});
+$("allowance").addEventListener("input", showForm);
 $("all").addEventListener("click", () => {
   for (const box of document.querySelectorAll("[name=exam]")) box.checked = true;
   showForm();
@@ -241,14 +335,13 @@ $("start").addEventListener("submit", async (event) => {
   sending = true;
   showForm();
   $("start-error").textContent = "";
-  const exams = kind() === "catalog" ? [] : picked(), wanted = JSON.stringify([kind(), exams]);
-  if (!unanswered || unanswered.wanted !== wanted) unanswered = { wanted, id: crypto.randomUUID() };
-  try {
-    await post("/api/runs", { kind: kind(), exams, request_id: unanswered.id });
-    unanswered = null;
-  } catch (error) {
-    if (error.refused) unanswered = null;
-    $("start-error").textContent = error.message;
+  if (kind() === "judges") {
+    await startPlan.submit();
+  } else {
+    const exams = kind() === "catalog" ? [] : picked();
+    await sendOnce({ kind: kind(), exams }).catch((error) => {
+      $("start-error").textContent = error.message;
+    });
   }
   sending = false;
   showForm();
@@ -264,7 +357,7 @@ function showQueue(queue) {
     button.addEventListener("click", () => changeQueue(`/api/runs/${waiting.id}/cancel`));
     const head = el("div", undefined, "spread");
     head.append(el("strong", runName(waiting)), button);
-    item.append(head, el("div", waiting.exams.join(", ") || "Whole catalog", "muted"));
+    item.append(head, el("div", isJudges(waiting) ? `${waiting.options.model_a} and ${waiting.options.model_b}` : waiting.exams.join(", ") || "Whole catalog", "muted"));
     return item;
   }) : [el("li", "Nothing waiting", "muted")]);
 }
@@ -292,7 +385,12 @@ function describe(step, now) {
     seen.more = [duration(took), last.headline].filter(Boolean).join(" · ");
   } else {
     const notes = [];
-    if (step.name === "candidates") {
+    const target = metrics(step).find(([name]) => name === "target");
+    if (target) {
+      seen.what = target[1] === "test" ? "Test run done" : `Target ${target[1]}`;
+      seen.flagged = target[1] === "missed";
+      notes.push(`${found.scored} scored`);
+    } else if (step.name === "candidates") {
       seen.what = pending.length ? `${pending.length.toLocaleString()} to review` : "None pending";
     } else if (found.errors || found.refused) {
       // Trouble goes first, even in a step that succeeded.
@@ -325,14 +423,15 @@ function build() {
   const exams = [...new Set(run.steps.map((step) => step.exam))];
   const pipeline = $("pipeline"), timeline = $("timeline");
   pipeline.style.setProperty("--columns", names.length);
-  pipeline.replaceChildren(el("div", "Exam", "head"), ...names.map((name) => el("div", label(name), "head")));
+  pipeline.replaceChildren(el("div", isJudges(run) ? "Judges" : "Exam", "head"), ...names.map((name) => el("div", label(name), "head")));
   timeline.replaceChildren();
   cells = [];
   for (const exam of exams) {
+    const row = exam || (isJudges(run) ? size(run) : "all");
     const lane = el("div", undefined, "lane"), track = el("div", undefined, "track");
-    lane.append(el("div", exam || "all", "mono"), track);
+    lane.append(el("div", row, "mono"), track);
     timeline.append(lane);
-    pipeline.append(el("div", exam || "all", "mono"));
+    pipeline.append(el("div", row, "mono"));
     names.forEach((name, column) => {
       const cell = el("div", undefined, "cell");
       pipeline.append(cell);
@@ -376,6 +475,8 @@ function outcome(step, attempt) {
 function showBars(step, index, current, began, total, now) {
   const cell = cells[index];
   step.attempts.forEach((attempt, number) => {
+    // From before the run was resumed: its details still count it, the timeline does not.
+    if (Date.parse(attempt.started_at) < Date.parse(began)) return;
     if (!cell.bars[number]) {
       cell.bars[number] = el("b");
       cell.bars[number].addEventListener("click", () => select(index));
@@ -440,7 +541,7 @@ function showDetails(step, now) {
   const found = metrics(step);
   $("result").hidden = !step.summary;
   rebuild($("metrics"), step.summary, () => found.length ? found.map(([name, value]) => {
-    const zero = parseInt(value, 10) === 0, bad = !zero && ["errors", "refused"].includes(name);
+    const zero = Number(value) === 0, bad = !zero && ["errors", "refused"].includes(name);
     const line = el("div", undefined, "metric" + (zero ? " zero" : bad ? " flag" : ""));
     line.append(el("span", words(name)), el("span", value));
     return line;
@@ -487,6 +588,7 @@ function showRun(now) {
   ].join(" · "));
   setText($("run-reason"), run.reason || "");
   $("live").hidden = chosen === null || Boolean(run.ended_at);
+  showPaid();
   for (const id of ["pipeline-card", "details"]) $(id).hidden = false;
   run.steps.forEach((one, at) => showStep(one, at, index, now));
   showTimeline(index, now);
@@ -496,6 +598,74 @@ function showRun(now) {
 }
 
 $("live").addEventListener("click", () => select(null));
+
+// --- stop, resume, cost and report ---
+
+let stopping = null;  // the run asked to stop, until it has
+
+const resumeForm = $("resume-card").querySelector("form");
+let resuming = null, resumeBusy = false;
+const resumePlan = new Approval({
+  box: resumeForm.querySelector(".plan"), allowance: resumeForm.querySelector("input"), verb: "resume",
+  button: resumeForm.querySelector("button"), error: resumeForm.querySelector(".error"),
+  ask: () => post("/api/plan", { resume_run_id: resuming }),
+  send: (answer) => post(`/api/runs/${resuming}/resume`, answer).then(() => { resuming = null; }),
+});
+
+function showPaid() {
+  const cost = run.approval, active = run.state === "running";
+  if (!active || stopping !== run.id) stopping = null;
+  $("stop").hidden = !active;
+  $("stop").disabled = stopping !== null;
+  setText($("stop"), stopping === null ? "Stop" : "Stopping\u2026");
+  $("resume").hidden = !run.resume || resuming === run.id;
+  setText($("resume"), run.resume === "copy" ? "Copy the results again" : "Resume");
+  if (resuming !== null && (resuming !== run.id || !run.resume)) resuming = null;
+  $("resume-card").hidden = resuming === null;
+  $("report").hidden = !run.report;
+  if (run.report) $("report").href = `/reports/${run.id}`;
+  $("run-cost").hidden = !cost;
+  if (!cost) return;
+  const spent = cost.actual_usd === null ? "Nothing spent yet"
+    : `${cost.at_most ? "Cost at most" : "Cost"} ${money(cost.actual_usd)}`;
+  const before = cost.before_usd ? ` · at most ${money(cost.before_usd)} before it was resumed` : "";
+  const agreed = cost.method === "by_hand" ? "approved by you" : "within the allowance";
+  setText($("run-cost"),
+    `${spent}${before} · expected ${money(cost.expected_usd)} · limit ${money(cost.approved_usd)}, ${agreed}`);
+}
+
+$("stop").addEventListener("click", () => {
+  stopping = run.id;
+  showPaid();
+  post(`/api/runs/${run.id}/cancel`).then(() => showProblem(""), (error) => {
+    stopping = null;
+    showProblem("The run was not stopped: " + error.message);
+  });
+});
+
+async function submitResume() {
+  if (resumeBusy) return;
+  resumeBusy = true;
+  resumePlan.show(true);
+  await resumePlan.submit();
+  resumeBusy = false;
+  resumePlan.show(false);
+  showPaid();
+}
+
+$("resume").addEventListener("click", () => {
+  if (run.resume === "copy") {
+    changeQueue(`/api/runs/${run.id}/resume`);
+    return;
+  }
+  resuming = run.id;
+  resumePlan.forget();
+  resumePlan.allowance.value = resumePlan.allowance.defaultValue;
+  showPaid();
+  submitResume();  // the cost comes first, so it is worked out at once
+});
+resumePlan.allowance.addEventListener("input", () => resumePlan.show(resumeBusy));
+resumeForm.addEventListener("submit", (event) => { event.preventDefault(); submitResume(); });
 
 // --- log ---
 
@@ -551,7 +721,9 @@ function statusLine() {
 async function poll() {
   try {
     const state = await get("/api/state");
-    const next = state.active || (state.latest ? await get(`/api/runs/${state.latest}`) : null);
+    // A resumed run that waits is not the latest any more, but it is still the one shown.
+    const shown = state.latest ?? (run && run.id);
+    const next = state.active || (shown ? await get(`/api/runs/${shown}`) : null);
     showQueue(state.queue);
     $("paused").hidden = !state.paused;
     setText($("paused").querySelector("span"), "Queue paused: " + state.paused);
@@ -559,7 +731,7 @@ async function poll() {
     setText($("orphan"), `A stage from an earlier console is still running (process ${state.orphan}). ` +
       "Nothing starts until it ends.");
     if (next) {
-      const changed = !run || run.id !== next.id;
+      const changed = !run || run.id !== next.id || run.started_at !== next.started_at;
       run = next;
       if (changed) { chosen = null; build(); }
       showRun(Date.now());

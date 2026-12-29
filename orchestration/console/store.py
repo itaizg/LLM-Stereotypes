@@ -309,6 +309,17 @@ class Store:
             actual_is_upper_bound=bool(row["actual_is_upper_bound"]),
         )
 
+    def spent_before(self, run_id: int) -> int:
+        """The most all approvals before the latest one can have cost, together."""
+        with self.session() as db:
+            row = db.execute(
+                "SELECT COALESCE(SUM(actual), 0) AS total FROM approvals"
+                " WHERE run_id = ? AND id <"
+                " (SELECT MAX(id) FROM approvals WHERE run_id = ?)",
+                (run_id, run_id),
+            ).fetchone()
+        return row["total"]
+
     def set_actual(self, run_id: int, spent: int, reserved: int) -> None:
         """What the latest approval has cost: at most this while some is reserved."""
         with self.session() as db:
