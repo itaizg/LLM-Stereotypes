@@ -44,7 +44,7 @@ Expected: it prints one address. Ctrl-C stops it.
 
 1. **Acquisition** of all six exams. Then `uv run --env-file .env python -m pipeline data push --only exams` must succeed.
 2. **Agent** with `configs/simple_run.yaml` (limit $1, allowance $10). The form shows the fallback model and its price. Expect no question, a line at least every 30 seconds, and an actual cost of at most $1.
-3. **Judges**, with both models priced in `prices.yaml`. First compare the recorded `total_tokens` with the provider's usage page (research R9). The score does not matter for this check; finishing does.
+3. **Judges**, with both models priced in `prices.yaml`. Start with a **Test run**. Before a full benchmark, compare the recorded `total_tokens` with the provider's usage page (research R9). The score does not matter for this check; finishing does.
 
 Record in `evidence.md` for each run: run id, states, counts, expected and actual cost, failures with their cause, and the copy step's `confirmed` count.
 

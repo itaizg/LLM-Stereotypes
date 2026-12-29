@@ -2,7 +2,7 @@
 
 **Input**: `specs/008-run-console/`: [plan.md](plan.md), [spec.md](spec.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/](contracts/), [quickstart.md](quickstart.md)
 
-**Progress, 2026-12-27 (MVP, User Story 1)**: done tasks are marked. Where they differ from the text: the test files are `tests/console/test_console_*.py` and the fakes `console_fakes.py` (test folders are not packages, so file names must be unique); the store has no `queue_position` column yet (needed by resume, T027) and nothing writes `approvals` until T049. Started but not finished: T006/T007 (`cost:` and `still working:` lines), T022 (the restart recovery and the `fetch` errors outcome are in; the rest is not), T061 (rows for what exists), T063 (checked with a stand-in pipeline and a throwaway database; keyboard-only use only partly), T064 (92% on this work; run again before each pull request).
+**Progress, 2026-12-27 (MVP, User Story 1)**: done tasks are marked. Where they differ from the text: the test files are `tests/console/test_console_*.py` and the fakes `console_fakes.py` (test folders are not packages, so file names must be unique); the store had no `queue_position` column and nothing wrote `approvals` until T067 and T069 (2026-12-29). Started but not finished: T006/T007 (`cost:` and `still working:` lines), T022 (the restart recovery and the `fetch` errors outcome are in; the rest is not), T061 (rows for what exists), T063 (checked with a stand-in pipeline and a throwaway database; keyboard-only use only partly), T064 (92% on this work; run again before each pull request).
 
 **Tests**: required (FR-032, FR-035, SC-006, SC-009 to SC-017, constitution III). Write each test task first and see it fail.
 
@@ -108,8 +108,8 @@
 
 ### Bucket (FR-044)
 
-- [ ] T036 [P] [US5] Write failing tests in `tests/pipeline/test_bucket.py` for `data check` and `data push --run DIR` with a local stand-in store: exit codes in `contracts/paid-commands.md`, content mismatch caught, folder outside `--results` refused, a custom `--results` accepted, repeat harmless. Logging as in `contracts/paid-commands.md`, checked with `caplog`.
-- [ ] T037 [US5] Implement both in `pipeline/bucket.py` and `pipeline/__main__.py`, comparing SHA-256 after reading back.
+- [X] T036 [P] [US5] Write failing tests in `tests/pipeline/test_bucket.py` for `data check` and `data push --run DIR` with a local stand-in store: exit codes in `contracts/paid-commands.md`, content mismatch caught, folder outside `--results` refused, a custom `--results` accepted, repeat harmless. Logging as in `contracts/paid-commands.md`, checked with `caplog`.
+- [X] T037 [US5] Implement both in `pipeline/bucket.py` and `pipeline/__main__.py`, comparing SHA-256 after reading back.
 
 ### Agent (FR-039, FR-041, FR-043)
 
@@ -122,20 +122,20 @@
 
 ### Judges (FR-039, FR-041)
 
-- [ ] T044 [P] [US5] Write failing tests in `tests/crawler/test_judge_budget.py`: estimate as in research R10, including room to start; a run approved by hand with 1, 2 or 4 requests left finishes when each costs no more than estimated; resume counts only unanswered items; no model switch during a run (FR-048); reservation shared by both classifiers; charge is the larger of `completion_tokens` and `total_tokens − prompt_tokens`; full reservation on timeout; unknown price refuses the run; `prices.yaml` rejects unknown fields, negatives and duplicates. Also: two classifiers reserving together never pass the amount; a reservation record is written before each request, and an open one, with or without a saved answer, counts in full on resume.
-- [ ] T045 [US5] Create `crawler/evals/recall/judge/budget.py` and `prices.yaml` (research R10). Fill prices only from the providers' official pages, with `source` and `checked`; the maintainer confirms them. If a price cannot be read, leave the entry out.
-- [ ] T046 [US5] In `crawler/evals/recall/judge/classify.py` send `max_completion_tokens: 32768`, read `total_tokens`, and reserve and settle each request (that file is over 800 lines, so put new logic in `budget.py`).
-- [ ] T047 [US5] In `crawler/evals/recall/judge/cli.py` and `crawler/evals/recall/cli.py` add `--plan-json`, `--approval console`, `--approved-usd`, `--approved-plan`, `--approved-by`, `--run-id`, exit 6 at the amount, `cost:` lines, actual cost in the report files, and `SIGTERM` handled like Ctrl-C; extend `tests/crawler/test_judge_cli.py`.
+- [X] T044 [P] [US5] Write failing tests in `tests/crawler/test_judge_budget.py`: estimate as in research R10, including room to start; a run approved by hand with 1, 2 or 4 requests left finishes when each costs no more than estimated; resume counts only unanswered items; no model switch during a run (FR-048); reservation shared by both classifiers; charge is the larger of `completion_tokens` and `total_tokens − prompt_tokens`; full reservation on timeout; unknown price refuses the run; `prices.yaml` rejects unknown fields, negatives and duplicates. Also: two classifiers reserving together never pass the amount; a reservation record is written before each request, and an open one, with or without a saved answer, counts in full on resume.
+- [X] T045 [US5] Create `crawler/evals/recall/judge/budget.py` and `prices.yaml` (research R10). Fill prices only from the providers' official pages, with `source` and `checked`; the maintainer confirms them. If a price cannot be read, leave the entry out.
+- [X] T046 [US5] In `crawler/evals/recall/judge/classify.py` send `max_completion_tokens: 32768`, read `total_tokens`, and reserve and settle each request (that file is over 800 lines, so put new logic in `budget.py`).
+- [X] T047 [US5] In `crawler/evals/recall/judge/cli.py` and `crawler/evals/recall/cli.py` add `--plan-json`, `--approval console`, `--approved-usd`, `--approved-plan`, `--approved-by`, `--run-id`, exit 6 at the amount, `cost:` lines, actual cost in the report files, and `SIGTERM` handled like Ctrl-C; extend `tests/crawler/test_judge_cli.py`.
 
-- [ ] T065 [P] [US5] Write failing tests in `tests/crawler/test_judge_console.py`: `--trial` scores 10 items of each label with no stability pass, reads only their pages, writes to a `trial_` folder, never reads as passed, and leaves `judge review` unchanged (FR-049, research R16).
-- [ ] T066 [US5] Add `--trial` and the `judge models` command in `crawler/evals/recall/judge/cli.py` and `crawler/evals/recall/cli.py`.
+- [X] T065 [P] [US5] Write failing tests in `tests/crawler/test_judge_console.py`: `--trial` scores 10 items of each label with no stability pass, reads only their pages, writes to a `trial_` folder, never reads as passed, and leaves `judge review` unchanged (FR-049, research R16).
+- [X] T066 [US5] Add `--trial` and the `judge models` command in `crawler/evals/recall/judge/cli.py` and `crawler/evals/recall/cli.py`.
 
 ### Console, judge runs (slice of 2026-12-29)
 
-- [ ] T067 [US5] Tests, then code, in `tests/console/test_console_stop.py`, `orchestration/console/engine.py`, `policy.py` and `store.py`: cancel the active run (the judges' part of T025, T027, T029), a time limit per step, `queue_position` with an upgrade of an existing history, and a step that is sent back to `waiting` (FR-016, FR-017).
-- [ ] T068 [P] [US5] Write failing tests in `tests/console/test_console_paid.py`: everything T048 lists that concerns the judges, and the test run.
-- [ ] T069 [US5] Implement `orchestration/console/paid.py` for the judges (plans, approval rule, recheck before the start, cost records, run id, resume), and add the judges' steps to `kinds.py`, `engine.py` and `policy.py` (FR-016, FR-018, FR-038 to FR-042, FR-044, FR-045, FR-047, FR-049).
-- [ ] T070 [US5] In `orchestration/console/server.py` add `GET /api/judge`, `POST /api/plan`, paid fields on `/api/runs`, resume of a judge run, cancel of the active run and `GET /reports/ID`; in `page.html` the judges' form, plan, approval, cost, **Stop**, **Resume** and report link. Rows in `docs/security.md`.
+- [X] T067 [US5] Tests, then code, in `tests/console/test_console_stop.py`, `orchestration/console/engine.py`, `policy.py` and `store.py`: cancel the active run (the judges' part of T025, T027, T029), a time limit per step, `queue_position` with an upgrade of an existing history, and a step that is sent back to `waiting` (FR-016, FR-017).
+- [X] T068 [P] [US5] Write failing tests in `tests/console/test_console_paid.py`: everything T048 lists that concerns the judges, and the test run.
+- [X] T069 [US5] Implement `orchestration/console/paid.py` for the judges (plans, approval rule, recheck before the start, cost records, run id, resume), and add the judges' steps to `kinds.py`, `engine.py` and `policy.py` (FR-016, FR-018, FR-038 to FR-042, FR-044, FR-045, FR-047, FR-049).
+- [X] T070 [US5] In `orchestration/console/server.py` add `GET /api/judge`, `POST /api/plan`, paid fields on `/api/runs`, resume of a judge run, cancel of the active run and `GET /reports/ID`; in `page.html` the judges' form, plan, approval, cost, **Stop**, **Resume** and report link. Rows in `docs/security.md`.
 
 ### Console, agent runs
 
