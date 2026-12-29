@@ -27,3 +27,7 @@ _Searched the fallback module set (7 personas, ~20 rules, 8 examples) and 14 ski
 ### Changes from Previous Discovery
 
 - No previous `team-context.md` for this feature; first discovery at plan time. The before_specify run found no CDR rows and no matching default skills; this run also matched external skills and fallback modules.
+
+### Repeated 2026-12-28 (before_plan hook, review page moved to the run console)
+
+The same modules match, plus CDR-2026-022 (`context_modules/rules/style-guides/file_organization.md`: files of at most 800 lines, functions of at most 100). The team constitution was read again: human review before merge, surface every failure, simplicity first, surgical changes.

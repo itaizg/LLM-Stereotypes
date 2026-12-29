@@ -282,6 +282,11 @@ class HitLabel(Contract):
     unverified: Literal[True] | None = None
     prompted_by_judge: str | None = None  # the benchmark run id (FR-029)
 
+    @property
+    def counted(self) -> bool:
+        """The evals use it: confirmed, and not withdrawn by the stop rule (FR-028)."""
+        return self.confirmed and not self.unverified
+
     @model_validator(mode="after")
     def _confirmed_has_time(self) -> HitLabel:
         if self.confirmed and self.confirmed_at is None:

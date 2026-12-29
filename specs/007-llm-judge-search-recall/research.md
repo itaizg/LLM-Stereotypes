@@ -75,9 +75,12 @@ Phase 0 for [plan.md](plan.md). Each entry: Decision, Rationale, Alternatives co
 
 ## R10. The review page
 
-- **Decision**: extend `label_web.py` and `label.html` (the `crawler eval label --web` page) with five views: Queue, Recorded by judge, Spot-check, Check reference, Report. Same server, same protections (127.0.0.1 only, Host check, per-run write token in a header, JSON bodies, `textContent` only, strict CSP). New endpoints are listed in [contracts/review-page.md](contracts/review-page.md). Deciding a queued item writes `source: person`; overturning a judge label moves the judge's record to `overturned` and writes `source: person`.
-- **Rationale**: FR-025 says extend, not add a tool; the page's security work is done and tested.
-- **Alternatives**: a terminal UI (rejected: the queue needs both classifiers' reasons side by side); a framework (rejected: no frontend dependency exists and none is needed).
+- **Decision** (2026-12-28, replaces "extend `crawler eval label --web`"): a second page of the run console, at `/review`. `crawler eval judge review` prints one JSON object with all five views, and with `--save` it first reads the owner's decisions from standard input. The console runs that command and passes its JSON through. Contracts: [contracts/review-page.md](contracts/review-page.md), [contracts/cli.md](contracts/cli.md).
+- **Rationale**: the owner wants one UI. The console may not import `crawler/` (`tests/crawler/test_crawler_guard.py`), and running a command is how it already reaches the pipeline. The label rules stay in one place, the crawler, and work without the console.
+- **Cost**: each load or save starts a Python process that checks the recordings, a few seconds. Decisions are therefore saved in batches, and a save returns the new state so no second load is needed.
+- **Alternatives**: extending `label --web` (rejected by the owner: a second UI); a link or frame from the console to that page (rejected: two servers to start, and the console forbids frames); importing the crawler (rejected: breaks the import rule); a long-running helper process (rejected: more to stop and supervise than a few seconds are worth).
+- **Which verdicts are shown**: the newest run that has a verdict for an item, so labelling one exam does not hide another's queue. The report and the "check reference" list come from the newest report.
+- **Two people or two tabs**: every state carries `labels_version`, the sha256 of `labels.yaml`. A save names the version it was made against and is refused when that has changed.
 
 ## R11. Judge settings from offline evidence (supporting note)
 
@@ -98,9 +101,10 @@ Phase 0 for [plan.md](plan.md). Each entry: Decision, Rationale, Alternatives co
   - **Spot-check sample**: judge-recorded rows whose `sha256(exam|url|seed)` falls in the lowest 10%. The sample is reproducible, and stays stable as rows are added.
   - **Spot-check result**: written on the row as `spot_check: confirmed | overturned`.
   - **Stop rule**: when at least 30 rows have `spot_check` set and more than 5% are `overturned`, the stop is in force. `crawler eval judge label` checks this before sending anything, and the page checks it after each spot-check save.
-  - **On a stop**: every `source: judge` row without `spot_check` and without a later person decision gets `unverified: true` (one locked write). The recall evals read labels through one filter that drops `unverified` rows. A new passing benchmark clears the stop. It doesn't re-verify old rows; a person confirming a row removes the flag.
+  - **On a stop**: every `source: judge` row without `spot_check` and without a later person decision gets `unverified: true` (one locked write). The recall evals read labels through one filter that drops `unverified` rows. Spot-checks are counted per `gate_run_id` (2026-12-28), so labels recorded after a new passing benchmark start a new count and the stop no longer holds. It doesn't re-verify old rows; a person confirming a row removes the flag.
+  - **A spot-check answered twice** (confirmed, then overturned from the recorded list) counts as overturned: the sampled label was wrong.
   - **Check reference**: after a benchmark, items where both classifiers gave the same high-confidence label that differs from the reference label are listed in the report. A person's keep or correct decision sets `prompted_by_judge: <run_id>` and `source: person`.
-  - **Exclusions and fingerprint**: every benchmark leaves out rows with `prompted_by_judge` whose label changed, plus the worked-example items. It records `labels_fingerprint = sha256` of the sorted `(exam, url, label)` rows it scored.
+  - **Exclusions and fingerprint**: every benchmark leaves out rows with `prompted_by_judge` whose label changed (the earlier label comes from the report that prompted it; if that report is gone, the row is left out), plus the worked-example items. It records `labels_fingerprint = sha256` of the sorted `(exam, url, label)` rows it scored.
 - **Rationale**: no hidden state. A reader can recompute the stop and the exclusions from the file alone. The hash-based sample needs no stored list.
 - **Alternatives**: a stored random list (rejected: extra state to keep in sync); counting every overturn (rejected: self-selected reviews overstate the error rate).
 

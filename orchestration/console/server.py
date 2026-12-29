@@ -19,11 +19,13 @@ from urllib.parse import parse_qs, urlsplit
 
 from orchestration.console import views
 from orchestration.console.engine import Engine, Refused
+from orchestration.console.judge import ReviewError, ReviewJudge
 from orchestration.console.store import Store
 
 log = logging.getLogger(__name__)
 
-PAGE = Path(__file__).with_name("page.html")
+HERE = Path(__file__).parent
+PAGES = {"/": "page.html", "/review": "review.html"}
 MAX_BODY = 64 * 1024
 MAX_EXAMS = 200
 _ID = r"(\d{1,12})"
@@ -33,11 +35,14 @@ _NO_FRAMES = "frame-ancestors 'none'"
 class ConsoleServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port: int, store: Store, engine: Engine, home: Path) -> None:
+    def __init__(
+        self, port: int, store: Store, engine: Engine, home: Path, review: ReviewJudge
+    ) -> None:
         super().__init__(("127.0.0.1", port), Handler)
         self.store = store
         self.engine = engine
         self.home = home
+        self.review = review
         self.token = secrets.token_urlsafe(24)
 
     @property
@@ -119,6 +124,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(error.status, {"error": str(error)})
         except Refused as error:
             self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": str(error)})
+        except ReviewError as error:
+            self._json(error.status, {"error": str(error)})
         except Exception:
             log.exception("request failed: %s", self.command)
             self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "internal error"})
@@ -134,10 +141,12 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         # Another site cannot read an answer, but each lookup would start a process.
         site = self.headers.get("Sec-Fetch-Site", "none")
-        if url.path != "/" and site not in ("same-origin", "none"):
+        if url.path not in PAGES and site not in ("same-origin", "none"):
             raise _Bad(HTTPStatus.FORBIDDEN, "ask from the console's own page")
-        if url.path == "/":
-            self._page()
+        if url.path in PAGES:
+            self._page(PAGES[url.path])
+        elif url.path == "/api/review":
+            self._json(HTTPStatus.OK, app.review(None))
         elif url.path == "/api/state":
             self._json(HTTPStatus.OK, views.state_view(app.store, app.engine))
         elif url.path == "/api/options":
@@ -149,9 +158,12 @@ class Handler(BaseHTTPRequestHandler):
         else:
             raise _Bad(HTTPStatus.NOT_FOUND, "not found")
 
-    def _page(self) -> None:
+    def _page(self, name: str) -> None:
         nonce = secrets.token_urlsafe(16)
-        html = PAGE.read_text(encoding="utf-8")
+        html = (HERE / name).read_text(encoding="utf-8")
+        # Inlined, so the policy can go on refusing every file but the page itself.
+        for mark, shared in (("__BASE_CSS__", "base.css"), ("__BASE_JS__", "base.js")):
+            html = html.replace(mark, (HERE / shared).read_text(encoding="utf-8"))
         html = html.replace("__TOKEN__", self.app.token).replace("__NONCE__", nonce)
         policy = (
             f"default-src 'none'; style-src 'nonce-{nonce}'; "
@@ -218,5 +230,7 @@ class Handler(BaseHTTPRequestHandler):
             except Refused as error:
                 raise _Bad(HTTPStatus.CONFLICT, str(error)) from None
             self._json(HTTPStatus.OK, {})
+        elif self.path == "/api/review":
+            self._json(HTTPStatus.OK, self.app.review(body))
         else:
             raise _Bad(HTTPStatus.NOT_FOUND, "not found")

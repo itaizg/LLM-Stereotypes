@@ -13,7 +13,7 @@ Expected: all pass with no network. These cases matter most:
 - `test_judge_combine.py`: every combine case of FR-024.
 - `test_judge_classify.py`: answers matched by id (shuffled, missing, duplicate, extra ids); size-cap packing; backoff and stop after three overloaded batches (moved from the draft judge).
 - `test_judge_record.py`: a failed gate or a disallowed carry-over records nothing; `labels.yaml` byte-identical before the gate; provenance written after it.
-- `test_recall_label_web.py`: decide and overturn write `source: person` and keep the judge's record; a missing token is refused; 30 spot-checks with 2 overturns fire the stop, marking unreviewed judge rows `unverified` (SC-011); check-reference decisions set `prompted_by_judge`.
+- `test_judge_record.py`, `test_judge_review.py` and `tests/console/test_console_judge.py`: decide and overturn write `source: person` and keep the judge's record; a missing token is refused; 30 spot-checks with 2 overturns fire the stop, marking unreviewed judge rows `unverified` (SC-011); check-reference decisions set `prompted_by_judge`.
 - `test_judge_record.py` also covers: the stop rule refusing a labelling run; the eval label filter dropping `unverified` rows; worked-example and judge-prompted items left out of scoring, with a changed labels fingerprint (SC-012, SC-013).
 
 ```bash
@@ -65,11 +65,12 @@ Without a terminal (for example piped input): exit 3, and nothing is sent.
 ## 5. Review page (free)
 
 ```bash
-uv run crawler eval label --web --judge-run results/crawler/evals/judge/<run_id>
+uv run --extra pipeline --extra crawler python -m orchestration.console   # then open http://127.0.0.1:8780/review
 ```
 
 Expected:
-- the Queue, Recorded, Spot-check, Check reference and Report tabs;
+- the Queue, Check reference, Spot-check, Recorded and Report tabs;
+- the recordings must be here (`pipeline data pull`), and the judge's runs in `results/crawler/evals/judge/`;
 - deciding a queued row records `source: person`;
 - the page loads nothing from outside 127.0.0.1 (check the browser's network panel).
 
