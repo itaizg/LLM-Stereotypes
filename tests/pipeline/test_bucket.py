@@ -330,3 +330,86 @@ class TestCommand:
         monkeypatch.setenv("PIPELINE_BLOB_ROOT", "s3://bucket/prefix")
         assert cli.main(["data", "push"]) == cli.EXIT_INTEGRITY
         assert "already a bucket" in capsys.readouterr().err
+
+
+class TestRunFolder:
+    """What the run console does before and after a paid run (spec 008, FR-044)."""
+
+    @pytest.fixture
+    def run(self, tmp_path: Path) -> Path:
+        folder = tmp_path / "results" / "evals" / "judge" / "judge_1"
+        (folder / "deep").mkdir(parents=True)
+        (folder / "report.md").write_bytes(b"report")
+        (folder / "deep" / "run.log").write_bytes(b"log")
+        (folder.parent / "other.txt").write_bytes(b"another run")
+        return folder
+
+    @pytest.fixture(autouse=True)
+    def location(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("DATA_BUCKET", str(tmp_path / "bucket"))
+
+    def push(self, run: Path, tmp_path: Path) -> int:
+        results = str(tmp_path / "results")
+        return cli.main(["data", "push", "--run", str(run), "--results", results])
+
+    def test_every_file_of_that_run_only_is_uploaded_and_confirmed_each_time(
+        self,
+        run: Path,
+        tmp_path: Path,
+        remote: LocalBlobStore,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        assert [self.push(run, tmp_path) for _ in range(2)] == [cli.EXIT_OK] * 2
+        said = capsys.readouterr()
+        assert said.out.splitlines() == ["run results: uploaded=2 confirmed=2"] * 2
+        assert "run results 2 of 2" in said.err
+        base = "local/results/crawler/evals/judge"
+        assert remote.get_named(f"{base}/judge_1/report.md") == b"report"
+        assert not remote.exists_named(f"{base}/other.txt")
+
+    def test_a_file_that_comes_back_different_is_a_failure(
+        self,
+        run: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        monkeypatch.setattr(LocalBlobStore, "get_named", lambda *_: b"other")
+        assert self.push(run, tmp_path) == 1
+        assert cli.main(["data", "check"]) == 1
+        assert "something else than was sent" in caplog.text
+
+    @pytest.mark.parametrize("place", ["outside", "root", "missing", "link", "inside"])
+    def test_a_folder_that_is_not_one_run_is_refused(
+        self, run: Path, tmp_path: Path, place: str
+    ) -> None:
+        secret = tmp_path / "outside" / "secret.txt"
+        secret.parent.mkdir()
+        secret.write_bytes(b"private")
+        folders = {
+            "outside": secret.parent,
+            "root": tmp_path / "results",
+            "missing": run.parent / "judge_9",
+            "link": run.parent / "judge_2",
+            "inside": run,
+        }
+        folders["link"].symlink_to(secret.parent)
+        (run / "note.txt").symlink_to(secret)
+        assert self.push(folders[place], tmp_path) == cli.EXIT_INTEGRITY
+        assert not (tmp_path / "bucket").exists()
+
+    def test_the_check_writes_and_reads_one_small_file(
+        self, remote: LocalBlobStore, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert cli.main(["data", "check"]) == cli.EXIT_OK
+        said = capsys.readouterr()
+        assert said.out == "data check: written=1 read=1\n"
+        assert "data check 1 of 1" in said.err
+        assert remote.exists_named(bucket.CHECK_NAME)
+
+    def test_the_check_refuses_without_a_bucket(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.delenv("DATA_BUCKET")
+        assert cli.main(["data", "check"]) == cli.EXIT_INTEGRITY
+        assert "DATA_BUCKET is not set" in capsys.readouterr().err

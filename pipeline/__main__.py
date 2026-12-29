@@ -143,14 +143,22 @@ def build_parser() -> argparse.ArgumentParser:
     data_commands = data.add_subparsers(dest="data_command", required=True)
     push = data_commands.add_parser("push", help="upload what the bucket lacks")
     pull = data_commands.add_parser("pull", help="download the crawler recordings")
+    data_commands.add_parser("check", help="can the bucket be written and read?")
     for command in (push, pull):
         command.add_argument("--dumps", type=Path, default=bucket.DUMPS_DIR)
     push.add_argument("--ledger", default="pipeline/ledger.jsonl")
     push.add_argument("--results", type=Path, default=bucket.RESULTS_DIR)
-    push.add_argument(
+    part = push.add_mutually_exclusive_group()
+    part.add_argument(
         "--only",
         choices=["exams", "recordings", "results"],
         help="upload one kind of data instead of all three",
+    )
+    part.add_argument(
+        "--run",
+        type=Path,
+        metavar="DIR",
+        help="upload one run folder inside --results and confirm every file",
     )
 
     extract = commands.add_parser("extract", parents=[common], help="extract questions")
@@ -419,6 +427,15 @@ def _data(args: argparse.Namespace) -> int:
 
 def _move_data(args: argparse.Namespace) -> int:
     location = bucket.bucket_location(os.environ)
+    if args.data_command == "check":
+        bucket.check_bucket(open_blob_store(location))
+        print("data check: written=1 read=1")
+        return EXIT_OK
+    if args.data_command == "push" and args.run is not None:
+        bucket.log.info("data push: %s to %s", args.run, location)
+        done = bucket.push_run(args.run, args.results, open_blob_store(location))
+        print(f"run results: uploaded={done.moved} confirmed={done.moved}")
+        return EXIT_OK
     recordings = open_blob_store(f"{location}/recordings")
     if args.data_command == "pull":
         bucket.log.info("data pull: recordings from %s to %s", location, args.dumps)
