@@ -88,3 +88,13 @@ the acquisition stages only, locally: `dagster dev` on the Mac or the compose st
   rate and confusion per label. Only then may it pre-fill labels. A human still confirms,
   and the judge must not be the crawler's own model, so the evals never grade the agent
   with itself.
+
+## Later: run console (spec 008)
+
+- [ ] **Add a sign-in before the console is hosted or opened to a network.** Today it listens
+  on 127.0.0.1 only and has no sign-in: whoever can open the page gets the per-start token
+  with it, and so can read the logs and start runs, which may spend API credit. On one
+  machine that means other accounts on it, a limit accepted for now. Before anyone can
+  reach the console from elsewhere: ask for a sign-in before serving the page or any data,
+  and serve it over HTTPS. Add tests that a request without a sign-in reads nothing and
+  starts nothing.
