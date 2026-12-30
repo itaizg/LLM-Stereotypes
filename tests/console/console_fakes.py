@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 
 class FakeClock:
@@ -52,9 +53,13 @@ class FakeProcess:
 
 @dataclass
 class FakeLauncher:
-    """Scripts are chosen by the argv's first words: ``("fetch",)`` or all of them."""
+    """Scripts are chosen by the argv's first words: ``("fetch",)`` or all of them.
+
+    ``by_words`` is for a command with a long tail: the words it must contain.
+    """
 
     scripts: dict[tuple[str, ...], Script] = field(default_factory=dict)
+    by_words: dict[str, Script] = field(default_factory=dict)
     commands: list[tuple[str, ...]] = field(default_factory=list)
     processes: list[FakeProcess] = field(default_factory=list)
     orphan: int | None = None
@@ -71,6 +76,9 @@ class FakeLauncher:
         if self.on_start:
             self.on_start(command)
         script = self.scripts.get(command) or self.scripts.get(command[:1]) or Script()
+        for words, chosen in self.by_words.items():
+            if words in " ".join(command):
+                script = chosen
         log_file.parent.mkdir(parents=True, exist_ok=True)
         with log_file.open("a", encoding="utf-8") as handle:
             for stream, lines in (("out", script.out), ("err", script.err)):
@@ -83,3 +91,39 @@ class FakeLauncher:
 
     def orphan_pid(self) -> int | None:
         return self.orphan
+
+
+PLAN: dict[str, Any] = {
+    "command": "crawler eval judge benchmark",
+    "expected_usd": 1.5,
+    "unknown_cost_reason": None,
+    "models": [
+        {
+            "role": "judge_a",
+            "model": "model-a",
+            "tier": "standard",
+            "in_usd_per_mtok": 1.0,
+            "out_usd_per_mtok": 5.0,
+        }
+    ],
+    "limits": {"batch_items": 40},
+    "notes": ["30 items, 4 requests to send."],
+    "fingerprint": "a" * 64,
+}
+
+
+@dataclass
+class FakeAsk:
+    """The crawler's free commands: a plan a test can change, and the model list."""
+
+    plan: dict[str, Any] = field(default_factory=lambda: dict(PLAN))
+    calls: list[tuple[str, ...]] = field(default_factory=list)
+    error: Exception | None = None
+
+    def __call__(self, name: str, *flags: str) -> dict[str, Any]:
+        self.calls.append((name, *flags))
+        if self.error:
+            raise self.error
+        if name == "models":
+            return {"a": ["model-a"], "b": ["model-b"]}
+        return dict(self.plan)

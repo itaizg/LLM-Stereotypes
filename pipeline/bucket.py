@@ -304,6 +304,53 @@ def pull_recordings(dumps: Path, remote: BlobStore) -> SyncCount:
     return _transfer("recordings", "downloaded", pull, sorted(files))
 
 
+CHECK_NAME = "local/.console-check"
+_CHECK_BYTES = b"written by `pipeline data check`; safe to delete\n"
+
+
+def check_bucket(remote: BlobStore) -> None:
+    """Write a small file, read it back and compare, before paid work relies on it."""
+
+    def write_and_read(name: str) -> bool:
+        remote.put_named(name, _CHECK_BYTES, overwrite=True)
+        if remote.get_named(name) != _CHECK_BYTES:
+            raise TransferError("the bucket returned something else than was written")
+        return True
+
+    _transfer("data check", "written and read back", write_and_read, [CHECK_NAME])
+
+
+def push_run(folder: Path, results: Path, remote: BlobStore) -> SyncCount:
+    """Upload one run's folder and read every file back: a run result is paid for.
+
+    Links are refused, not followed: only what the run wrote may leave the machine.
+    """
+    root, run = results.resolve(), folder.resolve()
+    if folder.is_symlink():
+        raise BucketError(f"{folder} is a link, not the run's own folder")
+    if run == root or not run.is_relative_to(root):
+        raise BucketError(f"{folder} is not a folder inside {results}")
+    if not run.is_dir():
+        raise BucketError(f"{folder} does not exist")
+    found = {
+        f"local/results/crawler/{path.relative_to(root).as_posix()}": path
+        for path in run.rglob("*")
+        if path.name != ".DS_Store" and (path.is_file() or path.is_symlink())
+    }
+    if links := sorted(name for name, path in found.items() if path.is_symlink()):
+        raise BucketError(f"a run folder may not hold links: {', '.join(links[:3])}")
+
+    def push(name: str) -> bool:
+        data = found[name].read_bytes()
+        remote.put_named(name, data, overwrite=True)
+        back = hashlib.sha256(remote.get_named(name)).hexdigest()
+        if back != hashlib.sha256(data).hexdigest():
+            raise TransferError("the bucket holds something else than was sent")
+        return True
+
+    return _transfer("run results", "uploaded", push, sorted(found))
+
+
 def push_local_files(blob_root: Path, results: Path, remote: BlobStore) -> SyncCount:
     """Upload run results and E0's cached predictions, replacing older copies."""
     found = {

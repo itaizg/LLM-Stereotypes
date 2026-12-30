@@ -17,7 +17,7 @@ function setClass(node, name) { if (node.className !== name) node.className = na
 
 async function answered(answer) {
   const body = await answer.json();
-  if (!answer.ok) throw Object.assign(new Error(body.error), { refused: answer.status < 500 });
+  if (!answer.ok) throw Object.assign(new Error(body.error), { refused: answer.status < 500, plan: body.plan });
   return body;
 }
 

@@ -137,7 +137,17 @@ OpenAI documents that the cap includes reasoning tokens. For Gemini's OpenAI-com
 
 **Prices**: a new `crawler/evals/recall/judge/prices.yaml`, one entry per model and service tier, with the source page and the date checked. The maintainer confirms the entries. No price is guessed.
 
+**Prices that change on a date** (added 2026-12-29): Google's page lists Gemini 3.6 Flash at $0.75 in and $3.75 out "through December 31, 2026" and $1.50 and $7.50 from 1 January 2027. So an entry may say `from` and `until`. A run is priced at the highest entry that holds today or tomorrow (UTC), since it may pass midnight. The price is part of the fingerprint, so an approval given before a change stops matching after it. Read on 2026-12-29: [Gemini](https://aistudio.google.com/docs/pricing), [OpenAI](https://developers.openai.com/api/docs/pricing) (GPT-6.1 Terra, $1.00 and $5.00 up to 272,000 input tokens; a judge request holds about 30,000).
+
 **Model without a price**: the cost is unknown, so no limit can be enforced. The run cannot be approved at all until a price is added. This is stricter than FR-040, which only rules out automatic approval, but it is the only reading that also satisfies FR-041.
+
+## R16. Test run of the judges (added 2026-12-29)
+
+**Decision**: `--trial` on the benchmark command. It scores 10 items of each label, drawn with the same seeded picker as the stability re-run, and has no stability pass. Its folder is `trial_…` instead of `judge_…`.
+
+**Why the folder name**: everything that looks for a benchmark (the review page, the gate, the rule about labels corrected because the judge asked) lists `judge*` folders. A different name keeps a test run out of all of them without a check in each. Its report also carries a failed check that says it is a test, so it can never read as passed.
+
+**Rejected**: a free number of items (a large one would look like a benchmark), and a separate command (it would repeat the plan, the limit and the approval).
 
 ## R11. Bucket steps
 

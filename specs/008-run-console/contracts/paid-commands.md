@@ -25,7 +25,8 @@ Prints one JSON object on standard output and exits 0. It asks nothing, needs no
 
 - `expected_usd` is null, with a reason, when a model has no price. Such a run cannot be approved.
 - The fingerprint covers models, prices, limits and settings. It leaves out the expected cost, which can change while a run waits; the console compares that separately.
-- With `--resume DIR`, the judges' plan covers only what is left.
+- With `--resume DIR`, the judges' plan covers only what is left, and a note says what the run may have cost so far.
+- With `--trial`, the judges' plan covers the test run (research R16).
 - The agent's plan also lists the page classifier, and `agent_fallback` when one is set. The judges' plan never has a fallback.
 - The judges' expected cost includes room for the last requests to start (research R10).
 
@@ -36,15 +37,16 @@ Prints one JSON object on standard output and exits 0. It asks nothing, needs no
 | `--approved-usd X` | The run never spends more than X |
 | `--approved-plan FINGERPRINT` | Refused if the plan is no longer the same |
 | `--approved-by NAME` | Recorded with the run |
-| `--run-id ID` | Agent: exists today. Judges: new, for a new run only |
+| `--run-id ID` | Agent: exists today. Judges: new, for a new run only: `judge_` or, with `--trial`, `trial_`, then the date and time, then an optional `-r` and number |
 
-- A missing flag is a usage error (2). A different fingerprint, or an agent `max_cost_usd` above X, exits 3. Nothing is spent in either case.
+- A missing flag is a usage error (2). A different fingerprint, or an agent `max_cost_usd` above X, exits 3. The judges' unknown price exits 7. Nothing is spent in any of these cases.
 - Site rules, robots.txt, terms, keys and the "already running" lock are checked as today.
 
 ## Spending
 
 - Before each attempt, retries included, the most it can cost is reserved. For an agent call with a fallback, that is both models' worst cases added together. If that does not fit in X, the run stops and keeps its finished work: the agent as "stopped at a limit" (6), the judges with the new exit code 6.
-- After each request, the real cost replaces the reservation. If a request may have been billed but gave no usage (a timeout or a dropped connection), the full reservation is charged.
+- After each request, the real cost replaces the reservation. If a request may have been billed but gave no usage (a timeout, a dropped connection, or for the judges a server error other than 503), the full reservation is charged.
+- If a judge request ever costs more than its reservation, nothing more is sent: the provider passed its own output limit, so the next reservation cannot be trusted either.
 - An agent call is charged per attempt from `usage.iterations`, each at its own model's price. The agent's trace names the model that answered each step, and `summary.json` gets `fallback_steps` with their number.
 - `cost: spent_usd=… reserved_usd=… approved_usd=…` is printed and flushed before each request (with its reservation) and after it.
 - The judges also write each reservation to the run folder before the request. On resume, an open one counts as spent in full and the plan says so.
@@ -62,6 +64,14 @@ Prints one JSON object on standard output and exits 0. It asks nothing, needs no
 ```
 
 The maintainer confirms every entry. An unknown field, a negative price or a repeated model and tier is an error.
+
+Optional fields: `from` and `until` (dates, both included) for a price that changes; two entries for one model and tier may not overlap. `classifier` (`a` or `b`) says which of the two the model can be.
+
+`crawler eval judge models` prints `{"a": [...], "b": [...]}`: the models with a price for today. It is free and reads no recordings. The console's form offers only these.
+
+## Judge run result line
+
+The last line on standard output, for the console: `judges: scored=30 no_verdict=0 target=met|missed|test cost_usd=0.0412`.
 
 ## Bucket: `pipeline data`
 

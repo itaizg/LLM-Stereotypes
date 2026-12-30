@@ -13,11 +13,14 @@ import signal
 import sys
 import threading
 from collections.abc import Mapping
+from contextlib import suppress
 from functools import partial
 from pathlib import Path
+from queue import Empty, SimpleQueue
 
 from orchestration.console import judge, kinds, output
 from orchestration.console.engine import Engine
+from orchestration.console.paid import JudgeRuns
 from orchestration.console.process import SubprocessLauncher, SystemClock
 from orchestration.console.server import ConsoleServer
 from orchestration.console.store import Store, home_folder
@@ -43,15 +46,21 @@ def _log_to(home: Path, masker: output.Masker) -> None:
 
 
 def _serve(server: ConsoleServer, engine: Engine) -> None:
-    stop = threading.Event()
+    # A queue, because an Event is not safe to set in a signal handler of the thread
+    # that waits for it.
+    stop: SimpleQueue[None] = SimpleQueue()
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(number, lambda *_: stop.set())
+        signal.signal(number, lambda *_: stop.put(None))
     worker = threading.Thread(target=engine.serve, name="engine")
     web = threading.Thread(target=server.serve_forever, name="web", daemon=True)
     worker.start()
     web.start()
     log.info("open http://127.0.0.1:%d/ (stop with Ctrl-C)", server.port)
-    stop.wait()
+    # Asked again and again: a signal that comes just before a wait does not end it.
+    while True:
+        with suppress(Empty):
+            stop.get(timeout=0.5)
+            break
     log.info("stopping; a running stage is stopped first")
     engine.shutdown()
     worker.join()
@@ -75,10 +84,12 @@ def run(env: Mapping[str, str], port: int) -> int:
         _log_to(home, masker)
         launcher = SubprocessLauncher(home / "step.lock", masker)
         exams = partial(kinds.read_exams, masker)
-        engine = Engine(store, launcher, SystemClock(), home, exams)
+        clock = SystemClock()
+        judges = JudgeRuns(store, clock, partial(judge.ask, masker))
+        engine = Engine(store, launcher, clock, home, exams, judges)
         try:
             server = ConsoleServer(
-                port, store, engine, home, partial(judge.review, masker)
+                port, store, engine, home, partial(judge.review, masker), judges
             )
         except OSError as error:
             log.error("port %d is not free: %s", port, error)

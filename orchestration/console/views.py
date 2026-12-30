@@ -7,7 +7,9 @@ from pathlib import Path
 
 from orchestration.console.engine import Engine
 from orchestration.console.kinds import CatalogError
-from orchestration.console.store import Run, Step, Store
+from orchestration.console.output import MICRO
+from orchestration.console.paid import JudgeRuns
+from orchestration.console.store import Approval, Run, Step, Store
 
 LOG_CHUNK = 256 * 1024
 
@@ -28,19 +30,45 @@ def _step(store: Store, step: Step) -> dict[str, object]:
     }
 
 
-def run_view(store: Store, run: Run) -> dict[str, object]:
+def _approval(approval: Approval, before: int) -> dict[str, object]:
+    actual = approval.actual
+    return {
+        "allowance_usd": approval.allowance / MICRO,
+        "expected_usd": approval.expected / MICRO,
+        "approved_usd": approval.approved / MICRO,
+        "method": approval.method,
+        "approved_at": approval.approved_at,
+        "models": approval.plan.get("models", []),
+        "actual_usd": None if actual is None else actual / MICRO,
+        "before_usd": before / MICRO,
+        "at_most": approval.actual_is_upper_bound,
+    }
+
+
+def run_view(store: Store, run: Run, judges: JudgeRuns) -> dict[str, object]:
     fields: dict[str, object] = asdict(run)
     del fields["request_id"]
+    approval = store.approval(run.id)
+    fields["approval"] = (
+        _approval(approval, store.spent_before(run.id)) if approval else None
+    )
+    fields["resume"] = judges.can_resume(run)
+    fields["report"] = judges.report(run) is not None
     fields["steps"] = [_step(store, step) for step in store.steps(run.id)]
     return fields
 
 
-def state_view(store: Store, engine: Engine) -> dict[str, object]:
+def state_view(store: Store, engine: Engine, judges: JudgeRuns) -> dict[str, object]:
     running = store.running()
     return {
-        "active": run_view(store, running[0]) if running else None,
+        "active": run_view(store, running[0], judges) if running else None,
         "queue": [
-            {"id": run.id, "kind": run.kind, "exams": run.exams}
+            {
+                "id": run.id,
+                "kind": run.kind,
+                "exams": run.exams,
+                "options": run.options,
+            }
             for run in store.queued()
         ],
         "paused": engine.paused,

@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY, kind TEXT NOT NULL, exams TEXT NOT NULL,
     options TEXT NOT NULL DEFAULT '{}', external_id TEXT, state TEXT NOT NULL,
     request_id TEXT UNIQUE, repeats_run_id INTEGER, reason TEXT,
-    created_at TEXT NOT NULL, started_at TEXT, ended_at TEXT
+    created_at TEXT NOT NULL, started_at TEXT, ended_at TEXT,
+    queue_position INTEGER
 );
 CREATE TABLE IF NOT EXISTS steps (
     id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, position INTEGER NOT NULL,
@@ -64,6 +65,23 @@ class Run:
     created_at: str
     started_at: str | None
     ended_at: str | None
+    options: Mapping[str, object]
+    external_id: str | None
+
+
+@dataclass(frozen=True)
+class Approval:
+    """What a person agreed a paid run may spend, in micro-dollars."""
+
+    allowance: int
+    expected: int
+    approved: int
+    method: str
+    fingerprint: str
+    plan: Mapping[str, object]
+    approved_at: str
+    actual: int | None = None
+    actual_is_upper_bound: bool = False
 
 
 @dataclass(frozen=True)
@@ -115,6 +133,25 @@ def _run(row: sqlite3.Row) -> Run:
         created_at=row["created_at"],
         started_at=row["started_at"],
         ended_at=row["ended_at"],
+        options=json.loads(row["options"]),
+        external_id=row["external_id"],
+    )
+
+
+def _approve(db: sqlite3.Connection, run_id: int, approval: Approval) -> None:
+    db.execute(
+        "INSERT INTO approvals (run_id, allowance, expected, approved, method,"
+        " fingerprint, plan, approved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            run_id,
+            approval.allowance,
+            approval.expected,
+            approval.approved,
+            approval.method,
+            approval.fingerprint,
+            json.dumps(dict(approval.plan)),
+            approval.approved_at,
+        ),
     )
 
 
@@ -156,6 +193,9 @@ class Store:
         try:
             setup.execute("PRAGMA journal_mode=WAL")
             setup.executescript(_SCHEMA)
+            columns = [row[1] for row in setup.execute("PRAGMA table_info(runs)")]
+            if "queue_position" not in columns:
+                setup.execute("ALTER TABLE runs ADD COLUMN queue_position INTEGER")
         finally:
             setup.close()
 
@@ -179,8 +219,13 @@ class Store:
         *,
         request_id: str | None,
         at: str,
+        options: Mapping[str, object] | None = None,
+        approval: Approval | None = None,
     ) -> tuple[int, bool]:
-        """Save a queued run with its steps; ``(id, False)`` for a repeated request."""
+        """Save a queued run with its steps; ``(id, False)`` for a repeated request.
+
+        A paid run's approval is saved with it, so neither exists without the other.
+        """
         with self.session() as db:
             db.execute("BEGIN IMMEDIATE")
             if request_id is not None:
@@ -190,9 +235,18 @@ class Store:
                 if found:
                     return found["id"], False
             cursor = db.execute(
-                "INSERT INTO runs (kind, exams, state, request_id, created_at)"
-                " VALUES (?, ?, 'queued', ?, ?)",
-                (kind, json.dumps(list(exams)), request_id, at),
+                "INSERT INTO runs (kind, exams, options, state, request_id,"
+                " created_at, queue_position)"
+                " VALUES (?, ?, ?, 'queued', ?, ?,"
+                " (SELECT COALESCE(MAX(COALESCE(queue_position, id)), 0) + 1"
+                " FROM runs))",
+                (
+                    kind,
+                    json.dumps(list(exams)),
+                    json.dumps(dict(options or {})),
+                    request_id,
+                    at,
+                ),
             )
             run_id = cursor.lastrowid
             assert run_id is not None
@@ -201,7 +255,93 @@ class Store:
                 " VALUES (?, ?, ?, ?, 'waiting')",
                 [(run_id, at_, name, exam) for at_, (name, exam) in enumerate(steps)],
             )
+            if approval is not None:
+                _approve(db, run_id, approval)
         return run_id, True
+
+    def requeue(
+        self,
+        run_id: int,
+        ended: str,
+        steps: Sequence[str],
+        approval: Approval | None,
+    ) -> bool:
+        """Put an ended run back in the queue, last, with ``steps`` to do again."""
+        with self.session() as db:
+            db.execute("BEGIN IMMEDIATE")
+            cursor = db.execute(
+                "UPDATE runs SET state = 'queued', reason = NULL, started_at = NULL,"
+                " ended_at = NULL, queue_position ="
+                " (SELECT COALESCE(MAX(COALESCE(queue_position, id)), 0) + 1"
+                " FROM runs)"
+                " WHERE id = ? AND state = ?",
+                (run_id, ended),
+            )
+            if cursor.rowcount != 1:
+                return False
+            db.executemany(
+                "UPDATE steps SET state = 'waiting', summary = NULL, facts = '{}'"
+                " WHERE run_id = ? AND name = ?",
+                [(run_id, name) for name in steps],
+            )
+            if approval is not None:
+                _approve(db, run_id, approval)
+        return True
+
+    def approval(self, run_id: int) -> Approval | None:
+        """The one that counts: the latest, since every resume asks again."""
+        with self.session() as db:
+            row = db.execute(
+                "SELECT * FROM approvals WHERE run_id = ? ORDER BY id DESC LIMIT 1",
+                (run_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return Approval(
+            allowance=row["allowance"],
+            expected=row["expected"],
+            approved=row["approved"],
+            method=row["method"],
+            fingerprint=row["fingerprint"],
+            plan=json.loads(row["plan"]),
+            approved_at=row["approved_at"],
+            actual=row["actual"],
+            actual_is_upper_bound=bool(row["actual_is_upper_bound"]),
+        )
+
+    def spent_before(self, run_id: int) -> int:
+        """The most all approvals before the latest one can have cost, together."""
+        with self.session() as db:
+            row = db.execute(
+                "SELECT COALESCE(SUM(actual), 0) AS total FROM approvals"
+                " WHERE run_id = ? AND id <"
+                " (SELECT MAX(id) FROM approvals WHERE run_id = ?)",
+                (run_id, run_id),
+            ).fetchone()
+        return row["total"]
+
+    def set_actual(self, run_id: int, spent: int, reserved: int) -> None:
+        """What the latest approval has cost: at most this while some is reserved."""
+        with self.session() as db:
+            db.execute(
+                "UPDATE approvals SET actual = ?, actual_is_upper_bound = ? WHERE id ="
+                " (SELECT MAX(id) FROM approvals WHERE run_id = ?)",
+                (spent + reserved, reserved > 0, run_id),
+            )
+
+    def set_external_id(self, run_id: int, external_id: str) -> None:
+        with self.session() as db:
+            db.execute(
+                "UPDATE runs SET external_id = ? WHERE id = ?", (external_id, run_id)
+            )
+
+    def last_options(self, kind: str) -> Mapping[str, object]:
+        with self.session() as db:
+            row = db.execute(
+                "SELECT options FROM runs WHERE kind = ? ORDER BY id DESC LIMIT 1",
+                (kind,),
+            ).fetchone()
+        return json.loads(row["options"]) if row else {}
 
     def run(self, run_id: int) -> Run | None:
         with self.session() as db:
@@ -211,7 +351,10 @@ class Store:
     def _runs(self, state: str) -> list[Run]:
         with self.session() as db:
             rows = db.execute(
-                "SELECT * FROM runs WHERE state = ? ORDER BY id", (state,)
+                "SELECT * FROM runs WHERE state = ?"
+                # A history from before this column has no positions.
+                " ORDER BY COALESCE(queue_position, id)",
+                (state,),
             ).fetchall()
         return [_run(row) for row in rows]
 
@@ -258,6 +401,23 @@ class Store:
                     expected,
                 ),
             )
+        return cursor.rowcount == 1
+
+    def end_queued(self, run_id: int, state: str, *, at: str, reason: str) -> bool:
+        """End a waiting run and its steps in one go, so no resume comes in between."""
+        with self.session() as db:
+            db.execute("BEGIN IMMEDIATE")
+            cursor = db.execute(
+                "UPDATE runs SET state = ?, reason = NULLIF(?, ''), ended_at = ?"
+                " WHERE id = ? AND state = 'queued'",
+                (state, reason, at, run_id),
+            )
+            if cursor.rowcount == 1:
+                db.execute(
+                    "UPDATE steps SET state = 'not_run'"
+                    " WHERE run_id = ? AND state = 'waiting'",
+                    (run_id,),
+                )
         return cursor.rowcount == 1
 
     def steps(self, run_id: int) -> list[Step]:

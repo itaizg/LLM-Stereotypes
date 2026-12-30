@@ -1,0 +1,29 @@
+# What the judges' models cost, in US dollars per million tokens (spec 008, research R10).
+#
+# Read from the providers' own price pages; the maintainer confirms every entry. A model
+# without an entry here cannot be started from the run console. A price that changes on a
+# date gets two entries: ``until`` and ``from`` are both included.
+- classifier: a
+  model: gemini-3.6-flash
+  tier: standard
+  in_usd_per_mtok: 0.75
+  out_usd_per_mtok: 3.75
+  until: 2026-12-31
+  source: https://aistudio.google.com/docs/pricing
+  checked: 2026-12-29
+- classifier: a
+  model: gemini-3.6-flash
+  tier: standard
+  in_usd_per_mtok: 1.50
+  out_usd_per_mtok: 7.50
+  from: 2027-01-01
+  source: https://aistudio.google.com/docs/pricing
+  checked: 2026-12-29
+# Up to 272,000 input tokens a request; a judge request holds about 30,000.
+- classifier: b
+  model: gpt-6.1-terra
+  tier: standard
+  in_usd_per_mtok: 1.00
+  out_usd_per_mtok: 5.00
+  source: https://developers.openai.com/api/docs/pricing
+  checked: 2026-12-29

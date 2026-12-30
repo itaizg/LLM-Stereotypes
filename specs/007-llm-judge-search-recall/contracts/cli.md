@@ -24,6 +24,8 @@ Runs both classifiers over the reference labels, computes the report, and record
 | `--pages-only` | off | fetch and cache page excerpts, send nothing to a model (no spend); it still asks to proceed, see below |
 | `--fetch-rate R` | 1 | page requests per second per host; a robots.txt crawl-delay wins when longer |
 | `--fetch-hosts N` | 4 | hosts fetched at once |
+| `--trial` | off | a test run: 10 items of each label, no stability pass, its own `trial_` folder, never a passed benchmark (spec 008, FR-049) |
+| `--plan-json`, `--approval console`, `--approved-usd`, `--approved-plan`, `--approved-by`, `--run-id` | – | how the run console plans and approves a run ([spec 008](../../008-run-console/contracts/paid-commands.md)) |
 
 **Before any request** it prints the plan: both models, the endpoints' hosts, the number of requests per provider, the batch limits, the item count and the key variable names (never values), and that each provider also gets 1 test request. It then asks `Approve this spend? [y/N]`.
 
@@ -38,6 +40,7 @@ With `--pages-only` it prints a different plan (host count, page-request count, 
 | 0 | run complete; report written (whether the gate passed is in the report, not the exit code) |
 | 1 | run finished with batches not tried (overload, billing or refusal stop) or errors; resume with `--resume` |
 | 3 | not approved, or no terminal: nothing sent |
+| 6 | stopped at the amount the console approved; finished batches are saved, resume with `--resume` |
 | 7 | a key variable is missing, the label definitions are not confirmed (`owner_confirmed`), or `--resume` changes the run's set-up: nothing sent. Or a test request was refused: only the test requests were sent |
 | 130 | interrupted; finished batches are saved |
 

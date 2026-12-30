@@ -185,7 +185,7 @@ As the eval owner, I get a short note, built only from offline evidence (Google'
 
 **Safety, cost and observability**
 
-- **FR-011**: Before any paid request, the judge MUST print its plan (both models, number of requests per provider, batch limits, items) and ask a person at the terminal for approval. With no terminal it MUST refuse to send. A run that only fetches pages (no model request) MUST also print its plan (hosts, page requests) and ask to proceed, because it contacts third-party sites.
+- **FR-011**: Before any paid request, the judge MUST print its plan (both models, number of requests per provider, batch limits, items) and ask a person at the terminal for approval. With no terminal it MUST refuse to send, unless the run console approved this exact plan and an amount ([spec 008](../008-run-console/spec.md), FR-043). A run that only fetches pages (no model request) MUST also print its plan (hosts, page requests) and ask to proceed, because it contacts third-party sites.
 - **FR-012**: The judge MUST read both providers' keys from the environment only and MUST NOT print them, log them or write them to a report.
 - **FR-013**: The judge MUST log progress while it runs and, per request, the time to the answer, the HTTP status, the retries taken and the token usage when the answer carries it. A run MUST be resumable without redoing finished batches.
 - **FR-014**: Spec 005's assumption that no LLM labels hits, its FR-003a note and `TODO.md` MUST be updated in the same change to describe the workflow: an AI labels, a person decides low-confidence items, and the judge records labels only after passing its benchmark.
@@ -217,7 +217,7 @@ As the eval owner, I get a short note, built only from offline evidence (Google'
 - **SC-001**: One benchmark run over the 1,319 reference labels produces a report with overall agreement, a per-label confusion table, the rule's agreement on the same scored items beside it (44% on all 1,319) and agreement per confidence level, and every item is accounted for as agree, disagree, no verdict or left out (worked example or judge-prompted correction).
 - **SC-002**: The report gives a pass or fail for each of the three gate checks (beats the rule, beats always-`irrelevant`, `exam_file` recall ≥ 90%), each with its 95% interval, and an overall verdict; any difference whose interval includes zero is reported as "not distinguishable from noise".
 - **SC-003**: A run never changes `expected.yaml` or any existing label. Before the gate and the high-confidence target pass, `labels.yaml` is byte-identical before and after a run; afterwards it only gains new labels with source `judge`.
-- **SC-004**: Before any paid request a person sees the plan and approves it; a run with no terminal sends zero requests.
+- **SC-004**: Before any paid request a person sees the plan and approves it, at the terminal or in the run console; a run with neither sends zero requests.
 - **SC-005**: A run that hits sustained overload stops after three overloaded batches in a row, and a rerun does only the batches not finished.
 - **SC-006**: The settings note exists, cites its evidence, lists what it could not test, and sets the read timeout, retry steps and batch-size cap with evidence for each; it was produced with zero live Gemini requests. After the first approved live run, the judge's own log gives a time, status and retry count for every request, and the note is updated from it.
 - **SC-007**: Retired; merged into SC-006.

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import unquote
 
 HEADLINE_LIMIT = 300
@@ -19,10 +19,17 @@ _URL_PASSWORD = re.compile(r"(://[^/\s:@]*:)[^/\s]*@")
 _NAMED_PASSWORD = re.compile(
     r"(\b(?:ssl)?password\s*=\s*)(?:'(?:[^'\\]|\\.)*'|[^\s&'\"]+)", re.IGNORECASE
 )
-_LOG_PREFIX = re.compile(r"^(?:\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} [A-Z]+ |.*? msg=)")
-_PROGRESS = re.compile(r"^[a-z_]+ (\d+) of (\d+|\?)\s")
+_LOG_PREFIX = re.compile(
+    r"^(?:\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:,\d{3})? [A-Z]+ |.*? msg=)"
+)
+# One or two words; then one letter for work that runs side by side (``judge a``).
+_PROGRESS = re.compile(
+    r"^([a-z_]{2,}(?: [a-z_]{2,})?)(?: ([a-z]))? (\d+) of (\d+|\?)\s"
+)
+_COST = re.compile(r"^cost: spent_usd=(\d+\.\d+) reserved_usd=(\d+\.\d+) ")
+MICRO = 1_000_000
 _CANDIDATE = re.compile(r"^candidate (\S+) exam=(\S+) domain=(\S+)$")
-_NAMED_ERROR = ("usage:", "refused:", "locked:", "error:", "crawler:")
+_NAMED_ERROR = ("usage:", "refused:", "locked:", "error:", "crawler:", "crawler eval")
 
 
 def _header_secrets(raw: str) -> list[str]:
@@ -68,14 +75,36 @@ def unprefixed(line: str) -> str:
     return _LOG_PREFIX.sub("", line, count=1)
 
 
-def progress(line: str) -> tuple[int, int | None] | None:
-    """``(done, total)`` from an ``<phase> n of N`` line; done never passes total."""
-    match = _PROGRESS.match(unprefixed(line))
+@dataclass
+class Progress:
+    """How far a command is, over all the work it does side by side."""
+
+    phase: str = ""
+    parts: dict[str, tuple[int, int | None]] = field(default_factory=dict)
+
+    def read(self, line: str) -> tuple[int, int | None] | None:
+        """``(done, total)`` after an ``<phase> n of N`` line; done never passes it."""
+        match = _PROGRESS.match(unprefixed(line))
+        if not match:
+            return None
+        phase, part = match[1], match[2] or ""
+        done, total = int(match[3]), None if match[4] == "?" else int(match[4])
+        if total is not None and done > total:
+            return None
+        if phase != self.phase:
+            self.phase, self.parts = phase, {}
+        self.parts[part] = (done, total)
+        totals = [known for _, known in self.parts.values() if known is not None]
+        whole = sum(totals) if len(totals) == len(self.parts) else None
+        return sum(so_far for so_far, _ in self.parts.values()), whole
+
+
+def cost(line: str) -> tuple[int, int] | None:
+    """Micro-dollars ``(spent, reserved)`` from a paid command's ``cost:`` line."""
+    match = _COST.match(unprefixed(line))
     if not match:
         return None
-    done = int(match[1])
-    total = None if match[2] == "?" else int(match[2])
-    return None if total is not None and done > total else (done, total)
+    return round(float(match[1]) * MICRO), round(float(match[2]) * MICRO)
 
 
 def summary_line(lines: Sequence[str], prefix: str) -> str:

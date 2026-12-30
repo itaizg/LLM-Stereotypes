@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from orchestration.console import kinds, output, policy
+from orchestration.console.judge import JudgeError
+from orchestration.console.paid import BadPlan, JudgeRuns, Refused
 from orchestration.console.process import Clock, Launcher, Running, stamp
 from orchestration.console.store import Run, Step, Store, StoreError
 
@@ -20,16 +22,13 @@ HEARTBEAT_S = 30.0
 KEPT_LINES = 10_000
 
 
-class Refused(Exception):
-    """A start that must not happen; its message is shown to the maintainer."""
-
-
 @dataclass
 class _Output:
     out: deque[str] = field(default_factory=lambda: deque(maxlen=KEPT_LINES))
     err: deque[str] = field(default_factory=lambda: deque(maxlen=KEPT_LINES))
     # Collected as they arrive: the bounded lines above may drop the first ones.
     pending: list[str] = field(default_factory=list)
+    progress: output.Progress = field(default_factory=output.Progress)
 
 
 class Engine:
@@ -40,15 +39,21 @@ class Engine:
         clock: Clock,
         home: Path,
         exams: Callable[[], tuple[str, ...]],
+        judges: JudgeRuns,
     ) -> None:
         self._store = store
         self._launcher = launcher
         self._clock = clock
         self._home = home
         self._exams = exams
+        self._judges = judges
         self._wake = threading.Event()
         self._stopping = threading.Event()
         self._running: Running | None = None
+        # The run the maintainer stopped; its command ends within one poll.
+        self._cancelled: int | None = None
+        # Held to accept a stop and to write a run's end: one of them comes first.
+        self._ending = threading.Lock()
         self._busy = False
         self.paused: str | None = None
         self.history_error: str | None = None
@@ -121,18 +126,25 @@ class Engine:
             raise Refused(f"not in the catalog: {', '.join(unknown)[:200]}")
         return tuple(exam for exam in known if exam in exams)
 
-    def cancel_queued(self, run_id: int) -> bool:
-        return self._end_queued(run_id, "cancelled")
+    def wake(self) -> None:
+        """A run was queued or put back by somebody else."""
+        self._wake.set()
+
+    def cancel(self, run_id: int) -> bool:
+        """Remove a waiting run, or stop the active one (FR-017)."""
+        if self._end_queued(run_id, "cancelled"):
+            return True
+        with self._ending:
+            run = self._store.run(run_id)
+            if run is None or run.state != "running":
+                return False
+            self._cancelled = run_id
+        log.info("run %d: stopping, as asked", run_id)
+        return True
 
     def _end_queued(self, run_id: int, state: str, reason: str = "") -> bool:
         """End a run that never started, and its steps with it."""
-        ended = self._store.set_run_state(
-            run_id, "queued", state, at=self._now(), reason=reason
-        )
-        if ended:
-            for step in self._store.steps(run_id):
-                self._store.set_step_state(step.id, "waiting", "not_run")
-        return ended
+        return self._store.end_queued(run_id, state, at=self._now(), reason=reason)
 
     def continue_queue(self) -> None:
         if self.orphan_pid() is not None:
@@ -175,6 +187,7 @@ class Engine:
         if not queued:
             return False
         run = queued[0]
+        self._cancelled = None  # it may be an earlier stop of the same, resumed run
         if reason := self._recheck(run):
             self._end_queued(run.id, "failed", reason)
             log.warning("run %d not started: %s", run.id, reason)
@@ -209,6 +222,11 @@ class Engine:
             self._pause(error)
 
     def _recheck(self, run: Run) -> str:
+        if run.kind == kinds.JUDGES:
+            try:
+                return self._judges.recheck(run)
+            except (JudgeError, BadPlan) as error:
+                return f"the plan could not be checked again: {error}"
         if not run.exams:
             return ""
         try:
@@ -218,27 +236,45 @@ class Engine:
         return f"no longer in the catalog: {', '.join(gone)}" if gone else ""
 
     def _execute(self, run: Run) -> None:
-        steps = self._store.steps(run.id)
+        steps = [s for s in self._store.steps(run.id) if s.state == "waiting"]
         log.info("run %d: starting, %d steps to do", run.id, len(steps))
-        failed: set[str | None] = set()
+        failed: dict[str | None, str] = {}
         for number, step in enumerate(steps, start=1):
             # Paused here means output could not be recorded: run nothing more.
-            if self._stopping.is_set() or self.paused:
+            if self._stopping.is_set() or self.paused or self._is_cancelled(run.id):
                 break
-            if step.exam in failed:
+            if step.exam in failed and not self._still_runs(step, failed[step.exam]):
                 self._store.set_step_state(step.id, "waiting", "not_run")
             elif self._store.set_step_state(step.id, "waiting", "running"):
                 label = f"run {run.id}: step {number} of {len(steps)} {step.name}"
                 if self._step(step, f"{label} {step.exam or ''}".rstrip()) == "failed":
-                    failed.add(step.exam)
+                    failed.setdefault(step.exam, step.name)
         self._finish(run)
 
+    def _is_cancelled(self, run_id: int) -> bool:
+        return self._cancelled == run_id
+
+    def _still_runs(self, step: Step, failed: str) -> bool:
+        """Failed judges leave a log and a cost worth keeping too (FR-044)."""
+        after_judges = step.name == "copy" and failed == kinds.JUDGES
+        return after_judges and self._judges.has_files(step.run_id)
+
+    def _command(self, step: Step) -> list[str]:
+        if step.name in kinds.JUDGE_STEPS:
+            return self._judges.command(step.run_id, step.name)
+        return kinds.command(step.name, step.exam)
+
     def _finish(self, run: Run) -> None:
-        for step in self._store.steps(run.id):
-            self._store.set_step_state(step.id, "waiting", "not_run")
-        states = [step.state for step in self._store.steps(run.id)]
-        state = policy.run_state(states, interrupted=self._stopping.is_set())
-        self._store.set_run_state(run.id, "running", state, at=self._now())
+        with self._ending:
+            for step in self._store.steps(run.id):
+                self._store.set_step_state(step.id, "waiting", "not_run")
+            states = [step.state for step in self._store.steps(run.id)]
+            state = policy.run_state(
+                states,
+                cancelled=self._is_cancelled(run.id),
+                interrupted=self._stopping.is_set(),
+            )
+            self._store.set_run_state(run.id, "running", state, at=self._now())
         log.info(
             "run %d: finished %s; %d of %d steps failed",
             run.id,
@@ -258,57 +294,75 @@ class Engine:
             (lines.out if stream == "out" else lines.err).append(line)
             if stream == "out":
                 lines.pending += output.pending_ids([line])
-            if stream == "err" and (found := output.progress(line)):
+            if stream == "err" and (found := lines.progress.read(line)):
                 self._store.set_progress(attempt_id, *found)
+            if step.name == kinds.JUDGES and (cost := output.cost(line)):
+                self._store.set_actual(step.run_id, *cost)
 
         process = self._launcher.start(
-            kinds.command(step.name, step.exam), self._home / log_file, on_line
+            self._command(step), self._home / log_file, on_line
         )
         self._running = process
         try:
             self._store.set_attempt_pid(attempt_id, process.pid)
-            code = self._wait(process, label)
+            code, ended_by = self._wait(process, step, label)
         finally:
             if process.wait(0) is None:
                 process.stop()
             self._running = None
-        return self._record(step, attempt_id, label, code, lines, process.log_error)
+        if process.log_error:
+            self._pause(process.log_error)
+            self._cut_off(step, attempt_id, label, "finished", process.log_error)
+            return "failed"
+        if code is None:
+            why = ""
+            if ended_by == "timed_out":
+                why = f"stopped after {kinds.limit_s(step.name) / 60:.0f} minutes"
+            return self._cut_off(step, attempt_id, label, ended_by, why)
+        return self._record(step, attempt_id, label, code, lines)
 
-    def _wait(self, process: Running, label: str) -> int | None:
-        """The exit code; ``None`` when the console had to stop the command."""
+    def _wait(self, process: Running, step: Step, label: str) -> tuple[int | None, str]:
+        """The exit code and how it ended; no code when the console stopped it."""
         began = beat = self._clock.monotonic()
         while (code := process.wait(POLL_S)) is None:
+            ended_by = ""
             if self._stopping.is_set() or process.log_error:
+                ended_by = "interrupted"
+            elif self._is_cancelled(step.run_id):
+                ended_by = "cancelled"
+            elif self._clock.monotonic() - began >= kinds.limit_s(step.name):
+                ended_by = "timed_out"
+            if ended_by:
                 process.stop()
-                return None
+                return None, ended_by
             if self._clock.monotonic() - beat >= HEARTBEAT_S:
                 beat = self._clock.monotonic()
                 log.info(
                     "still working: %s, %.0fs since the start", label, beat - began
                 )
-        return code
+        return code, "finished"
+
+    def _cut_off(
+        self, step: Step, attempt_id: int, label: str, ended_by: str, why: str
+    ) -> str:
+        """Record a step that the console stopped."""
+        stopped = ended_by in ("cancelled", "interrupted")
+        state = ended_by if stopped else "failed"
+        self._store.finish_attempt(attempt_id, ended_by, at=self._now(), headline=why)
+        self._store.set_step_state(step.id, "running", state)
+        log.warning("%s: %s %s", label, state, why)
+        return state
 
     def _record(
         self,
         step: Step,
         attempt_id: int,
         label: str,
-        code: int | None,
+        code: int,
         lines: _Output,
-        log_error: str | None,
     ) -> str:
-        if log_error:
-            self._pause(log_error)
-        if code is None or log_error:
-            state = "failed" if log_error else "interrupted"
-            ended_by = "finished" if log_error else "interrupted"
-            self._store.finish_attempt(
-                attempt_id, ended_by, at=self._now(), headline=log_error or ""
-            )
-            self._store.set_step_state(step.id, "running", state)
-            log.warning("%s: %s", label, state)
-            return state
-        summary = output.summary_line(list(lines.out), step.name)
+        prefix = kinds.summary_prefix(step.name)
+        summary = output.summary_line(list(lines.out), prefix)
         state = policy.step_state(step.name, code, summary)
         facts = {"pending": lines.pending} if step.name == "candidates" else None
         headline = output.headline(list(lines.err)) if state == "failed" else ""
