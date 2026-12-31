@@ -384,6 +384,43 @@ class TestImport:
             first["decision_id"],
         )
 
+    def test_import_accepts_a_new_edition_and_says_so(
+        self, db: ProbeStore, dataset: DatasetBuilder
+    ) -> None:
+        seed(db, OFFICIAL_URL)
+        decision = group((OFFICIAL_URL, 1, "official"), edition_id="sat-2027-main")
+        summary = do_import(db, dataset, decision)
+        assert summary.approved == 1
+        assert summary.lines[0] == f"{decision['decision_id']} approved"
+        assert "sat-2027-main is a new edition" in summary.lines[1]
+        state = replay_ledger(read_ledger(dataset.ledger_path))
+        source = state.sources[source_id_for(OFFICIAL_URL)]
+        assert (source.decision, source.edition_id) == ("approved", "sat-2027-main")
+
+    def test_import_says_nothing_about_a_catalogued_edition(
+        self, db: ProbeStore, dataset: DatasetBuilder
+    ) -> None:
+        seed(db, OFFICIAL_URL)
+        summary = do_import(db, dataset, group((OFFICIAL_URL, 1, "official")))
+        assert len(summary.lines) == 1
+
+    @pytest.mark.parametrize(
+        "edition", ["enem-2024-main", "sat 2027", "sat-2027", "sat-2027-Main", "2027"]
+    )
+    def test_import_refuses_an_edition_that_is_not_of_the_exam(
+        self, db: ProbeStore, dataset: DatasetBuilder, edition: str
+    ) -> None:
+        """Recorded, it would never be fetched and nothing would say so."""
+        seed(db, OFFICIAL_URL)
+        before = dataset.ledger_path.read_bytes()
+        with pytest.raises(DecisionsError, match="sat-YEAR-SITTING"):
+            do_import(
+                db,
+                dataset,
+                group((OFFICIAL_URL, 1, "official"), edition_id=edition),
+            )
+        assert dataset.ledger_path.read_bytes() == before
+
     @pytest.mark.parametrize(
         "problem", ["failed", "superseded_hash", "no_key", "existing_new", "unknown"]
     )

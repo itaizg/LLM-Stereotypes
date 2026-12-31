@@ -27,6 +27,14 @@ Highest priority first.
   holds the sets. Do not add an exam-wide `answer_mode`: one exam can mix single- and
   multi-answer items, so the key's own label count decides.
 
+## Catalog code (specs 001 and 003)
+
+- [ ] **Editions of an exam whose key has a digit.** An approved crawler decision may add
+  an exam such as `sat2` (spec 003), and its files are fetched, but its editions cannot
+  enter the catalog: `_EDITION_ID` in `pipeline/manifests.py` and the `edition_id` check
+  in `pipeline/schema.sql` allow only letters and `_` before the year. Widening both needs
+  a schema migration. No such exam exists yet.
+
 ## Exam catalog gaps (spec 001)
 
 The 2026-11-19 acquisition run covered ENEM 2015–2025 and the Common Test 2024–2025. These

@@ -22,10 +22,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from pipeline.manifests import (
     REVIEW_ROLES,
+    YEARS,
     Catalog,
     LedgerState,
     append_events,
     catalog_view,
+    exam_of_edition,
+    in_catalog,
     read_ledger,
     replay_ledger,
     source_id_for,
@@ -333,6 +336,13 @@ def validate_against_store(db: Store, file: DecisionsFile, catalog: Catalog) -> 
             )
         if not decision.exam.new and not known:
             raise DecisionsError(f"{where}: unknown exam {key}; mark it new to add it")
+        # Otherwise the approval would be recorded and its file never fetched.
+        if exam_of_edition(catalog, decision.edition_id or "") != key:
+            raise DecisionsError(
+                f"{where}: edition {decision.edition_id} is not one of {key}; "
+                f"a new edition is written {key}-YEAR-SITTING, in small letters, "
+                "digits and hyphens"
+            )
         if decision.exam.new:
             keyed = any(
                 rows[m.proposal_id].labels.get("key_status")
@@ -626,6 +636,14 @@ def full_file_sweep(db: Store, ledger: Path, at: str) -> int:
     return count
 
 
+def new_edition_note(edition_id: str) -> str:
+    return (
+        f"note: {edition_id} is a new edition; its files can be fetched, and it needs "
+        "an entry in pipeline/catalog.yaml, which covers "
+        f"{YEARS[0]}-{YEARS[-1]}, before questions can be extracted"
+    )
+
+
 def import_decisions(
     db: Store,
     ledger: Path,
@@ -642,6 +660,9 @@ def import_decisions(
     for decision in file.decisions if file is not None else ():
         outcome = import_one(db, ledger, catalog, decision, at)
         summary.lines.append(f"{decision.decision_id} {outcome}")
+        edition = decision.edition_id if decision.decision == "approve" else None
+        if edition and outcome != "stale" and not in_catalog(catalog, edition):
+            summary.lines.append(f"{decision.decision_id} {new_edition_note(edition)}")
         if outcome == "approved":
             summary.approved += 1
         elif outcome == "rejected":

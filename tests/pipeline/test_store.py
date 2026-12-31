@@ -659,6 +659,32 @@ class TestAcquisitionCli:
         )
         assert run_cli(dataset, "review", source, *extra) == cli.EXIT_USAGE
 
+    def test_review_accepts_a_new_edition_of_a_known_exam_only(
+        self,
+        cli_env: ProbeStore,
+        dataset: DatasetBuilder,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        source = dataset.add_source(
+            "https://sat.exams.test/c.pdf", SAT_EDITION, "paper", approve=False
+        )
+        args = ("review", source, "--approve", "--role", "paper", "--edition")
+        before = dataset.ledger_path.read_bytes()
+        assert run_cli(dataset, *args, "nosuchexam-2024-main") == cli.EXIT_USAGE
+        assert dataset.ledger_path.read_bytes() == before
+        assert run_cli(dataset, *args, "sat-2027-main") == cli.EXIT_OK
+        assert "sat-2027-main is a new edition" in capsys.readouterr().out
+
+    def test_a_rejection_does_not_need_a_readable_catalog(
+        self, cli_env: ProbeStore, dataset: DatasetBuilder
+    ) -> None:
+        source = dataset.add_source(
+            "https://sat.exams.test/c.pdf", SAT_EDITION, "paper", approve=False
+        )
+        args = ["review", source, "--reject", "--reason", "not an exam"]
+        args += ["--catalog", str(dataset.root / "missing.yaml")]
+        assert cli.main([*args, "--ledger", str(dataset.ledger_path)]) == cli.EXIT_OK
+
     def test_review_of_an_unknown_candidate_is_a_usage_error(
         self, cli_env: ProbeStore, dataset: DatasetBuilder
     ) -> None:

@@ -180,6 +180,28 @@ class Catalog:
     editions: tuple[Edition, ...]
 
 
+_EXAM_IN_EDITION_ID = re.compile(r"([a-z][a-z0-9_]*)-[0-9]{4}-[a-z0-9-]+")
+
+
+def exam_of_edition(catalog: Catalog, edition_id: str) -> str | None:
+    """The exam an edition belongs to, also before ``catalog.yaml`` describes it.
+
+    An edition's facts (release date, evidence) take a person to find, and a source
+    approved for it should not wait for them. Its id already names its exam
+    (``{exam}-{year}-{sitting}``), which is all that fetching needs. The exam itself
+    may be missing from ``catalog``: a decision can add both at once.
+    """
+    for edition in catalog.editions:
+        if edition.edition_id == edition_id:
+            return edition.exam_id
+    match = _EXAM_IN_EDITION_ID.fullmatch(edition_id)
+    return match[1] if match else None
+
+
+def in_catalog(catalog: Catalog, edition_id: str) -> bool:
+    return any(e.edition_id == edition_id for e in catalog.editions)
+
+
 def _parse_config(
     raw: Mapping[str, object], base: ParseConfig | None, where: str
 ) -> ParseConfig:

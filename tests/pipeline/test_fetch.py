@@ -303,6 +303,23 @@ class TestFetch:
         assert blob_store.get(sha(b"%PDF synthetic")) == b"%PDF synthetic"
         assert summary.fetched == 1
 
+    @pytest.mark.parametrize("exam", [None, "sat"])
+    def test_a_source_approved_for_a_new_edition_is_stored(
+        self,
+        dataset: DatasetBuilder,
+        web: Web,
+        blob_store: LocalBlobStore,
+        clock: FakeClock,
+        exam: str | None,
+    ) -> None:
+        """The catalog has no such edition yet; the approval alone is enough."""
+        url = f"https://{HOST}/new.pdf"
+        dataset.add_source(url, "sat-2027-main", "paper")
+        web.add(url, b"%PDF new edition")
+        dataset.save()
+        assert run_fetch(dataset, web, blob_store, clock, exam=exam).fetched == 1
+        assert blob_store.exists(sha(b"%PDF new edition"))
+
     def test_unapproved_and_rejected_candidates_are_never_requested(
         self,
         dataset: DatasetBuilder,
