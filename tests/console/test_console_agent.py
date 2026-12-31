@@ -11,7 +11,7 @@ from console_client import ask as get
 from console_client import assert_guarded, post
 from console_fakes import AGENT_PLAN, FakeAsk, FakeClock, FakeLauncher, Script
 
-from orchestration.console import kinds, output, views
+from orchestration.console import output, views
 from orchestration.console.agent_runs import AgentRuns, results_folder
 from orchestration.console.engine import Engine
 from orchestration.console.paid import Asked, NeedsApproval, Refused, to_micro
@@ -302,13 +302,22 @@ def test_an_agent_that_takes_too_long_is_stopped_and_its_files_are_copied(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     says(launcher, COST.format("0.1", "0.2"), hang=True)
-    hours = itertools.count(step=3600)
-    monkeypatch.setattr(clock, "monotonic", lambda: next(hours))
+    minutes = itertools.count(step=60)
+    monkeypatch.setattr(clock, "monotonic", lambda: next(minutes))
+    make, started = launcher.on_start, []
+    assert make
+
+    def start(argv: tuple[str, ...]) -> None:
+        make(argv)
+        started.append(clock.monotonic())
+
+    launcher.on_start = start
     agents.start(OPTIONS, asked(), "x")
 
     engine.run_next()
 
-    assert kinds.limit_s("agent") == 3 * 3600
+    _, agent, copy = started
+    assert 3 * 3600 <= copy - agent < 3 * 3600 + 600
     assert states(home) == ["succeeded", "failed", "succeeded"]
 
 

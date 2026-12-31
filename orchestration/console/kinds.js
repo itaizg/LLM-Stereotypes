@@ -37,6 +37,7 @@ const AGENT = {
   ready: () => Boolean($("config").value),
   row: (run) => run.options.config,
   about: (run) => run.options.config,
+  traced: true,
   resuming: "The agent has not started, so nothing was spent. This covers the whole run.",
   ended: "An agent run cannot continue where it ended. Start a new one instead.",
   offer() {},
@@ -54,8 +55,12 @@ function webAddress(text) {
   return address && ["http:", "https:"].includes(address.protocol) ? address.href : null;
 }
 
+const isOver = (run) => !["queued", "running"].includes(run.state);
+
 function showTrace(run) {
-  const trace = run.trace || {}, address = webAddress(trace.url);
+  const paid = PAID[run.kind], unsaid = paid && paid.traced && isOver(run) && !run.trace;
+  const trace = unsaid ? { note: "the agent ended before it said where its trace is" } : run.trace || {};
+  const address = webAddress(trace.url);
   $("trace").hidden = !address;
   if (address) $("trace").href = address;
   $("trace-note").hidden = !trace.note;
