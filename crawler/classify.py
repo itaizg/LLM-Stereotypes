@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from crawler.config import ModelSpec
 from crawler.contracts import PageType, SiteType, Topic, redact_url
 from crawler.guard import sanitise_for_model
+from crawler.model_call import most_tokens
 from crawler.runstate import Classification
 
 CLASSIFIER_TEXT_MAX = 4_000
@@ -83,8 +84,8 @@ def prompt_for(title: str, url: str, text: str) -> str:
 
 
 def estimate_input_tokens(title: str, url: str, text: str) -> int:
-    """A deliberately high estimate (two characters per token) for the reservation."""
-    return (len(SYSTEM) + len(prompt_for(title, url, text))) // 2 + 200
+    """A deliberately high estimate for the reservation."""
+    return most_tokens(SYSTEM + prompt_for(title, url, text)) + 200
 
 
 def parse_labels(raw: Any, input_tokens: int, output_tokens: int) -> Classification:

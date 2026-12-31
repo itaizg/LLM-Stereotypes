@@ -105,10 +105,13 @@ def test_no_line_holds_a_secret_or_an_address(lines: list[str]) -> None:
 def test_a_step_that_the_fallback_answered_is_counted() -> None:
     class Second:
         async def ainvoke(self, input: list[BaseMessage]) -> BaseMessage:
-            named = {"model_name": "claude-opus-5"}
+            part = {"input_tokens": 1_000, "output_tokens": 100}
+            tried = [{"model": "claude-opus-5-5", **part, "output_tokens": 0}]
+            tried.append({"model": "claude-opus-5", **part})
+            named = {"model_name": "claude-opus-5", "usage": {"iterations": tried}}
             return AIMessage("done", usage_metadata=USAGE, response_metadata=named)
 
     state = make_state()
     run_lines(state, Second(), io.StringIO())
     assert state.fallback_steps == 1
-    assert state.cost_usd == pytest.approx(0.0075)
+    assert state.cost_usd == pytest.approx(0.004 + 0.0075)

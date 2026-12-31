@@ -312,9 +312,14 @@ def test_an_unknown_language_is_flagged_not_failed(web: ReplayWeb) -> None:
     )
 
 
-def test_the_classifier_is_skipped_over_its_cost_cap(web: ReplayWeb) -> None:
+@pytest.mark.parametrize("requests", [0.01, 2])
+def test_the_classifier_is_skipped_over_its_cost_cap(
+    web: ReplayWeb, requests: float
+) -> None:
+    """The cap must hold three requests: each retry can cost as much as the first."""
     web.add(URL, html("Choose the best answer.\n" + ITEMS))
-    state = make_state(classifier_max_cost_usd=0.000001)
+    one = make_state().config.classifier_model.worst_case_usd(0)
+    state = make_state(classifier_max_cost_usd=requests * one)
     passed_probe(state)
     classifier = FakeClassifier()
     result = sample(web, state, classifier=classifier)

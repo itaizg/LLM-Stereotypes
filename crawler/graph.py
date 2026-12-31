@@ -79,7 +79,7 @@ from crawler.contracts import (
     domain_of,
     redact_url,
 )
-from crawler.model_call import Charge, charge_of, longest_s, pay
+from crawler.model_call import Charge, charge_of, longest_s, most_tokens, pay
 from crawler.runstate import RunState, Services
 from pipeline.progress import HEARTBEAT_S, Progress
 
@@ -256,6 +256,13 @@ def _estimate_tokens(messages: Sequence[BaseMessage], tools: dict[str, Tool]) ->
     return chars // 3 + 500
 
 
+def _most_input_tokens(messages: Sequence[BaseMessage], tools: dict[str, Tool]) -> int:
+    """For the reservation, where too low would cost money the run does not have."""
+    texts = [str(m.content) for m in messages]
+    texts += [json.dumps(t.spec()) for t in tools.values()]
+    return sum(map(most_tokens, texts)) + 500
+
+
 def _problem(reply: object) -> str:
     """Why a reply cannot be used, as a code for the trace; empty when it can."""
     if not isinstance(reply, AIMessage):
@@ -300,7 +307,7 @@ class Crawler:
             return {**graph, "pending": None, "done": True}
         model_spec = state.config.agent_model
         worst = model_spec.worst_case_usd(
-            _estimate_tokens(graph["messages"], self.tools)
+            _most_input_tokens(graph["messages"], self.tools)
         )
         if not await state.reserve_cost(worst):
             return {**graph, "pending": None, "done": True}

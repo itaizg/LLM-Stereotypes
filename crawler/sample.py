@@ -81,7 +81,7 @@ from crawler.guard import (
 )
 from crawler.keyfiles import remember_key_file
 from crawler.lexicon import Lexicon, normalise
-from crawler.model_call import pay
+from crawler.model_call import MOST_ATTEMPTS, pay
 from crawler.netsafe import Refused, SafeResponse
 from crawler.probe import RobotsCache
 from crawler.proposals import write_proposal
@@ -598,7 +598,8 @@ async def _classify(
 ) -> tuple[Classification | None, float]:
     model = state.config.classifier_model
     worst = model.worst_case_usd(estimate_input_tokens(title, url, text))
-    if worst > state.config.classifier_max_cost_usd:
+    # The cap covers one classification, with every retry charged in full.
+    if MOST_ATTEMPTS * worst > state.config.classifier_max_cost_usd:
         return None, 0.0
     if not await state.reserve_cost(worst):
         return None, 0.0

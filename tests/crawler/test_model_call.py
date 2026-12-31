@@ -26,7 +26,7 @@ from crawler.config import (
 )
 from crawler.contracts import StopLimit
 from crawler.graph import chat_model
-from crawler.model_call import NoBudget, charge_of, longest_s, pay
+from crawler.model_call import NoBudget, charge_of, longest_s, most_tokens, pay
 
 WORST = 0.5
 REQUEST = httpx2.Request("POST", "https://api.test/v1/messages")
@@ -85,7 +85,8 @@ def paid(call: Call, cap: float = 10.0) -> Any:
         ([http_error(429, retry_after="12")], [12], 0.1),
         ([http_error(429, retry_after="1")], [5], 0.1),
         ([http_error(503, retry_after="60")], [60], 0.1),
-        ([http_error(429, retry_after="Wed, 21 Oct 2026 07:28:00 GMT")], [5], 0.1),
+        ([http_error(429, retry_after="Wed, 21 Oct 2020 07:28:00 GMT")], [5], 0.1),
+        ([http_error(429, retry_after="soon")], [5], 0.1),
     ],
 )
 def test_a_passing_problem_is_retried_and_each_attempt_is_charged(
@@ -104,6 +105,7 @@ def test_a_passing_problem_is_retried_and_each_attempt_is_charged(
         ([http_error(400)], 1, 0),
         ([http_error(401)], 1, 0),
         ([http_error(429, retry_after="61")], 1, 0),
+        ([http_error(429, retry_after="Fri, 01 Jan 2100 00:00:00 GMT")], 1, 0),
         ([http_error(500)] * 3, 3, 0),
         ([TIMEOUT] * 3, 3, 3 * WORST),
         ([http_error(200)], 1, WORST),  # answered, but not readable
@@ -184,6 +186,7 @@ def test_every_attempt_is_charged_at_its_own_models_price(
         (reply("claude-other"), False),
         (reply(FIRST, part(FIRST, 1, 1), part("claude-other", 1, 1)), False),
         (AIMessage("no usage at all"), True),
+        (reply(SECOND), True),  # nothing about the attempt that was declined
         (reply(FIRST, {"model": FIRST}), True),
     ],
 )
@@ -205,6 +208,23 @@ def test_the_worst_case_holds_both_models_and_the_classifier_has_only_one() -> N
     both = {**DEFAULT_CLASSIFIER_MODEL.model_dump(), "fallback": second.model_dump()}
     with pytest.raises(ValidationError, match="no fallback"):
         make_state(classifier_model=both)
+
+
+def test_an_answer_above_its_reservation_ends_the_spending() -> None:
+    async def go() -> None:
+        state = make_state(budget={"max_cost_usd": 1.0})
+        call = Call([])
+        assert await state.reserve_cost(WORST)
+        await pay(state, WORST, call, lambda _: 1.1, sleep=call.sleep)
+        assert state.cost_usd == pytest.approx(1.1)
+        assert not await state.reserve_cost(0.000001)
+
+    asyncio.run(go())
+
+
+def test_text_that_is_not_ascii_is_counted_as_more_tokens() -> None:
+    assert most_tokens("exam" * 100) == 200
+    assert most_tokens("高考数学") == 8
 
 
 # --- the real clients, against a stand-in for the provider ----------------------------

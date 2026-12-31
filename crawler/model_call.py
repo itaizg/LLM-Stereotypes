@@ -14,12 +14,15 @@ import asyncio
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 from crawler.config import ModelSpec
 from crawler.runstate import RunState
 
 RETRY_WAITS_S = (5.0, 20.0)
+MOST_ATTEMPTS = len(RETRY_WAITS_S) + 1
 LONGEST_RETRY_AFTER_S = 60.0
 
 Sleep = Callable[[float], Awaitable[None]]
@@ -47,10 +50,20 @@ class NoBudget(Exception):
     """A retry did not fit in what is left; the run is stopping at its cost limit."""
 
 
+def most_tokens(text: str) -> int:
+    """A deliberately high count, so that a reservation is not below the real cost.
+
+    Two characters per token for ASCII, and two tokens for any other character: much of
+    what the agent reads is Chinese, Japanese or Hebrew. It is still an estimate. If an
+    answer costs more, the run is charged for it and nothing more is sent past the cap.
+    """
+    other = sum(not char.isascii() for char in text)
+    return (len(text) - other) // 2 + 2 * other
+
+
 def longest_s(timeout_s: float) -> float:
     """The longest a call and all its retries can take."""
-    tries = len(RETRY_WAITS_S) + 1
-    return tries * timeout_s + len(RETRY_WAITS_S) * LONGEST_RETRY_AFTER_S
+    return MOST_ATTEMPTS * timeout_s + len(RETRY_WAITS_S) * LONGEST_RETRY_AFTER_S
 
 
 def _status(error: BaseException) -> int | None:
@@ -80,9 +93,15 @@ def _wait_s(error: Exception, tried: int) -> float | None:
 
 def _retry_after_s(error: Exception) -> float:
     headers = getattr(getattr(error, "response", None), "headers", None) or {}
+    value = str(headers.get("retry-after", 0))
     try:
-        return max(0.0, float(headers.get("retry-after", 0)))
-    except ValueError:  # the header may hold a date; the usual wait is used then
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:  # the header may hold a date instead
+        until = parsedate_to_datetime(value)
+        return max(0.0, (until - datetime.now(UTC)).total_seconds())
+    except (ValueError, TypeError):  # neither, or a date without a time zone
         return 0.0
 
 
@@ -155,7 +174,8 @@ def charge_of(spec: ModelSpec, reply: object, worst_usd: float) -> Charge:
     """What a reply cost, each attempt at its own model's price.
 
     Every attempt counts, also a declined one that may not be billed. Without usage,
-    or with a model that is not in the plan, it is the whole reservation.
+    without the declined attempt's part of it, or with a model that is not in the
+    plan, it is the whole reservation.
     """
     metadata = getattr(reply, "response_metadata", None) or {}
     answered = str(metadata.get("model_name") or spec.model)
@@ -167,6 +187,10 @@ def charge_of(spec: ModelSpec, reply: object, worst_usd: float) -> Charge:
     except (KeyError, TypeError, ValueError):
         return Charge(worst_usd, answered, sent, written)
     if not found and totals:
+        if not _is(answered, spec.model):
+            # A fallback answered, so a declined attempt is missing from the usage.
+            planned = spec.fallback is not None and _is(answered, spec.fallback.model)
+            return Charge(worst_usd, answered, sent, written, planned)
         found = [Attempt(answered, sent, written)]
     prices = [spec, *([spec.fallback] if spec.fallback else [])]
     cost = 0.0
