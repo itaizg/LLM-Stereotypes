@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import signal
 import subprocess
 import sys
@@ -13,6 +14,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--line", action="append", default=[])
     parser.add_argument("--err", action="append", default=[])
+    parser.add_argument("--env", action="append", default=[])
     parser.add_argument("--raw-bytes", type=int, default=0)
     parser.add_argument("--sleep", type=float, default=0.0)
     parser.add_argument("--child", action="store_true")
@@ -26,6 +28,8 @@ def main() -> int:
         print(f"child={child.pid}", flush=True)
     for line in args.line:
         print(line, flush=True)
+    for name in args.env:
+        print(f"{name}={os.environ.get(name)}", flush=True)
     for line in args.err:
         print(line, file=sys.stderr, flush=True)
     if args.raw_bytes:
