@@ -81,6 +81,7 @@ from crawler.guard import (
 )
 from crawler.keyfiles import remember_key_file
 from crawler.lexicon import Lexicon, normalise
+from crawler.model_call import pay
 from crawler.netsafe import Refused, SafeResponse
 from crawler.probe import RobotsCache
 from crawler.proposals import write_proposal
@@ -602,15 +603,27 @@ async def _classify(
     if not await state.reserve_cost(worst):
         return None, 0.0
     tracing = services.tracing
+
+    def charge(labels: Classification) -> float:
+        # No usage means it is not known, never that it was free.
+        used = labels.input_tokens + labels.output_tokens
+        return (
+            model.cost_usd(labels.input_tokens, labels.output_tokens) if used else worst
+        )
+
     with tracing.span("llm.classify") as span:
         try:
-            labels = await services.classifier.classify(title, url, text)
+            labels = await pay(
+                state,
+                worst,
+                lambda: services.classifier.classify(title, url, text),
+                charge,
+                sleep=services.sleep,
+            )
         except Exception as error:
-            await state.settle_cost(worst, worst)
             tracing.mark_failed(span, type(error).__name__)
             raise
-        cost = model.cost_usd(labels.input_tokens, labels.output_tokens)
-        await state.settle_cost(worst, cost)
+        cost = charge(labels)
         tracing.generation(
             span,
             model.model,

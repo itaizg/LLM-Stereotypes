@@ -394,6 +394,9 @@ class Tracing:
             clean = clean[:CONTENT_MAX_CHARS] + TRUNCATED
         return json.dumps(clean, ensure_ascii=False)
 
+    def link_line(self) -> str:
+        return self._status.line()
+
     def export_status(self) -> TraceExport:
         return self._status
 

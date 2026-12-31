@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from crawler.contracts import Provider, ReasonCode
 
@@ -146,13 +146,12 @@ class Budget(Settings):
     max_tool_calls_per_iteration: int = Field(default=20, ge=1)
 
 
-class ModelSpec(Settings):
+class PricedModel(Settings):
     """A Claude model and its prices. Prices are config, never hard-coded in logic."""
 
     model: str
     price_in_usd_per_mtok: float = Field(ge=0, json_schema_extra={"unit": "USD/Mtok"})
     price_out_usd_per_mtok: float = Field(ge=0, json_schema_extra={"unit": "USD/Mtok"})
-    max_output_tokens: int = Field(ge=1)
 
     def cost_usd(self, input_tokens: int, output_tokens: int) -> float:
         return (
@@ -160,9 +159,24 @@ class ModelSpec(Settings):
             + output_tokens * self.price_out_usd_per_mtok
         ) / 1_000_000
 
+
+class ModelSpec(PricedModel):
+    """A model the run calls, and the one it may fall back to (spec 008 FR-048).
+
+    The provider switches only when the first declines a request, and only to a model
+    named here, so every price a run can meet is in the plan a person approves.
+    """
+
+    max_output_tokens: int = Field(ge=1)
+    fallback: PricedModel | None = None
+
     def worst_case_usd(self, input_tokens: int) -> float:
-        """The most one call can cost: its input plus the full output allowance."""
-        return self.cost_usd(input_tokens, self.max_output_tokens)
+        """The most one call can cost: its input plus the full output allowance.
+
+        With a fallback both models can answer, and both can be billed.
+        """
+        models: list[PricedModel] = [self, *([self.fallback] if self.fallback else [])]
+        return sum(m.cost_usd(input_tokens, self.max_output_tokens) for m in models)
 
 
 # First-party API prices as of 2026-11 (USD per million tokens). They are config: the
@@ -173,6 +187,10 @@ DEFAULT_AGENT_MODEL = ModelSpec(
     price_in_usd_per_mtok=4.0,
     price_out_usd_per_mtok=20.0,
     max_output_tokens=4_096,
+    # Permitted for Opus 5.5, and it costs more: $5 / $25 (price page, 2026-12-27).
+    fallback=PricedModel(
+        model="claude-opus-5", price_in_usd_per_mtok=5.0, price_out_usd_per_mtok=25.0
+    ),
 )
 # The classifier sees at most a few thousand tokens, well under Haiku 5.5's 100K-token
 # price step ($0.50 / $2.50 beyond it).
@@ -200,6 +218,14 @@ class RunConfig(Settings):
     gaps: tuple[str, ...] = ()
     approved_by: str | None = None
     approved_at: datetime | None = None
+
+    @field_validator("classifier_model")
+    @classmethod
+    def _one_classifier(cls, model: ModelSpec) -> ModelSpec:
+        """Its labels are compared between runs, so one model gives all of them."""
+        if model.fallback is not None:
+            raise ValueError("the classifier has no fallback model")
+        return model
 
 
 def new_run_id(now: datetime | None = None, token: str | None = None) -> str:

@@ -21,6 +21,7 @@ from crawler.guard import sanitise_for_model
 from crawler.runstate import Classification
 
 CLASSIFIER_TEXT_MAX = 4_000
+CLASSIFIER_TIMEOUT_S = 30.0
 
 SYSTEM = (
     "You label web pages and PDFs for a research dataset of exam questions. The user "
@@ -116,7 +117,8 @@ class ClaudeClassifier:
             max_tokens_to_sample=model.max_output_tokens,
             api_key=api_key,
             effort="low",
-            timeout=30,
+            timeout=CLASSIFIER_TIMEOUT_S,
+            max_retries=0,  # retried, and paid for, by model_call.pay
             stop=None,
         )
         self._runnable = chat.with_structured_output(_Labels, include_raw=True)
