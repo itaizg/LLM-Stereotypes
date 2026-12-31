@@ -14,7 +14,7 @@ recorded in the ledger, not raised.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -36,6 +36,7 @@ from pipeline.manifests import (
     append_event,
     artifact_rows,
     catalog_view,
+    exam_of_edition,
     load_catalog,
     rate_limit_for,
     read_ledger,
@@ -551,18 +552,19 @@ class FetchSummary:
 def _fetch_exam(
     catalog: Catalog,
     source: SourceState,
-    edition_exam: Mapping[str, str],
     exam: str | None,
 ) -> str | None:
     """The exam a source is fetched for, or None if no rule allows fetching it.
 
-    An approved source belongs to its edition's exam. A pending one is fetched only
+    An approved source belongs to its edition's exam, whether or not the catalog has
+    that edition yet: the file is stored now and becomes an artifact of the edition
+    once ``catalog.yaml`` describes it. A pending one is fetched only
     when an exam's committed ``auto_fetch`` patterns cover it (FR-007 as amended);
     a rejected one never is.
     """
     if source.decision == "approved":
-        owner = edition_exam.get(source.edition_id or "")
-        return owner if owner is not None and exam in (None, owner) else None
+        owner = exam_of_edition(catalog, source.edition_id or "")
+        return owner if owner in catalog.exams and exam in (None, owner) else None
     if source.decision != "pending":
         return None
     return next(
@@ -604,15 +606,13 @@ async def fetch(
     its approval, spec 003 FR-021b) is skipped until a new decision is imported.
     """
     state = replay_ledger(read_ledger(ledger_path))
-    edition_exam = {e.edition_id: e.exam_id for e in catalog.editions}
     latest = {sid: s.fetches[-1] for sid, s in state.sources.items() if s.fetches}
     fetcher = Fetcher(client, clock, interval_for(catalog), hosts)
     unknown = [sid for sid in source_ids if sid not in state.sources]
     if unknown:
         raise ValueError(f"unknown candidate: {unknown[0]}")
     owners = {
-        sid: _fetch_exam(catalog, source, edition_exam, exam)
-        for sid, source in state.sources.items()
+        sid: _fetch_exam(catalog, source, exam) for sid, source in state.sources.items()
     }
     targets = sorted(source_ids) or sorted(sid for sid, o in owners.items() if o)
     fetched = unchanged = refused = errors = skipped = reopened = 0
@@ -625,7 +625,7 @@ async def fetch(
         if exam_id is None:
             # Outside the --exam filter is skipped; no rule at all is a refusal.
             allowed = source.decision == "approved" or _fetch_exam(
-                catalog, source, edition_exam, None
+                catalog, source, None
             )
             if not allowed:
                 refusal = Fetched("not_approved")

@@ -21,7 +21,7 @@ the model to build the page.
       "decision": "approve",                 // approve | reject
       "exam": {"key": "enem", "new": false}, // new: true creates the exam (FR-028)
       "new_exam": null,                      // when new: {"name": "...", "body": "...", "language": "pt"}
-      "edition_id": "enem_2024_d1_azul",
+      "edition_id": "enem-2024-d1-azul",
       "role": "paper",                       // REVIEW_ROLES, as `pipeline review`
       "published": null,                     // ISO date, required for key_erratum
       "reason": null,                        // required when decision = reject
@@ -42,6 +42,8 @@ the model to build the page.
   passed` and not `stale_superseded`: a hand-edited file cannot approve a failed
   proposal (FR-027). A new exam also needs a member whose `key_status` is `linked_file`
   or `inline`, because the `exams` table requires `publishes_keys`.
+  `edition_id` must belong to `exam.key`: an edition of that exam in `catalog.yaml`, or
+  a new one written `{exam}-{year}-{sitting}` (small letters, digits, hyphens).
 - **`reject`:** needs `reason`.
 - **Whole group:** the members must include every current member of the group: the
   run's `passed`, non-`stale_superseded` proposals with the same group key: the
@@ -93,9 +95,11 @@ import completes the decision, because every event kind has a dedupe key: the on
 [data-model.md](../data-model.md), plus (`proposal_id`, `revision`) for `candidate`.
 The store's catalog tables are reconciled from the ledger by `pipeline catalog`, as for
 other ledger-writing commands (`pipeline review`); the import itself updates only
-`crawler_proposals.review_state`. An approval names an `edition_id` that must exist in
-`catalog.yaml` by the time `pipeline catalog` runs, as with `pipeline review`, so for a
-new exam the maintainer authors its editions there.
+`crawler_proposals.review_state`. An approval may name an edition that
+`catalog.yaml` does not have yet, as with `pipeline review`. `pipeline fetch` stores its
+files, because the id names the exam. `pipeline catalog` refuses until the maintainer
+adds the edition there, with its release date and evidence, and only then do the files
+become its artifacts.
 
 ## Reopen sweep (FR-021b)
 
@@ -114,6 +118,8 @@ skips the source when a revision newer than the approved one exists, reporting
 `skipped_reopened`. So suspension takes effect as soon as the revision is committed. `pipeline import-decisions --reopen-only` runs the sweep with no file.
 `crawler run` prints how many sources it reopened and that command.
 
-The command prints one line per decision (`decision_id outcome`) and a summary. Exit
+The command prints one line per decision (`decision_id outcome`), a second one
+(`decision_id note: …`) when it approves a source for an edition that is not in
+`catalog.yaml` yet, and a summary. Exit
 codes follow the pipeline's: 0 ok; 2 usage or validation error; 3 integrity refusal;
 4 lock held.

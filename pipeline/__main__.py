@@ -23,6 +23,8 @@ from pipeline.blobs import open_blob_store
 from pipeline.manifests import (
     Catalog,
     catalog_view,
+    exam_of_edition,
+    in_catalog,
     load_catalog,
     read_ledger,
     replay_ledger,
@@ -324,6 +326,15 @@ def _review(args: argparse.Namespace) -> int:
     # Show what is being decided before it is written (contracts/cli.md).
     print(f"candidate {source.source_id}\n  url:      {source.url}")
     print(f"  domain:   {source.domain}\n  found on: {source.found_on or '(by hand)'}")
+    catalog = _catalog_view(args)
+    if args.approve and args.edition:
+        exam = exam_of_edition(catalog, args.edition)
+        if exam not in catalog.exams:
+            # Recorded, it would never be fetched and nothing would say so.
+            raise UsageError(
+                f"edition {args.edition} names no exam in the catalog; "
+                "a new edition is written EXAM-YEAR-SITTING"
+            )
     with writing():
         try:
             recorded = acquire.review(
@@ -339,6 +350,8 @@ def _review(args: argparse.Namespace) -> int:
         except ValueError as error:
             raise UsageError(str(error)) from None
     print("review: recorded" if recorded else "review: unchanged")
+    if args.approve and not in_catalog(catalog, args.edition):
+        print(decisions.new_edition_note(args.edition))
     return EXIT_OK
 
 
