@@ -46,9 +46,9 @@ With `--pages-only` it prints a different plan (host count, page-request count, 
 
 ## `crawler eval judge label`
 
-**Not built yet** (tasks T043 to T049): this is the agreed design, and the command is not registered.
+Runs both classifiers over the index items whose row in `labels.yaml` nobody has confirmed. It records combined high-confidence verdicts, and queues the rest for the [review page](review-page.md). An item with no row yet is left out and counted in the plan; `crawler eval dump` adds rows. Pages are read under the same limits as for `benchmark`, from unapproved sources too (FR-002, owner decision 2026-12-29).
 
-Runs both classifiers over unconfirmed index items. It records combined high-confidence verdicts, and queues the rest.
+A person approves the plan at the terminal: this command has no console approval. The files are in `results/crawler/evals/judge/judge-label_<time>/`; `labelling.json` there says what was recorded, what waits and why. Labels are written once, at the end, so an interrupted run records nothing until it is resumed.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -59,12 +59,15 @@ Runs both classifiers over unconfirmed index items. It records combined high-con
 | `--spot-min N` | 30 | spot-checks needed before the stop rule can fire |
 | `--overturn-limit P` | 0.05 | overturn rate above which the judge stops recording |
 | `--spot-seed S` | fixed | seed of the sample, so it is reproducible |
-| model, batch, timeout and resume flags | as above | |
+| model, batch, page, timeout and resume flags | as above | `--resume` takes a labelling run only |
 
 **Refusals** (nothing is recorded; verdicts still go to the run's report, so they stay usable as advice):
 - the gate report didn't pass (`passed: false`): the message names the failing checks;
 - carry-over doesn't allow the chosen models: the message names the measured and the chosen models;
-- the stop rule is in force (FR-028): the message says a new passing benchmark is needed.
+- the stop rule is in force (FR-028): the message says a new passing benchmark is needed;
+- the benchmark used other label rules (`definitions.yaml`) than today's, or a newer benchmark has passed: the message says which.
+
+These are checked before the plan is printed, so the person approving the spend sees that nothing will be recorded, and again when the labels are written.
 
 Exit codes as for `benchmark`, plus 9 = the run completed but recorded nothing because the gate, the carry-over setting or the stop rule refused it (advice only). Code 9 is new (`EXIT_ADVICE_ONLY` in `crawler/evals/recall/cli.py`); 4 stays `EXIT_BUSY`.
 

@@ -153,29 +153,11 @@ def register_eval(
         parents=[common],
         help="score both classifiers against the reference labels (paid)",
     )
-    # Defaults repeat the constants of ``judge/classify.py`` and ``judge/pages.py``:
-    # they are not imported so building the parser stays light. A test keeps them equal.
-    bench.add_argument("--model-a", help="Gemini model (key GEMINI_API_KEY)")
-    bench.add_argument("--model-b", help="second-provider model (key OPENAI_API_KEY)")
-    bench.add_argument("--batch-tokens", type=int, default=30_000)
-    bench.add_argument("--batch-items", type=int, default=40)
-    bench.add_argument("--excerpt-chars", type=int, default=2_000)
+    _add_run_flags(bench)
     bench.add_argument("--high-target", type=float, default=0.95)
     bench.add_argument("--recall-floor", type=float, default=0.90)
     bench.add_argument("--stability-items", type=int, default=120)
-    bench.add_argument("--timeout", type=float, default=120.0, help="read timeout, s")
-    bench.add_argument("--temperature-a", type=temperature, default=0.0)
-    bench.add_argument("--temperature-b", type=temperature, default=0.0)
-    bench.add_argument(
-        "--service-tier-a",
-        choices=["priority"],
-        help="Gemini's priority tier: fewer 503s, a higher price, Tier 2 or 3 accounts",
-    )
-    bench.add_argument("--resume", metavar="RUN_DIR")
-    bench.add_argument("--dumps", metavar="DIR")
     bench.add_argument("--pages-only", action="store_true")
-    bench.add_argument("--fetch-rate", type=float, default=1.0)
-    bench.add_argument("--fetch-hosts", type=int, default=4)
     bench.add_argument(
         "--trial",
         action="store_true",
@@ -193,7 +175,26 @@ def register_eval(
 
     judge_sub.add_parser("models", help="the models with a price, as JSON (free)")
 
-    # Defaults repeat ``judge/record.py`` (SpotRule), for the reason given above.
+    label = judge_sub.add_parser(
+        "label", help="label the unconfirmed index items with both classifiers (paid)"
+    )
+    label.add_argument(
+        "--gate",
+        type=Path,
+        required=True,
+        metavar="REPORT_JSON",
+        help="the benchmark report that allows recording",
+    )
+    label.add_argument(
+        "--carry-over",
+        choices=["any", "family", "exact"],
+        default="any",
+        help="which models a benchmark pass also holds for",
+    )
+    label.add_argument("--exam", help="label one exam only")
+    _add_run_flags(label)
+    _add_spot_flags(label)
+
     review = judge_sub.add_parser(
         "review", help="what the console's review page shows and saves, as JSON (free)"
     )
@@ -201,10 +202,40 @@ def register_eval(
         "--save", action="store_true", help="first save the decisions on standard input"
     )
     review.add_argument("--dumps", metavar="DIR")
-    review.add_argument("--spot-rate", type=float, default=0.10)
-    review.add_argument("--spot-min", type=int, default=30)
-    review.add_argument("--overturn-limit", type=float, default=0.05)
-    review.add_argument("--spot-seed", default="spec-007")
+    _add_spot_flags(review)
+
+
+def _add_run_flags(command: argparse.ArgumentParser) -> None:
+    """The flags of a paid judge run, the same for ``benchmark`` and ``label``.
+
+    Defaults repeat the constants of ``judge/classify.py`` and ``judge/pages.py``: they
+    are not imported so building the parser stays light. A test keeps them equal.
+    """
+    command.add_argument("--model-a", help="Gemini model (key GEMINI_API_KEY)")
+    command.add_argument("--model-b", help="second-provider model (key OPENAI_API_KEY)")
+    command.add_argument("--batch-tokens", type=int, default=30_000)
+    command.add_argument("--batch-items", type=int, default=40)
+    command.add_argument("--excerpt-chars", type=int, default=2_000)
+    command.add_argument("--timeout", type=float, default=120.0, help="read timeout, s")
+    command.add_argument("--temperature-a", type=temperature, default=0.0)
+    command.add_argument("--temperature-b", type=temperature, default=0.0)
+    command.add_argument(
+        "--service-tier-a",
+        choices=["priority"],
+        help="Gemini's priority tier: fewer 503s, a higher price, Tier 2 or 3 accounts",
+    )
+    command.add_argument("--resume", metavar="RUN_DIR")
+    command.add_argument("--dumps", metavar="DIR")
+    command.add_argument("--fetch-rate", type=float, default=1.0)
+    command.add_argument("--fetch-hosts", type=int, default=4)
+
+
+def _add_spot_flags(command: argparse.ArgumentParser) -> None:
+    """The spot-check and its stop rule: defaults repeat ``judge/record.py``."""
+    command.add_argument("--spot-rate", type=float, default=0.10)
+    command.add_argument("--spot-min", type=int, default=30)
+    command.add_argument("--overturn-limit", type=float, default=0.05)
+    command.add_argument("--spot-seed", default="spec-007")
 
 
 DUMPS_ENV = "CRAWLER_EVAL_DUMPS"

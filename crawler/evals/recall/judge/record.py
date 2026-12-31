@@ -1,4 +1,4 @@
-"""A person's decisions on the judge's output, the spot-check and the stop rule.
+"""What the judge may record, a person's decisions on it, and the stop rule.
 
 Everything here is derived from ``labels.yaml``; there is no second state file, so a
 reader can recompute the sample and the stop from the labels alone (research R14).
@@ -10,7 +10,8 @@ file as it was, and the stop rule is applied to the result before it is written.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Collection, Iterable, Sequence
+import re
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -19,12 +20,18 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from crawler.contracts import Contract
+from crawler.evals.recall.judge.benchmark import BenchmarkReport
+from crawler.evals.recall.judge.classify import ClassifierName, Verdict
+from crawler.evals.recall.judge.combine import combine
 from crawler.evals.recall.judge.items import ItemKey
 from crawler.evals.recall.label import LABELS, WAIT_MESSAGE, read_labels, write_labels
 from crawler.evals.recall.recordings import (
+    CarryOver,
+    ConfidenceLevel,
     HitLabel,
     JudgeRecord,
     LabelValue,
+    Pair,
     RecordingError,
     dumps_lock,
 )
@@ -213,6 +220,13 @@ def labels_version(root: Path) -> str:
     return hashlib.sha256(path.read_bytes() if path.is_file() else b"").hexdigest()
 
 
+def _by_key(rows: Sequence[HitLabel]) -> dict[ItemKey, HitLabel]:
+    labels = {(label.exam, label.url): label for label in rows}
+    if len(labels) != len(rows):
+        raise RecordingError("nothing was saved: two labels for one address")
+    return labels
+
+
 def save_decisions(
     root: Path,
     save: Save,
@@ -232,10 +246,7 @@ def save_decisions(
             raise RecordingError(
                 "nothing was saved: there is a newer benchmark than the one shown"
             )
-        rows = read_labels(root)
-        labels = {(label.exam, label.url): label for label in rows}
-        if len(labels) != len(rows):
-            raise RecordingError("nothing was saved: two labels for one address")
+        labels = _by_key(read_labels(root))
         for answer in save.answers:
             if answer.key not in labels:
                 raise RecordingError(
@@ -252,3 +263,152 @@ def save_decisions(
         result = apply_stop(list(labels.values()), rule, passed)
         write_labels(root, result)
     return result
+
+
+# --- what the judge may record (FR-003, FR-023, FR-028) -------------------------------
+
+_VERSION = re.compile(r"v?\d")
+_RELEASE = frozenset({"preview", "latest", "exp", "experimental"})
+
+
+@dataclass(frozen=True)
+class Gate:
+    """The benchmark a labelling run relies on, and how far its pass carries."""
+
+    report: BenchmarkReport
+    carry_over: CarryOver
+    models: Pair[str]  # the ones this run uses
+    instructions: str  # the fingerprint of the label rules this run uses
+
+    @property
+    def run_id(self) -> str:
+        return self.report.run_id
+
+    @property
+    def measured_on(self) -> Pair[str]:
+        measured = self.report.models
+        return Pair[str](a=measured.get("a", ""), b=measured.get("b", ""))
+
+
+@dataclass(frozen=True)
+class Recorded:
+    count: int
+    refusals: list[str]  # why nothing was recorded; empty when the judge was allowed
+
+
+def model_family(name: str) -> str:
+    """The model line without its version: what stays when a new release replaces it.
+
+    Same family means the same words once the version numbers, dates and release words
+    ("preview", "latest") are left out: ``gemini-3.6-flash`` and ``gemini-3.8-flash``
+    are one family, ``gemini-3.6-flash`` and ``gemini-3.6-pro`` are two.
+    """
+    parts = re.split(r"[-_:/]", name.lower().removeprefix("models/"))
+    return "-".join(p for p in parts if not _VERSION.match(p) and p not in _RELEASE)
+
+
+def _carries(measured: str, chosen: str, carry_over: CarryOver) -> bool:
+    if carry_over == "any":
+        return True
+    if carry_over == "family":
+        return model_family(measured) == model_family(chosen)
+    return measured == chosen
+
+
+def gate_refusals(gate: Gate) -> list[str]:
+    """Why this benchmark does not let the judge record; empty when it does."""
+    report, measured, models = gate.report, gate.measured_on, gate.models
+    found = []
+    if not report.passed:
+        failed = "; ".join(report.failed_checks) or "it names no failed check"
+        found.append(f"benchmark {gate.run_id} did not pass: {failed}")
+    if report.settings.get("instructions") != gate.instructions:
+        found.append(
+            f"benchmark {gate.run_id} was run under other label rules than today's"
+        )
+    for name, was, now in (("a", measured.a, models.a), ("b", measured.b, models.b)):
+        if not _carries(was, now, gate.carry_over):
+            found.append(
+                f"--carry-over {gate.carry_over}: classifier {name} was measured on "
+                f"{was}, not on {now}"
+            )
+    return found
+
+
+def stop_refusals(
+    labels: Sequence[HitLabel], gate_run_id: str, passed: str | None, rule: SpotRule
+) -> list[str]:
+    """Why the labels so far do not let the judge record more; empty when they do.
+
+    Only the newest benchmark counts. Labels recorded under an older one would be left
+    out of its spot-check, so the stop rule could never reach them.
+    """
+    newest = newest_gate(labels, max(gate_run_id, passed or ""))
+    if newest and newest != gate_run_id:
+        return [f"{newest} is a newer benchmark than {gate_run_id}: use that one"]
+    tally = spot_tally(labels, gate_run_id)
+    if not rule.stops(tally):
+        return []
+    return [
+        f"the judge is stopped: {tally.overturned} of {tally.checked} spot-checked "
+        "labels were overturned. A new benchmark must pass first"
+    ]
+
+
+def _judged(
+    label: HitLabel, a: Verdict, b: Verdict, *, gate: Gate, run_id: str, now: datetime
+) -> HitLabel:
+    assert a.label is not None and b.label is not None  # ``combine`` said record
+    record = JudgeRecord(
+        models=Pair[str](a=a.model, b=b.model),
+        labels=Pair[LabelValue](a=a.label, b=b.label),
+        confidence=Pair[ConfidenceLevel](a=a.confidence, b=b.confidence),
+        measured_on=gate.measured_on,
+        gate_run_id=gate.run_id,
+        run_id=run_id,
+        reasons=Pair[str](a=a.reason, b=b.reason),
+        carry_over=gate.carry_over,
+        recorded_at=now,
+    )
+    return _changed(
+        label,
+        label=a.label,
+        confirmed=True,
+        confirmed_at=now,
+        source="judge",
+        judge=record,
+    )
+
+
+def record_verdicts(
+    root: Path,
+    verdicts: Mapping[ItemKey, Mapping[ClassifierName, Verdict]],
+    *,
+    gate: Gate,
+    run_id: str,
+    passed: str | None,
+    rule: SpotRule,
+    now: datetime,
+) -> Recorded:
+    """Record what both classifiers were sure of, in one locked write.
+
+    The labels are read again here: a run takes long enough for a person to have
+    confirmed some of these items, and a confirmed label is never changed (FR-003).
+    """
+    with dumps_lock(root, notify=[WAIT_MESSAGE]):
+        before = read_labels(root)
+        labels = _by_key(before)
+        stopped = stop_refusals(before, gate.run_id, passed, rule)
+        refusals = [*gate_refusals(gate), *stopped]
+        count = 0
+        for key, pair in verdicts.items():
+            label, a, b = labels.get(key), pair.get("a"), pair.get("b")
+            if refusals or label is None or label.confirmed or a is None or b is None:
+                continue
+            if combine(a, b, exam=label.exam, url=label.url).route == "record":
+                labels[key] = _judged(label, a, b, gate=gate, run_id=run_id, now=now)
+                count += 1
+        after = apply_stop(list(labels.values()), rule, passed)
+        if after != before:
+            write_labels(root, after)
+    return Recorded(count, refusals)
