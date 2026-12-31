@@ -17,6 +17,7 @@ import logging
 import sys
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import IO
 
 from opentelemetry.context import Context
@@ -161,13 +162,20 @@ class RunLog:
     def __init__(
         self, logger: logging.Logger, run_id: str, secrets: Sequence[str] = ()
     ) -> None:
-        self._logger = logger
+        self.logger = logger
         self._run_id = run_id
         self._secrets = tuple(secrets)
 
+    def keep_in(self, path: Path) -> None:
+        """Write every later line to ``path`` too, always as text."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handler = logging.FileHandler(path, encoding="utf-8")
+        handler.setFormatter(TextFormatter())
+        self.logger.addHandler(handler)
+
     def _line(self, level: int, message: str, outcome: str) -> None:
         _emit(
-            self._logger,
+            self.logger,
             self._secrets,
             level,
             {
