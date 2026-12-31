@@ -130,9 +130,20 @@ def test_the_csp_allows_only_the_pages_own_style() -> None:
 def test_without_a_langfuse_link_the_page_says_why() -> None:
     off = summary(trace_export={"mode": "off", "endpoint_set": False})
     page = render_report(off, record(), [CALL], Steps())
-    assert "Tracing to Langfuse was off" in page and "observation=" not in page
+    assert "Tracing was off" in page and "observation=" not in page
     no_project = summary(trace_export={"mode": "full", "endpoint_set": True})
-    assert "LANGFUSE_PROJECT_ID" in render_report(no_project, record(), [], Steps())
+    assert "project is not known" in render_report(no_project, record(), [], Steps())
+    said = summary(trace_export={"endpoint_set": True, "no_link": "it <b>failed</b>"})
+    assert "it &lt;b&gt;failed" in render_report(said, record(), [], Steps())
+
+
+def test_a_langsmith_trace_is_named_and_each_call_links_to_its_own_run() -> None:
+    base = "https://smith.langchain.com/o/w/projects/p/p/r/"
+    url = f"{base}00000000-0000-0000-0123-456789abcdef"
+    export = {"endpoint_set": True, "service": "LangSmith", "trace_url": url}
+    page = render_report(summary(trace_export=export), record(), [CALL], Steps())
+    assert "LangSmith trace: " in page and "Langfuse" not in page
+    assert f'href="{base}00000000-0000-0000-cdcd-cdcdcdcdcdcd"' in page
 
 
 def span(name: str, start: int, end: int, **attributes: Any) -> dict[str, Any]:

@@ -6,12 +6,12 @@ a run refused before it started, so each execution leaves something a person can
 
 It answers "what did this run do and why did nothing pass" without a database client:
 the budget used, every proposal with its reason code explained, the reason counts, and
-each tool call in order with a link to its span in Langfuse when the trace went there.
+each tool call in order with a link to its step in the trace when there is one.
 
 It is read-only: no script runs, and the review page (``crawler review``) remains the
 only place decisions are made. The safety rules are the review page's: crawled strings
 are escaped, a URL is a link only when ``review._link`` allows it, and the CSP allows
-only the page's own inline style. The Langfuse links are built from the maintainer's
+only the page's own inline style. The trace links are built from the maintainer's
 own configuration, not from crawled content, so they are always links.
 """
 
@@ -28,6 +28,7 @@ from typing import Any
 from crawler.contracts import ReasonCode, redact_url
 from crawler.graph import NOT_FAILURES
 from crawler.review import _e, _is_inert_flag, _link, _sha256
+from crawler.trace_links import LANGFUSE, span_url
 from pipeline.store import Store
 
 # What each code means for the maintainer, in a sentence. A test keeps it complete.
@@ -283,20 +284,25 @@ def _stats(
     )
 
 
+def _service(summary: Mapping[str, Any]) -> str:
+    """Runs from before LangSmith was supported name no service."""
+    return (summary.get("trace_export") or {}).get("service") or LANGFUSE
+
+
 def _trace(summary: Mapping[str, Any]) -> str:
     export = summary.get("trace_export") or {}
     url = export.get("trace_url")
     if url:
         return (
-            f'<p>Langfuse trace: <a href="{_e(url)}" rel="noreferrer noopener" '
-            f'target="_blank">{_e(url)}</a></p>'
+            f'<p>{_e(_service(summary))} trace: <a href="{_e(url)}" '
+            f'rel="noreferrer noopener" target="_blank">{_e(url)}</a></p>'
         )
     if export.get("endpoint_set"):
         return (
-            '<p class="warn">The trace was exported, but there is no link: set '
-            "LANGFUSE_PROJECT_ID.</p>"
+            '<p class="warn">There is no link to the trace: '
+            f"{_e(export.get('no_link') or 'its project is not known')}.</p>"
         )
-    return '<p class="muted">Tracing to Langfuse was off for this run.</p>'
+    return '<p class="muted">Tracing was off for this run.</p>'
 
 
 def _reasons(proposals: Sequence[Proposal]) -> str:
@@ -369,7 +375,7 @@ def _calls(calls: Sequence[ToolCall], trace_url: str | None) -> str:
         link = ""
         if trace_url and call.span_id:
             link = (
-                f'<a href="{_e(trace_url)}?observation={_e(call.span_id)}" '
+                f'<a href="{_e(span_url(trace_url, call.span_id))}" '
                 'rel="noreferrer noopener" target="_blank">span</a>'
             )
         url = f"<code>{_e(call.url)}</code>" if call.url else ""
@@ -381,7 +387,7 @@ def _calls(calls: Sequence[ToolCall], trace_url: str | None) -> str:
         )
     return (
         "<table><thead><tr><th>#</th><th>At</th><th>Tool</th><th>URL</th>"
-        "<th>Outcome</th><th>Reason</th><th>Took</th><th>Langfuse</th></tr></thead>"
+        "<th>Outcome</th><th>Reason</th><th>Took</th><th>Trace</th></tr></thead>"
         f"<tbody>{''.join(rows)}</tbody></table>"
     )
 

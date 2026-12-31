@@ -52,7 +52,7 @@ On the same day this spec was split. The agent's reusable record and the labelli
 
 ### Session 2026-12-31
 
-The maintainer asked for agent runs from the page, in a pull request of their own, with "langfuse/langsmith tracking links".
+The maintainer asked for agent runs from the page, in a pull request of their own, with "langfuse/langsmith tracking links". The first answer follows from that; the other two are defaults, open to change.
 
 - Q: Which tracing service do the links lead to? → A: To the one the run sends its trace to. Both Langfuse and LangSmith work; neither is required, and a run never sends to both.
 - Q: What does the page show when a run has no trace to link to? → A: The reason, for example that tracing is off. A missing link never stops or fails a run.

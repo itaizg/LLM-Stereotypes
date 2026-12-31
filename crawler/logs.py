@@ -5,9 +5,9 @@ console and the trace cannot disagree about what happened (FR-013). A line holds
 id, step, tool, outcome and duration, never prompt text or secret values: the processor
 reads only those named fields, and the whole line is redacted again on the way out.
 
-With a Langfuse export, the run's first line and every tool line carry ``trace_url``,
-a link to the trace (to the tool's own span, for a tool line), so a step seen on the
-console is one click from its detail in Langfuse (FR-013b).
+When the trace is exported, the run's first line and every tool line carry
+``trace_url``, a link to the trace (to the tool's own span, for a tool line), so a step
+seen on the console is one click from its detail (FR-013b).
 """
 
 from __future__ import annotations
@@ -17,15 +17,13 @@ import logging
 import sys
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import IO, TYPE_CHECKING
+from typing import IO
 
 from opentelemetry.context import Context
 from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor
 
+from crawler.trace_links import NoLinks, TraceLinks
 from crawler.tracing import redact_secrets
-
-if TYPE_CHECKING:
-    from crawler.tracing import TraceLinks
 
 TEXT, JSON = "text", "json"
 CLI_STEP = "crawler.cli"
@@ -98,29 +96,29 @@ class LogSpanProcessor(SpanProcessor):
         self,
         logger: logging.Logger,
         secrets: Sequence[str],
-        links: TraceLinks | None = None,
-        *,
-        links_missing: bool = False,
+        links: TraceLinks | NoLinks,
     ) -> None:
         self._logger = logger
         self._secrets = tuple(secrets)
         self._links = links
-        self._links_missing = links_missing
 
     def _url(self, span: ReadableSpan | Span) -> str | None:
         context = span.get_span_context()
-        if self._links is None or context is None:
+        if isinstance(self._links, NoLinks) or context is None:
             return None
-        trace_id = f"{context.trace_id:032x}"
+        trace_id, span_id = f"{context.trace_id:032x}", f"{context.span_id:016x}"
         if span.name.startswith(TOOL_PREFIX):
-            return self._links.observation(trace_id, f"{context.span_id:016x}")
+            return self._links.observation(trace_id, span_id)
         if span.name == ROOT_SPAN:
-            return self._links.trace(trace_id)
+            return self._links.trace(trace_id, span_id)
         return None
 
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
-        """At the run's start, say where to watch it, or why there is no link."""
-        if span.name != ROOT_SPAN or not (self._links or self._links_missing):
+        """At the run's start, say where to watch it.
+
+        Without a link, the run's own ``trace:`` line says why.
+        """
+        if span.name != ROOT_SPAN or isinstance(self._links, NoLinks):
             return
         fields: dict[str, object] = {
             "ts": _stamp(datetime.now(UTC)),
@@ -129,14 +127,8 @@ class LogSpanProcessor(SpanProcessor):
             "tool": "",
             "outcome": "started",
             "duration_ms": 0,
+            "trace_url": self._url(span),
         }
-        if self._links is not None:
-            fields["trace_url"] = self._url(span)
-        else:
-            fields["msg"] = (
-                "no Langfuse link: set LANGFUSE_PROJECT_ID (and LANGFUSE_BASE_URL if "
-                "the endpoint is not <host>/api/public/otel)"
-            )
         _emit(self._logger, self._secrets, logging.INFO, fields)
 
     def on_end(self, span: ReadableSpan) -> None:
@@ -189,11 +181,11 @@ class RunLog:
             },
         )
 
-    def info(self, message: str) -> None:
-        self._line(logging.INFO, message, "ok")
+    def info(self, message: str, /, *args: object) -> None:
+        self._line(logging.INFO, message % args if args else message, "ok")
 
-    def warning(self, message: str) -> None:
-        self._line(logging.WARNING, message, "ok")
+    def warning(self, message: str, /, *args: object) -> None:
+        self._line(logging.WARNING, message % args if args else message, "ok")
 
-    def error(self, message: str) -> None:
-        self._line(logging.ERROR, message, "error")
+    def error(self, message: str, /, *args: object) -> None:
+        self._line(logging.ERROR, message % args if args else message, "error")
