@@ -141,10 +141,18 @@
 
 T048 to T051 now cover only what the agent adds: the judges' part is T067 to T070.
 
-- [ ] T048 [P] [US5] Write failing tests in `tests/console/test_paid.py`: below, equal, above and unknown cost; $10 default not carried over; empty, negative or non-numeric allowance refused, $0 always asks; nothing saved or started before approval; approval lapses on changed fingerprint, cost rise or 30 days; never retried; time limits of 3 h, 6 h, 2 min (check) and 30 min (copy); `bucket_check` failure spends nothing; copy runs after a failure or timeout but not after a cancel, and then the page shows the upload command; only the copy repeats; `--results` follows `CRAWLER_RESULTS_DIR` for the agent and stays `results/crawler` for the judges; agent exit 6 and 5, judge missed target and exit 6; stopped agent offers a new run (SC-014, SC-015, SC-016). Also: approval of a shown cost that has since risen is refused with the new plan; a killed run records spent plus reserved as an upper bound; resuming a failed judge run repeats `bucket_check`, `judges` and `copy`.
+- [ ] T048 [P] [US5] Write failing tests in `tests/console/test_console_agent.py`: below, equal, above and unknown cost; $10 default not carried over; empty, negative or non-numeric allowance refused, $0 always asks; nothing saved or started before approval; approval lapses on changed fingerprint, cost rise or 30 days; never retried; time limits of 3 h, 6 h, 2 min (check) and 30 min (copy); `bucket_check` failure spends nothing; copy runs after a failure or timeout but not after a cancel, and then the page shows the upload command; only the copy repeats; `--results` follows `CRAWLER_RESULTS_DIR` for the agent and stays `results/crawler` for the judges; agent exit 6 and 5, judge missed target and exit 6; stopped agent offers a new run (SC-014, SC-015, SC-016). Also: approval of a shown cost that has since risen is refused with the new plan; a killed run records spent plus reserved as an upper bound; resuming a failed judge run repeats `bucket_check`, `judges` and `copy`.
 - [ ] T049 [US5] Implement `orchestration/console/paid.py` (plans, approval rule, cost records) and add the paid step lists to `kinds.py`, `engine.py` and `policy.py`, including the judges' run id, resume with a new plan, and the results root passed to the copy (FR-016, FR-038 to FR-042, FR-044, FR-045, FR-047).
 - [ ] T050 [US5] In `orchestration/console/server.py` add `POST /api/plan`, paid fields on `/api/runs` and resume, agent configurations and last judge models in `/api/options`, and `GET /reports/ID` (fixed file name, scripts and outside requests blocked).
 - [ ] T051 [US5] In `orchestration/console/page.html` add the paid start form (allowance, expected cost, models with the agent's fallback, prices, limits, search-cost note, approve), costs on the run page, report link, busy-elsewhere and missed-target states.
+
+### Trace links (FR-050, added 2026-12-31)
+
+- [ ] T071 [P] [US5] Write failing tests in `tests/crawler/test_trace_links.py`: the Langfuse and LangSmith addresses, the service picked from the endpoint, one lookup with only the export's key, and a reason for every case without a link.
+- [ ] T072 [US5] Move the links out of `crawler/tracing.py` into `crawler/trace_links.py` and add LangSmith; use them in `crawler/logs.py`, `crawler/tracing.py` and `crawler/report.py`; print the `trace:` line and look a missing link up again after the export.
+- [ ] T073 [P] [US5] Write failing tests in `tests/console/test_console_agent.py`: the link is saved while the run goes on, the reason when there is none, and an address that is not plain `http` or `https`, or holds a password, is never shown.
+- [ ] T074 [US5] Read the `trace:` line in `orchestration/console/output.py`, save it with the step, and show it on the run page.
+- [ ] T075 [US5] Rows in `docs/security.md`; both services in `README.md`.
 
 **Checkpoint**: all paid paths pass with stand-ins and $0 spent.
 
@@ -197,7 +205,7 @@ Setup ─► Foundational ─► US1 ─► US2 ─► US3 ─┐
 | 1. Safer, visible stages | T004, T005, T031–T034, T036, T037 | Ledger fix, kill-and-resume proof, progress lines, bucket commands |
 | 2. Console for free runs (MVP) | T001–T003, T006–T030, T035, T060–T063 | Stories 1 to 4 |
 | 3a. Judge runs | T036, T037, T044–T047, T065–T070 | Story 5 for the judges |
-| 3b. Agent runs | T038–T043, T048–T051, extending T060 | Story 5 for the agent |
+| 3b. Agent runs | T033, T038–T043, T048–T051, T071–T075, extending T060 | Story 5 for the agent |
 | 4. Real runs | T052 | Evidence |
 | 5. Remove Dagster | T053–T059, T064 again | Story 6 |
 

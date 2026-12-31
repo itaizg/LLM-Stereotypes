@@ -15,10 +15,10 @@ Address: `http://127.0.0.1:8780/`. A port in use is an error, not a reason to pi
 |---|---|
 | `GET /` | The page, with the token for this start |
 | `GET /api/state` | Active run, queue in order, `paused` with its reason, any orphaned stage, last history error |
-| `GET /api/options` | Exams (or why the catalog cannot be read), agent configurations, last judge models, default allowance |
+| `GET /api/options` | Exams (or why the catalog cannot be read), and for agent runs the configurations, the last one used and the default allowance |
 | `GET /api/judge` | The models each judge can be, those of the last judge run, and the default allowance |
 | `GET /api/runs?before=ID` | 50 runs, newest first |
-| `GET /api/runs/ID` | The run with steps, attempts, approvals, progress, seconds since last output, and which actions are allowed |
+| `GET /api/runs/ID` | The run with steps, attempts, approvals, progress, seconds since last output, and which actions are allowed. An agent run also has `trace` (`url` or `note`) and, when its files were not copied, `upload` with the command that copies them |
 | `GET /api/attempts/ID/log?from=OFFSET` | Up to 256 KB of whole lines, and the next offset. Without `from`: the latest part |
 | `GET /api/attempts/ID/log/full` | The whole log as `text/plain` |
 | `GET /review`, `GET /api/review` | The Judge review page and its state, defined in [spec 007](../../007-llm-judge-search-recall/contracts/review-page.md) |

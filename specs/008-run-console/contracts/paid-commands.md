@@ -52,6 +52,10 @@ Prints one JSON object on standard output and exits 0. It asks nothing, needs no
 - The judges also write each reservation to the run folder before the request. On resume, an open one counts as spent in full and the plan says so.
 - The final cost is written to the agent's `summary.json` (as today) and to the judges' report files.
 
+## Agent run result line
+
+The last line on standard output: `agent: status=completed limit=none proposals=12 passed=2 queries=20 turns=15 fallback_steps=0 cost_usd=0.8123`. A run that exits with anything but 0 or 6 says why in its last error line that starts with `crawler:`.
+
 ## `prices.yaml` (judges)
 
 ```yaml

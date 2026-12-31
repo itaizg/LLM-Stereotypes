@@ -193,3 +193,16 @@ uv run --env-file .env --extra pipeline --extra crawler python -m orchestration.
 **Decision**: while both tools exist, `tests/console` runs in the existing `dagster` CI job, so no gate changes. The removal pull request renames the job to `console`, drops the Dagster steps, adds an end-to-end smoke test with a stand-in pipeline, and carries constitution 2.0.0.
 
 `tests/fixtures/orchestration_acquisition_argv.json` stays the one parity list. `tests/pipeline/test_equivalence.py` keeps running those commands, and `tests/console/test_parity.py` checks that the console issues them.
+
+## R17. Links to the trace (added 2026-12-31)
+
+**Decision**: the crawler makes the link, because it knows the trace, and prints it as a `trace:` line that the console reads. `crawler/trace_links.py` picks the service from `OTEL_EXPORTER_OTLP_ENDPOINT`, the setting that already decides where spans go.
+
+- *Langfuse*: `<host>/project/<project>/traces/<trace id>`, as today (spec 004, FR-013b).
+- *LangSmith*: it accepts the same OTLP export at `<api>/otel` with the headers `x-api-key` and `Langsmith-Project` ([docs](https://docs.langchain.com/langsmith/trace-with-opentelemetry)). It does not keep the OpenTelemetry trace id: a run's id is the span id read as a UUID, so the link is `<host>/o/<workspace>/projects/p/<project>/r/<run id>`. That is how LangSmith's own SDK builds it (`langsmith` 0.16.1, `integrations/otel`). Workspace and project come from one request to `<api>/sessions` with the export's own key.
+- *Prompt and response text*: LangSmith reads `gen_ai.prompt` and `gen_ai.completion`, so in `full` mode the text goes there instead of to the Langfuse names. It stays out of `trace.jsonl` and the console, as before.
+- *First run in a new LangSmith project*: the project is created by the first spans, so the lookup at the start finds nothing. It is asked once more after the export ends.
+
+**Rejected**: a link setting typed by the maintainer (one more thing to keep right); the `langsmith` client (a second way to send traces, for two lines of address); sending to both services (nobody asked for it, and it doubles what leaves the machine).
+
+**Not proven**: no run has been sent to a real LangSmith or Langfuse project from here. The addresses follow the documentation and the SDK's code, and are tested with stand-in answers.
