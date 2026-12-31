@@ -106,7 +106,10 @@ def service_of(env: Mapping[str, str]) -> str | None:
     endpoint = env.get(ENDPOINT, "").rstrip("/")
     if not endpoint:
         return None
-    host = urlsplit(endpoint).hostname or ""
+    try:
+        host = urlsplit(endpoint).hostname or ""
+    except ValueError:  # not an address; ``find_links`` says so
+        host = ""
     hosted = host == LANGSMITH_HOST or host.endswith(f".{LANGSMITH_HOST}")
     if hosted or endpoint.endswith(LANGSMITH_SELF_HOSTED_PATH):
         return LANGSMITH
@@ -119,6 +122,11 @@ def find_links(
     service = service_of(env)
     if service is None:
         return NoLinks(f"tracing is off: {ENDPOINT} is not set")
+    try:
+        urlsplit(env.get(ENDPOINT, ""))
+        urlsplit(env.get("LANGFUSE_BASE_URL", ""))
+    except ValueError:
+        return NoLinks(f"{ENDPOINT} or LANGFUSE_BASE_URL is not a web address")
     find = _langsmith if service == LANGSMITH else _langfuse
     return find(env, transport)
 
@@ -155,10 +163,10 @@ def _langfuse(
             "LANGFUSE_BASE_URL"
         )
     if project := env.get("LANGFUSE_PROJECT_ID", "").strip():
-        return LangfuseLinks(base, project)
+        return LangfuseLinks(_without_login(base), project)
     try:
         found = _ask(f"{base}/api/public/projects", env, "authorization", {}, transport)
-        return LangfuseLinks(base, str(found["data"][0]["id"]))
+        return LangfuseLinks(_without_login(base), str(found["data"][0]["id"]))
     except (httpx.HTTPError, httpx.InvalidURL, *_UNREADABLE) as error:
         return NoLinks(
             f"Langfuse did not name the project ({type(error).__name__}); set "
@@ -186,8 +194,15 @@ def _langsmith(
         return NoLinks(f"LangSmith did not name the project ({type(error).__name__})")
 
 
+def _without_login(url: str) -> str:
+    """A link is printed, stored and shown, so it never holds a name or password."""
+    parts = urlsplit(url)
+    return parts._replace(netloc=parts.netloc.rpartition("@")[2]).geturl()
+
+
 def _langsmith_host(api: str) -> str:
     """The page's address: ``eu.api.smith…`` is the API of ``eu.smith…``."""
+    api = _without_login(api)
     parts = urlsplit(api)
     host = parts.netloc.removeprefix("api.").replace(".api.", ".", 1)
     if not host.endswith(LANGSMITH_HOST):

@@ -227,3 +227,41 @@ def test_the_text_goes_once_under_the_name_its_service_reads(
     assert json.loads(str(attributes[key])) == "the prompt"
     assert other not in attributes and key in CONTENT_KEYS
     assert "the prompt" not in sink.getvalue()
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {**LANGFUSE, "OTEL_EXPORTER_OTLP_ENDPOINT": "http://[lf.test/api/public/otel"},
+        {**LANGFUSE, "LANGFUSE_BASE_URL": "http://[lf.test"},
+    ],
+)
+def test_an_address_that_cannot_be_read_is_a_reason_and_never_an_error(
+    env: dict[str, str],
+) -> None:
+    found = find_links({**env, "LANGFUSE_PROJECT_ID": "p1"})
+    assert isinstance(found, NoLinks) and "not a web address" in found.reason
+
+
+def test_a_run_goes_on_when_the_export_address_cannot_be_read() -> None:
+    broken = {**LANGFUSE, "OTEL_EXPORTER_OTLP_ENDPOINT": "http://[lf.test"}
+    tracing = Tracing(RUN_ID, io.StringIO(), broken)
+    with tracing.span("agent.step"):
+        pass
+    tracing.shutdown()
+    assert tracing.export_status().line().startswith("trace: none, ")
+
+
+def test_a_link_never_holds_the_login_of_its_address() -> None:
+    login = "https://user:pw@lf.test"
+    named = {**LANGFUSE, "LANGFUSE_BASE_URL": login}
+    asked = find_links(named, Service({"data": [{"id": "p1"}]}).transport)
+    given = find_links({**named, "LANGFUSE_PROJECT_ID": "p1"})
+    assert asked == given == LangfuseLinks("https://lf.test", "p1")
+
+    host = "https://user:pw@langsmith.example/api/v1/otel"
+    env = {**LANGSMITH, "OTEL_EXPORTER_OTLP_ENDPOINT": host}
+    service = Service([{"id": PROJECT, "tenant_id": WORKSPACE}])
+    found = find_links(env, service.transport)
+    assert isinstance(found, LangSmithLinks)
+    assert found.trace(TRACE, ROOT).startswith("https://langsmith.example/o/")
