@@ -195,7 +195,7 @@ Constitution Check for this slice (version 1.8.0):
 |---|---|---|
 | I, II, III | Pass | `ty`, `ruff` and the offline tests in CI; tests written with each task |
 | IV. KISS, YAGNI, DRY | Pass | No new dependency; one shared class instead of a copy of the judges' |
-| V. Single responsibility, open/closed | Pass | A new paid kind is a subclass; `engine.py` and `server.py` name none |
+| V. Single responsibility, open/closed | Pass | A new paid kind is a subclass; `engine.py` names none, `server.py` only for the two start forms |
 | V. Law of Demeter, store boundary, coupling | Pass | `tests/test_law_of_demeter.py`, `tests/test_store_boundary.py`, `tests/pipeline/test_guard.py` |
 | Security layers | Pass | Rows and tests named in `docs/security.md` |
 | Program execution | Pass | Fixed argument lists with this interpreter, no shell; the results folder is data, not code |
