@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -46,6 +47,7 @@ from pydantic import BaseModel, ValidationError
 
 from crawler import memory as mem
 from crawler import probe, proposals, sample, search, terms
+from crawler.classify import CLASSIFIER_TIMEOUT_S
 from crawler.config import (
     COMPACT_AT_SHARE,
     CONTEXT_WINDOW_TOKENS,
@@ -61,6 +63,7 @@ from crawler.config import (
     TOOL_OUTPUT_MAX_CHARS,
     WRITE_RETRIES,
     WRITE_TIMEOUT_S,
+    ModelSpec,
 )
 from crawler.contracts import (
     CheckResult,
@@ -76,7 +79,9 @@ from crawler.contracts import (
     domain_of,
     redact_url,
 )
+from crawler.model_call import Charge, charge_of, longest_s, most_tokens, pay
 from crawler.runstate import RunState, Services
+from pipeline.progress import HEARTBEAT_S, Progress
 
 # Refusals a tool makes on purpose: they neither count toward escalation nor reset it.
 NOT_FAILURES = frozenset(
@@ -94,6 +99,7 @@ NOT_FAILURES = frozenset(
     }
 )
 WORKLIST_SHOWN = 30
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
 def tool_span_attributes(args: object, result: Contract) -> dict[str, str]:
@@ -165,7 +171,8 @@ def build_tools(state: RunState, services: Services) -> dict[str, Tool]:
             sample.DESCRIPTION,
             UrlInput,
             lambda a: sample.sample_content(a, state, services, robots),
-            budget(SAMPLE_TIMEOUT_S, SAMPLE_RETRIES, hops=2) + 60.0,
+            budget(SAMPLE_TIMEOUT_S, SAMPLE_RETRIES, hops=2)
+            + longest_s(CLASSIFIER_TIMEOUT_S),
         ),
         Tool(
             "read_terms",
@@ -249,6 +256,21 @@ def _estimate_tokens(messages: Sequence[BaseMessage], tools: dict[str, Tool]) ->
     return chars // 3 + 500
 
 
+def _most_input_tokens(messages: Sequence[BaseMessage], tools: dict[str, Tool]) -> int:
+    """For the reservation, where too low would cost money the run does not have."""
+    texts = [str(m.content) for m in messages]
+    texts += [json.dumps(t.spec()) for t in tools.values()]
+    return sum(map(most_tokens, texts)) + 500
+
+
+def _problem(reply: object) -> str:
+    """Why a reply cannot be used, as a code for the trace; empty when it can."""
+    if not isinstance(reply, AIMessage):
+        return "bad_reply"
+    refused = (reply.response_metadata or {}).get("stop_reason") == "refusal"
+    return "refusal" if refused else ""
+
+
 class GraphState(TypedDict):
     messages: list[BaseMessage]
     pending: AIMessage | None
@@ -262,11 +284,16 @@ class Crawler:
         services: Services,
         model: ChatModel,
         tools: dict[str, Tool] | None = None,
+        *,
+        heartbeat_s: float = HEARTBEAT_S,
     ) -> None:
         self.state = state
         self.model = model
         self.tools = tools if tools is not None else build_tools(state, services)
         self._tracing = services.tracing
+        self._sleep = services.sleep
+        self._progress = Progress(state.log)
+        self._heartbeat_s = heartbeat_s
         self._inflight = asyncio.Semaphore(state.config.concurrency)
 
     # --- nodes --------------------------------------------------------------------
@@ -280,42 +307,14 @@ class Crawler:
             return {**graph, "pending": None, "done": True}
         model_spec = state.config.agent_model
         worst = model_spec.worst_case_usd(
-            _estimate_tokens(graph["messages"], self.tools)
+            _most_input_tokens(graph["messages"], self.tools)
         )
         if not await state.reserve_cost(worst):
             return {**graph, "pending": None, "done": True}
         state.iterations_used += 1
-        tracing = self._tracing
-        with tracing.span("agent.step", iteration=state.iterations_used) as span:
-            try:
-                reply = await self.model.ainvoke(graph["messages"])
-            except Exception as error:
-                await state.settle_cost(worst, 0.0)
-                span.set_attribute("error", tracing.redact(type(error).__name__))
-                tracing.mark_failed(span, type(error).__name__)
-                return self._fail("agent", graph)
-            usage = getattr(reply, "usage_metadata", None) or {}
-            input_tokens = int(usage.get("input_tokens", 0))
-            output_tokens = int(usage.get("output_tokens", 0))
-            cost = model_spec.cost_usd(input_tokens, output_tokens)
-            await state.settle_cost(worst, cost)
-            span.set_attribute("cost_usd", round(cost, 6))
-            tracing.generation(
-                span,
-                model_spec.model,
-                input_tokens,
-                output_tokens,
-                cost,
-                _transcript(graph["messages"]),
-                _transcript([reply]),
-            )
-            if not isinstance(reply, AIMessage):
-                tracing.mark_failed(span, "bad_reply")
-            elif (reply.response_metadata or {}).get("stop_reason") == "refusal":
-                tracing.mark_failed(span, "refusal")
-        if not isinstance(reply, AIMessage):
-            return self._fail("agent", graph)
-        if (reply.response_metadata or {}).get("stop_reason") == "refusal":
+        with self._progress.unit(f"t{state.iterations_used}") as unit:
+            reply, unit.outcome = await self._ask(graph["messages"], worst)
+        if reply is None:
             return self._fail("agent", graph)
         state.record_success("agent")
         if not reply.tool_calls:
@@ -325,6 +324,60 @@ class Crawler:
             "pending": reply,
             "done": False,
         }
+
+    async def _ask(
+        self, messages: list[BaseMessage], worst: float
+    ) -> tuple[AIMessage | None, str]:
+        """One turn of the model, paid for and traced: its reply, or why there is none.
+
+        The second value is what the progress line says: the tools it asked for.
+        """
+        state, tracing = self.state, self._tracing
+        spec = state.config.agent_model
+        with tracing.span("agent.step", iteration=state.iterations_used) as span:
+            try:
+                reply = await pay(
+                    state,
+                    worst,
+                    lambda: self.model.ainvoke(messages),
+                    lambda answer: charge_of(spec, answer, worst).cost_usd,
+                    sleep=self._sleep,
+                )
+            except Exception as error:
+                name = type(error).__name__
+                span.set_attribute("error", tracing.redact(name))
+                tracing.mark_failed(span, name)
+                return None, f"FAILED {name}"
+            paid = charge_of(spec, reply, worst)
+            self._note(paid)
+            span.set_attribute("cost_usd", round(paid.cost_usd, 6))
+            tracing.generation(
+                span,
+                paid.model,
+                paid.input_tokens,
+                paid.output_tokens,
+                paid.cost_usd,
+                _transcript(messages),
+                _transcript([reply]),
+            )
+            problem = _problem(reply)
+            if problem or not isinstance(reply, AIMessage):
+                tracing.mark_failed(span, problem)
+                return None, f"FAILED {problem}"
+        asked = Counter(str(call["name"]) for call in reply.tool_calls)
+        said = [f"{name} x{n}" if n > 1 else name for name, n in asked.items()]
+        return reply, ", ".join(said) or "no more tools"
+
+    def _note(self, paid: Charge) -> None:
+        """Say which model answered when it was not the first one (FR-048)."""
+        state = self.state
+        first = state.config.agent_model
+        if not paid.planned:
+            state.log.warning(
+                "a model outside the plan answered (%s); charged in full", paid.model
+            )
+        elif paid.model != first.model:
+            state.fallback_steps += 1
 
     def _fail(self, name: str, graph: GraphState) -> GraphState:
         state = self.state
@@ -550,32 +603,40 @@ class Crawler:
             "pending": None,
             "done": False,
         }
-        limit = 2 * state.budget.max_iterations + 1
-        with self._tracing.span("crawler.run") as root:
-            self._tracing.mark_root(root)
+        turns = state.budget.max_iterations
+        limit = 2 * turns + 1
+        tracing = self._tracing
+        with (
+            tracing.span("crawler.run") as root,
+            self._progress.beating(self._heartbeat_s),
+        ):
+            tracing.mark_root(root)
+            state.log.info(tracing.link_line())
+            self._progress.phase("turn", turns)
             await self.compile().ainvoke(initial, config={"recursion_limit": limit})
         self.end_task()
         return state
 
 
-def chat_model(
-    spec_model: str, max_tokens: int, api_key: str, tools: dict[str, Tool]
-) -> ChatModel:
+def chat_model(spec: ModelSpec, api_key: str, tools: dict[str, Tool]) -> ChatModel:
     """The real agent model: Claude via ``langchain-anthropic``, tools bound.
 
-    Server-side refusal fallbacks are on (``fallbacks: "default"``), so a declined
-    request is re-run on a fallback model inside the same call.
+    A declined request is run again on the configured fallback inside the same call.
+    It is named, never ``"default"``, so its price is known before the run starts.
     """
     from langchain_anthropic import ChatAnthropic
 
     chat = ChatAnthropic(
-        model_name=spec_model,
-        max_tokens_to_sample=max_tokens,
+        model_name=spec.model,
+        max_tokens_to_sample=spec.max_output_tokens,
         api_key=api_key,
         effort="medium",
         timeout=120,
+        max_retries=0,  # retried, and paid for, by model_call.pay
         stop=None,
-        betas=["server-side-fallback-2026-07-01"],
-        model_kwargs={"fallbacks": "default"},
+        betas=[FALLBACK_BETA] if spec.fallback else None,
+        model_kwargs={"fallbacks": [{"model": spec.fallback.model}]}
+        if spec.fallback
+        else {},
     )
     return chat.bind_tools([tool.spec() for tool in tools.values()])

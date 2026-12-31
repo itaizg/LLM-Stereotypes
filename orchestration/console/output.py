@@ -27,6 +27,12 @@ _PROGRESS = re.compile(
     r"^([a-z_]{2,}(?: [a-z_]{2,})?)(?: ([a-z]))? (\d+) of (\d+|\?)\s"
 )
 _COST = re.compile(r"^cost: spent_usd=(\d+\.\d+) reserved_usd=(\d+\.\d+) ")
+_TRACE = re.compile(r"^trace: (?:none, (.+)|(.+))$")
+# No user name or password, no quotes, no white space.
+_WEB_ADDRESS = re.compile(
+    r"https?://[A-Za-z0-9.-]+(?::\d{1,5})?/[A-Za-z0-9._~:/?#\[\]!$&()*+,;=%-]*"
+)
+LONGEST_ADDRESS = 1_000
 MICRO = 1_000_000
 _CANDIDATE = re.compile(r"^candidate (\S+) exam=(\S+) domain=(\S+)$")
 _NAMED_ERROR = ("usage:", "refused:", "locked:", "error:", "crawler:", "crawler eval")
@@ -105,6 +111,21 @@ def cost(line: str) -> tuple[int, int] | None:
     if not match:
         return None
     return round(float(match[1]) * MICRO), round(float(match[2]) * MICRO)
+
+
+def trace(line: str) -> dict[str, str] | None:
+    """An agent run's ``trace:`` line: its link, or why there is none (FR-050).
+
+    Only a plain web address becomes a link. The page checks it once more.
+    """
+    match = _TRACE.match(unprefixed(line))
+    if not match:
+        return None
+    if match[1]:
+        return {"note": match[1][:HEADLINE_LIMIT]}
+    if _WEB_ADDRESS.fullmatch(match[2]) and len(match[2]) <= LONGEST_ADDRESS:
+        return {"url": match[2]}
+    return {"note": "the trace address was not a plain web address"}
 
 
 def summary_line(lines: Sequence[str], prefix: str) -> str:

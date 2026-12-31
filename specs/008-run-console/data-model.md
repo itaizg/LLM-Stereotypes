@@ -9,7 +9,7 @@ SQLite database `history.db` in the console's home folder ([research R3](researc
 | `id` | integer | Primary key; also the queue order for new runs |
 | `kind` | text | `catalog`, `acquisition`, `fetch`, `agent`, `judges` |
 | `exams` | JSON list | Only for `acquisition` and `fetch`; not empty; each in the catalog when created |
-| `options` | JSON object | Paid runs: configuration file, or the two models and whether it is a test run |
+| `options` | JSON object | Paid runs: the name of the agent's configuration file, or the two models and whether it is a test run |
 | `external_id` | text, null | The agent's or judges' own run id, chosen by the console when the paid step first starts, so its folder can be linked and resumed |
 | `state` | text | See below |
 | `queue_position` | integer, null | The queue order; read only while `queued`. A resumed run gets a new last place. Null in a history made before 2026-12-29, where the id is the order |
@@ -29,7 +29,7 @@ SQLite database `history.db` in the console's home folder ([research R3](researc
 | `state` | text | `waiting`, `running`, `retry_wait`, `succeeded`, `succeeded_with_errors`, `failed`, `cancelled`, `interrupted`, `not_run` |
 | `retry_at` | text, null | Set only in `retry_wait` |
 | `summary` | text, null | The command's own summary line, masked |
-| `facts` | JSON object | Small results: pending candidate ids, error count, limit reached, target missed, steps answered by the fallback model |
+| `facts` | JSON object | Small results: pending candidate ids, error count, limit reached, target missed, and for the agent the link to its trace or why there is none |
 
 ## attempts
 

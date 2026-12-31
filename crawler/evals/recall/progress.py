@@ -14,16 +14,17 @@ page text.
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import logging
 import sys
-import time
 from collections.abc import AsyncGenerator, Generator
-from dataclasses import dataclass
 from pathlib import Path
 
-HEARTBEAT_S = 30.0
+from pipeline import progress
+from pipeline.progress import HEARTBEAT_S, Unit
+
+__all__ = ["HEARTBEAT_S", "Progress", "Unit", "run_log"]
+
 LOG_FORMAT = "%(asctime)s %(levelname)s %(message)s"
 LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
@@ -57,84 +58,14 @@ def run_log(path: Path | None) -> Generator[None]:
             handler.close()
 
 
-@dataclass
-class Unit:
-    """What a unit of work reports when it ends; set ``outcome`` before leaving it."""
-
-    outcome: str = "done"
-
-
-class Progress:
-    """Counts units against a total and says what it is doing, for the logs."""
+class Progress(progress.Progress):
+    """The shared counter, writing to the eval commands' log."""
 
     def __init__(self) -> None:
-        self._started = time.monotonic()
-        self._phase = "starting"
-        self._total: int | None = None
-        self._done = 0
-        self._last = "nothing yet"
-
-    def phase(self, name: str, total: int | None = None) -> None:
-        self._phase, self._total, self._done = name, total, 0
-        count = "" if total is None else f", {total} to do"
-        log.info("%s: starting%s", name, count)
-
-    def status(self) -> str:
-        total = "?" if self._total is None else str(self._total)
-        return (
-            f"{self._phase} {self._done} of {total} done, last: {self._last}, "
-            f"{time.monotonic() - self._started:.0f}s since the start"
-        )
-
-    @contextlib.contextmanager
-    def unit(self, label: str) -> Generator[Unit]:
-        """One URL, query or file: logged when it ends, with its outcome and time."""
-        self._last = f"{label} (running)"
-        began = time.monotonic()
-        unit = Unit()
-        try:
-            yield unit
-        except Exception as error:
-            self._done += 1
-            log.error(
-                "%s %s of %s  %s  FAILED %s: %s  %.1fs",
-                self._phase,
-                self._done,
-                self._of(),
-                label,
-                type(error).__name__,
-                error,
-                time.monotonic() - began,
-            )
-            raise
-        self._done += 1
-        self._last = label
-        log.info(
-            "%s %s of %s  %s  %s  %.1fs",
-            self._phase,
-            self._done,
-            self._of(),
-            label,
-            unit.outcome,
-            time.monotonic() - began,
-        )
-
-    def _of(self) -> str:
-        return "?" if self._total is None else str(self._total)
+        super().__init__(log)
 
     @contextlib.asynccontextmanager
     async def heartbeat(self, interval_s: float = HEARTBEAT_S) -> AsyncGenerator[None]:
-        """A ``still working`` line every ``interval_s`` while the body runs."""
-
-        async def beat() -> None:
-            while True:
-                await asyncio.sleep(interval_s)
-                log.info("still working: %s", self.status())
-
-        task = asyncio.create_task(beat())
-        try:
+        """``beating`` for the commands that run on an event loop."""
+        with self.beating(interval_s):
             yield
-        finally:
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task

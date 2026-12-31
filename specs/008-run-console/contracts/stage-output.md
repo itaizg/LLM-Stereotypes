@@ -12,6 +12,8 @@ Changing a line below is a breaking change: update the console's reader and its 
 | `candidate <id> exam=<exam> domain=<domain>` | output | Pending ids. Unchanged |
 | `exams` ids, then `exams: count=N` | output | Exam list. Unchanged |
 | `cost: spent_usd=0.4123 reserved_usd=0.0300 approved_usd=5.0000` | error | Live cost of a paid run |
+| `trace: <address>`, or `trace: none, <reason>` | error | Link to the agent run's trace, or why there is none (FR-050). The last one counts; an address that is not plain `http` or `https` is dropped |
+| `agent: status=… limit=… proposals=…` | output | Summary of an agent run |
 
 A log prefix (time and level, or the crawler's `msg=` form) is removed before matching. Anything else is only shown.
 

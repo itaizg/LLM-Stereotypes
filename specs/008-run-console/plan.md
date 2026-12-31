@@ -180,6 +180,28 @@ The maintainer asked for the judges first. This slice is one pull request on top
 
 `feat/crawler-search-recall` was compared with `main` on 2026-12-29: its judge code is on `main`, in a later version.
 
+## Slice of 2026-12-31: agent runs
+
+One pull request on `main`, with the rest of delivery PR 3 and the trace links the maintainer asked for:
+
+- **In**: `Progress` moved to `pipeline/` (T033), the agent's plan, limit, retries, fallback and progress (T038 to T043), agent runs in the console (T048 to T051), trace links (T071 to T075).
+- **Not in**: progress lines of `discover` and `fetch` (T034, T035), retries and resume of a pipeline run, history. Approving unknown exam editions is another pull request.
+- **Structure**: what judge and agent runs share (plan, approval, recheck, copy) stays in `paid.py`; what differs is in `judge_runs.py` and `agent_runs.py`. The engine and the server look a run up by its kind.
+- **New untrusted paths**: the configuration name in a command and the trace address on the page. Each has two controls and a hostile-input test in `docs/security.md`.
+
+Constitution Check for this slice (version 1.8.0):
+
+| Rule | Status | Evidence |
+|---|---|---|
+| I, II, III | Pass | `ty`, `ruff` and the offline tests in CI; tests written with each task |
+| IV. KISS, YAGNI, DRY | Pass | No new dependency; one shared class instead of a copy of the judges' |
+| V. Single responsibility, open/closed | Pass | A new paid kind is a subclass; `engine.py` names none, `server.py` only for the two start forms |
+| V. Law of Demeter, store boundary, coupling | Pass | `tests/test_law_of_demeter.py`, `tests/test_store_boundary.py`, `tests/pipeline/test_guard.py` |
+| Security layers | Pass | Rows and tests named in `docs/security.md` |
+| Program execution | Pass | Fixed argument lists with this interpreter, no shell; the results folder is data, not code |
+| Logs | Pass | `test_run_progress.py`: a line per turn, a line every 30 seconds, `run.log` |
+| Scientific integrity | Pass | No paid run was made; what is not proven is named in R17 |
+
 ## Risks
 
 | Risk | Response |

@@ -14,7 +14,8 @@ take the run past its limits (FR-002, contracts/tools.md "Budget reservation").
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Protocol, TypeVar
@@ -36,6 +37,7 @@ from crawler.lexicon import Lexicon
 from crawler.memory import CrawlerMemory, NullMemory
 from crawler.netsafe import SafeClient
 from crawler.tracing import Tracing
+from pipeline.progress import Log
 from pipeline.store import Store
 
 T = TypeVar("T")
@@ -107,6 +109,9 @@ class RunState:
     config: RunConfig
     memory: CrawlerMemory = field(default_factory=NullMemory)
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
+    log: Log = field(default=logging.getLogger("crawler.run"))
+    approved_usd: float | None = None  # what a person agreed to, when above the limit
+    fallback_steps: int = 0
     queries_used: int = 0
     iterations_used: int = 0
     cost_usd: float = 0.0
@@ -178,6 +183,7 @@ class RunState:
                 self.stop_limit = self.stop_limit or StopLimit.COST
                 return False
             self.reserved_usd += amount_usd
+            self._say_cost()
             return True
 
     async def settle_cost(self, reserved_usd: float, actual_usd: float) -> None:
@@ -185,6 +191,16 @@ class RunState:
         async with self.lock:
             self.reserved_usd = max(0.0, self.reserved_usd - reserved_usd)
             self.cost_usd += actual_usd
+            self._say_cost()
+
+    def _say_cost(self) -> None:
+        """The run console reads this line (spec 008, contracts/stage-output.md)."""
+        self.log.info(
+            "cost: spent_usd=%.6f reserved_usd=%.6f approved_usd=%.6f",
+            self.cost_usd,
+            self.reserved_usd,
+            self.approved_usd or self.budget.max_cost_usd,
+        )
 
     # --- run outcome --------------------------------------------------------------
 
@@ -223,6 +239,7 @@ class Services:
     detector: LanguageDetector
     safety: Safety = field(default_factory=load_safety)
     consent: Consent = field(default_factory=load_consent)
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep  # between retries
 
     async def in_store(self, fn: Callable[[Store], T]) -> T:
         """Run ``fn`` on the store; tools ask for this, not for the session itself."""

@@ -100,6 +100,7 @@ __BASE_CSS__
         <label><input type="radio" name="kind" value="fetch"> Fetch only</label>
         <label><input type="radio" name="kind" value="catalog"> Catalog validation</label>
         <label><input type="radio" name="kind" value="judges"> Judges (costs money)</label>
+        <label><input type="radio" name="kind" value="agent"> Agent (costs money)</label>
       </fieldset>
       <fieldset id="exams">
         <legend>Exams</legend>
@@ -114,6 +115,11 @@ __BASE_CSS__
         </fieldset>
         <label class="field"><span>First judge</span><select id="model-a"></select></label>
         <label class="field"><span>Second judge</span><select id="model-b"></select></label>
+      </div>
+      <div id="agent" class="plan" hidden>
+        <label class="field"><span>Configuration</span><select id="config"></select></label>
+      </div>
+      <div id="paid" class="plan" hidden>
         <label class="field"><span>Allowance for this run, in dollars</span><input id="allowance" type="number" min="0" max="9999" step="0.01" value="10"></label>
         <div id="plan" class="plan" role="status"></div>
       </div>
@@ -135,9 +141,15 @@ __BASE_CSS__
         </div>
         <p id="run-meta" class="muted">Start one, and its steps appear here.</p>
         <p id="run-cost" hidden></p>
+        <p id="trace-note" class="muted" hidden></p>
         <p id="run-reason" class="error"></p>
+        <div id="ended" class="muted" hidden>
+          <p></p>
+          <div id="upload"><p>Its files are only on this computer. To copy them to the bucket, run this in the project folder:</p><code class="mono"></code></div>
+        </div>
       </div>
       <div class="actions">
+        <a id="trace" target="_blank" rel="noopener noreferrer" hidden>Open the trace</a>
         <a id="report" target="_blank" rel="noopener" hidden>Open the report</a>
         <button type="button" id="live" class="plain" hidden>Follow the running step</button>
         <button type="button" id="resume" class="plain" hidden>Resume</button>
@@ -145,8 +157,8 @@ __BASE_CSS__
       </div>
     </div>
     <section id="resume-card" class="card" aria-labelledby="resume-title" hidden>
-      <h2 id="resume-title">Resume the judges</h2>
-      <p class="muted">Answers already paid for are kept. This covers only what is left.</p>
+      <h2 id="resume-title">Resume this run</h2>
+      <p id="resume-about" class="muted"></p>
       <form>
         <label class="field"><span>Allowance for the rest, in dollars</span><input type="number" min="0" max="9999" step="0.01" value="10"></label>
         <div class="plan" role="status"></div>
@@ -199,6 +211,7 @@ __BASE_CSS__
 <script nonce="__NONCE__">
 __BASE_JS__
 __PAID_JS__
+__KINDS_JS__
 const LOG_LINES = 10000;
 const LOG_CHARS = 1000000;
 const FIRST_IDS = 5;
@@ -210,9 +223,7 @@ const TONES = {
 const label = (state) => words(state).replace(/^./, (first) => first.toUpperCase());
 const tone = (state) => TONES[state] || "idle";
 const title = (step) => words(step.name) + (step.exam ? " " + step.exam : "");
-const size = (run) => run.options.trial ? "test run" : "full benchmark";
-const isJudges = (run) => run.kind === "judges";
-const runName = (run) => `Run ${run.id}: ${words(run.kind)}` + (isJudges(run) ? `, ${size(run)}` : "");
+const runName = (run) => `Run ${run.id}: ${words(run.kind)}` + (PAID[run.kind] ? `, ${PAID[run.kind].row(run)}` : "");
 const seconds = (from, to) => Math.max(0, (to - Date.parse(from)) / 1000);
 const time = (at) => new Date(at).toLocaleTimeString([], { hour12: false });
 
@@ -247,38 +258,17 @@ let sending = false, unanswered = null;
 function kind() { return document.querySelector("[name=kind]:checked").value; }
 function picked() { return [...document.querySelectorAll("[name=exam]:checked")].map((box) => box.value); }
 function showForm() {
-  const judges = kind() === "judges", button = $("start").querySelector("[type=submit]");
-  $("exams").hidden = judges || kind() === "catalog";
-  $("judge").hidden = !judges;
-  if (judges) {
-    if (!offered) offered = offer();
-    startPlan.show(sending || !$("model-a").value || !$("model-b").value);
+  const paid = PAID[kind()], button = $("start").querySelector("[type=submit]");
+  $("exams").hidden = Boolean(paid) || kind() === "catalog";
+  $("paid").hidden = !paid;
+  for (const each of Object.values(PAID)) $(each.box).hidden = each !== paid;
+  if (paid) {
+    paid.offer();
+    startPlan.show(sending || !paid.ready());
     return;
   }
   setText(button, "Start");
   button.disabled = sending || (kind() !== "catalog" && !picked().length);
-}
-
-// --- the judges' form ---
-
-function judgeOptions() {
-  const trial = document.querySelector("[name=size]:checked").value === "trial";
-  return { model_a: $("model-a").value, model_b: $("model-b").value, trial };
-}
-
-let offered = null;
-async function offer() {
-  try {
-    const form = await get("/api/judge");
-    for (const [id, models, last] of [["model-a", form.a, form.last.model_a], ["model-b", form.b, form.last.model_b]]) {
-      $(id).replaceChildren(...models.map((model) => new Option(model, model, false, model === last)));
-    }
-  } catch (error) {
-    offered = null;  // choosing Judges again asks again
-    $("start-error").textContent = "The judge models cannot be read: " + error.message;
-    return;
-  }
-  showForm();
 }
 
 async function sendOnce(body) {
@@ -296,8 +286,8 @@ async function sendOnce(body) {
 const startPlan = new Approval({
   box: $("plan"), allowance: $("allowance"), verb: "start",
   button: $("start").querySelector("[type=submit]"), error: $("start-error"),
-  ask: () => post("/api/plan", { kind: "judges", options: judgeOptions() }),
-  send: (answer) => sendOnce({ kind: "judges", options: judgeOptions(), ...answer }),
+  ask: () => post("/api/plan", { kind: kind(), options: PAID[kind()].options() }),
+  send: (answer) => sendOnce({ kind: kind(), options: PAID[kind()].options(), ...answer }),
 });
 
 async function options() {
@@ -308,10 +298,11 @@ async function options() {
     line.append(input, el("span", exam, "mono"));
     return line;
   }));
+  fill("config", found.agent.configs, found.agent.last.config);
   if (found.catalog_error) {
     $("start-error").textContent = "The catalog cannot be read: " + found.catalog_error;
     for (const radio of document.querySelectorAll("[name=kind]")) {
-      radio.disabled = !["catalog", "judges"].includes(radio.value);
+      radio.disabled = radio.value !== "catalog" && !PAID[radio.value];
       radio.checked = radio.value === "catalog";
     }
   }
@@ -335,7 +326,7 @@ $("start").addEventListener("submit", async (event) => {
   sending = true;
   showForm();
   $("start-error").textContent = "";
-  if (kind() === "judges") {
+  if (PAID[kind()]) {
     await startPlan.submit();
   } else {
     const exams = kind() === "catalog" ? [] : picked();
@@ -357,7 +348,7 @@ function showQueue(queue) {
     button.addEventListener("click", () => changeQueue(`/api/runs/${waiting.id}/cancel`));
     const head = el("div", undefined, "spread");
     head.append(el("strong", runName(waiting)), button);
-    item.append(head, el("div", isJudges(waiting) ? `${waiting.options.model_a} and ${waiting.options.model_b}` : waiting.exams.join(", ") || "Whole catalog", "muted"));
+    item.append(head, el("div", PAID[waiting.kind] ? PAID[waiting.kind].about(waiting) : waiting.exams.join(", ") || "Whole catalog", "muted"));
     return item;
   }) : [el("li", "Nothing waiting", "muted")]);
 }
@@ -421,13 +412,13 @@ function select(index) {
 function build() {
   const names = [...new Set(run.steps.map((step) => step.name))];
   const exams = [...new Set(run.steps.map((step) => step.exam))];
-  const pipeline = $("pipeline"), timeline = $("timeline");
+  const paid = PAID[run.kind], pipeline = $("pipeline"), timeline = $("timeline");
   pipeline.style.setProperty("--columns", names.length);
-  pipeline.replaceChildren(el("div", isJudges(run) ? "Judges" : "Exam", "head"), ...names.map((name) => el("div", label(name), "head")));
+  pipeline.replaceChildren(el("div", paid ? paid.head : "Exam", "head"), ...names.map((name) => el("div", label(name), "head")));
   timeline.replaceChildren();
   cells = [];
   for (const exam of exams) {
-    const row = exam || (isJudges(run) ? size(run) : "all");
+    const row = exam || (paid ? paid.row(run) : "all");
     const lane = el("div", undefined, "lane"), track = el("div", undefined, "track");
     lane.append(el("div", row, "mono"), track);
     timeline.append(lane);
@@ -622,8 +613,11 @@ function showPaid() {
   setText($("resume"), run.resume === "copy" ? "Copy the results again" : "Resume");
   if (resuming !== null && (resuming !== run.id || !run.resume)) resuming = null;
   $("resume-card").hidden = resuming === null;
+  if (resuming !== null) setText($("resume-about"), PAID[run.kind].resuming);
   $("report").hidden = !run.report;
   if (run.report) $("report").href = `/reports/${run.id}`;
+  showTrace(run);
+  showEnded(run);
   $("run-cost").hidden = !cost;
   if (!cost) return;
   const spent = cost.actual_usd === null ? "Nothing spent yet"

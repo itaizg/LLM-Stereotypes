@@ -12,7 +12,7 @@ from console_fakes import FakeClock, FakeLauncher, FakeProcess, Script
 
 from orchestration.console import kinds
 from orchestration.console.engine import Engine
-from orchestration.console.paid import JudgeRuns
+from orchestration.console.judge_runs import JudgeRuns
 from orchestration.console.store import Store
 
 NOW = "2026-01-01T00:00:00.000Z"
@@ -23,7 +23,14 @@ HANGING = Script(hang=True)
 def engine(
     home: Path, launcher: FakeLauncher, clock: FakeClock, judges: JudgeRuns
 ) -> Engine:
-    return Engine(Store(home), launcher, clock, home, lambda: ("enem", "sat"), judges)
+    return Engine(
+        Store(home),
+        launcher,
+        clock,
+        home,
+        lambda: ("enem", "sat"),
+        {JudgeRuns.kind: judges},
+    )
 
 
 def when_waiting(monkeypatch: pytest.MonkeyPatch, act: Callable[[], object]) -> None:

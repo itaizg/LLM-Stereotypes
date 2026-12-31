@@ -18,9 +18,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from crawler.config import ModelSpec
 from crawler.contracts import PageType, SiteType, Topic, redact_url
 from crawler.guard import sanitise_for_model
+from crawler.model_call import most_tokens
 from crawler.runstate import Classification
 
 CLASSIFIER_TEXT_MAX = 4_000
+CLASSIFIER_TIMEOUT_S = 30.0
 
 SYSTEM = (
     "You label web pages and PDFs for a research dataset of exam questions. The user "
@@ -82,8 +84,8 @@ def prompt_for(title: str, url: str, text: str) -> str:
 
 
 def estimate_input_tokens(title: str, url: str, text: str) -> int:
-    """A deliberately high estimate (two characters per token) for the reservation."""
-    return (len(SYSTEM) + len(prompt_for(title, url, text))) // 2 + 200
+    """A deliberately high estimate for the reservation."""
+    return most_tokens(SYSTEM + prompt_for(title, url, text)) + 200
 
 
 def parse_labels(raw: Any, input_tokens: int, output_tokens: int) -> Classification:
@@ -116,7 +118,8 @@ class ClaudeClassifier:
             max_tokens_to_sample=model.max_output_tokens,
             api_key=api_key,
             effort="low",
-            timeout=30,
+            timeout=CLASSIFIER_TIMEOUT_S,
+            max_retries=0,  # retried, and paid for, by model_call.pay
             stop=None,
         )
         self._runnable = chat.with_structured_output(_Labels, include_raw=True)

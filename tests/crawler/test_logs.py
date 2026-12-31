@@ -11,6 +11,7 @@ from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 
 from crawler.logs import RunLog, configure_logging
+from crawler.trace_links import find_links
 from crawler.tracing import CONTENT_KEYS, Tracing, open_trace
 
 RUN_ID = "cr_20261125T020000_abcd"
@@ -110,18 +111,15 @@ LANGFUSE = {
 
 
 def linked(fmt: str | None = None) -> tuple[Tracing, io.StringIO]:
-    from crawler.tracing import TraceLinks
-
     env = {**LANGFUSE, **({"CRAWLER_LOG_FORMAT": fmt} if fmt else {})}
     console = io.StringIO()
-    links = TraceLinks.from_env(env)
     tracing = Tracing(
         RUN_ID,
         io.StringIO(),
         env=env,
         otlp_exporter=NullExporter(),
         console=configure_logging(env, console),
-        links=links,
+        find=lambda: find_links(env),
     )
     return tracing, console
 
@@ -129,41 +127,6 @@ def linked(fmt: str | None = None) -> tuple[Tracing, io.StringIO]:
 class NullExporter(SpanExporter):
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
         return SpanExportResult.SUCCESS
-
-
-def test_links_come_from_the_endpoint_and_the_project_id() -> None:
-    from crawler.tracing import TraceLinks
-
-    links = TraceLinks.from_env(LANGFUSE)
-    assert links is not None and links.base_url == "http://localhost:3000"
-    assert links.trace("ab" * 16) == (
-        "http://localhost:3000/project/proj123/traces/" + "ab" * 16
-    )
-    assert links.observation("ab" * 16, "cd" * 8).endswith(
-        "/traces/" + "ab" * 16 + "?observation=" + "cd" * 8
-    )
-    explicit = TraceLinks.from_env(
-        {**LANGFUSE, "LANGFUSE_BASE_URL": "https://lf.example/"}
-    )
-    assert explicit is not None and explicit.base_url == "https://lf.example"
-
-
-def test_no_links_without_export_or_project() -> None:
-    from crawler.tracing import TraceLinks
-
-    assert TraceLinks.from_env({}) is None
-    no_project = {
-        "OTEL_EXPORTER_OTLP_ENDPOINT": LANGFUSE["OTEL_EXPORTER_OTLP_ENDPOINT"]
-    }
-    assert TraceLinks.from_env(no_project) is None
-    assert TraceLinks.from_env(no_project, lookup=lambda base, env: "p9") == (
-        TraceLinks("http://localhost:3000", "p9")
-    )
-    odd = {
-        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector:4318",
-        **{"LANGFUSE_PROJECT_ID": "p"},
-    }
-    assert TraceLinks.from_env(odd) is None  # not a Langfuse endpoint, no base URL
 
 
 def test_the_run_start_and_each_tool_line_link_to_langfuse() -> None:

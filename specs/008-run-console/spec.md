@@ -50,6 +50,14 @@ On the same day this spec was split. The agent's reusable record and the labelli
 
 - Q: Should the console also offer a small, cheap test run of the judge? → A: Yes, next to the full benchmark. Its score means nothing, so it is marked as a test and kept away from the review page.
 
+### Session 2026-12-31
+
+The maintainer asked for agent runs from the page, in a pull request of their own, with "langfuse/langsmith tracking links". The first answer follows from that; the other two are defaults, open to change.
+
+- Q: Which tracing service do the links lead to? → A: To the one the run sends its trace to. Both Langfuse and LangSmith work; neither is required, and a run never sends to both.
+- Q: What does the page show when a run has no trace to link to? → A: The reason, for example that tracing is off. A missing link never stops or fails a run.
+- Q: Does this change where runs send their traces? → A: No. That stays a setting of the environment (spec 004), and the console never asks for a key.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Start a run and watch it live (Priority: P1)
@@ -147,6 +155,7 @@ As the maintainer, I start the agent or its judges from the same page, see what 
 8. **Given** a judge run was interrupted, **When** I resume it, **Then** answers already paid for are reused, and only the remaining cost is checked against the allowance shown for the resume.
 9. **Given** the judges finish but miss their accuracy target, **When** I open the run, **Then** it shows as succeeded with the target marked as missed.
 10. **Given** I choose a test run, **When** I start and finish it, **Then** it goes through the same cost check, limit, log and copy as a benchmark, is named a test run everywhere, and the Judge review page still shows the last benchmark.
+11. **Given** runs send their traces to Langfuse or LangSmith, **When** an agent run has started, **Then** its page links to that run's trace, and when there is no link the page says why.
 
 ---
 
@@ -181,6 +190,7 @@ As the maintainer, I have one way to run the pipeline, with no Dagster code, pac
 - **Bucket not reachable or not configured**: a paid run is refused before it spends anything. If the copy fails afterwards, only the copy is repeated on resume, never the paid work.
 - **Agent already running elsewhere** (for example, started by n8n): the console shows that it is busy and starts nothing.
 - **Agent or judge run stopped half way**: money already spent is shown. The agent cannot continue a stopped run. Starting again is a new run with a new cost check.
+- **Trace not reachable**: tracing is off, the service does not answer, or its project is not found. The run goes on, and the page shows the reason instead of a link. If the project appears only while the run sends its first trace, the link is looked up again at the end.
 - **Second console**: starting a second console on the same history is refused with a clear message.
 - **Port in use**: the console says so and exits, instead of moving to another port silently.
 - **Mac sleeps during a retry wait**: the retry starts once the Mac wakes if its time has passed.
@@ -237,6 +247,8 @@ As the maintainer, I have one way to run the pipeline, with no Dagster code, pac
 - **FR-048**: The judges MUST NOT switch to another model during a run. If a judge model fails, the run stops and can be resumed with the same model. The agent MAY fall back to at most one model, only when the first declines a request, and only if that model is named in the run's configuration with its price. The page MUST show the fallback model and price before the run starts, and the run MUST record which model answered each step.
 
 - **FR-049**: The start form for a judge run MUST offer a test run of about 30 reference items, spread evenly over the three labels. It MUST be named a test run on the page and in its report, MUST never count as a passed benchmark, and MUST NOT change what the Judge review page shows.
+
+- **FR-050**: The page MUST show a link from each agent run to its trace in the service the run sends it to, Langfuse or LangSmith, as soon as the run has started. When there is no link, the page MUST say why. A missing link, or a tracing service that does not answer, MUST NOT stop, delay by more than a few seconds, or fail a run. Only a web address without a user name or password may become a link.
 
 **Logging and progress**
 
@@ -300,6 +312,7 @@ As the maintainer, I have one way to run the pipeline, with no Dagster code, pac
 - **SC-015**: In tests, 0 paid runs exceed their approved amount, and 0 are retried automatically.
 - **SC-016**: 100% of a paid run's output files are in the bucket with matching content when the run shows as succeeded.
 - **SC-017**: In tests, runs added while another is active start in the order they were added, 0 overlap, and 0 start by themselves after a restart.
+- **SC-018**: In tests, 100% of agent runs with a reachable, configured tracing service show a link to their own trace while they run, and 100% of the others show the reason and still finish.
 
 ## Assumptions
 
@@ -340,7 +353,7 @@ The answers under Clarifications replace the brief where they differ.
 
 - Schedules, notifications, user accounts, hosting and multiple machines.
 - A general workflow engine.
-- Running the harness, or the crawler's other evals, from the console. n8n and Langfuse stay as they are.
+- Running the harness, or the crawler's other evals, from the console. n8n and the way traces are sent stay as they are; the page only links to them (FR-050).
 - Letting agent runs reuse what earlier runs recorded, and labelling an agent run's results. Both are in spec 009.
 - Approving the agent's proposals in the console. That stays in the existing review steps.
 - Building pipeline stages that do not exist yet.

@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from orchestration.console import output
+from orchestration.console import kinds, output
+
+# The agent's exit code when it stopped at one of its limits: its work is kept (FR-045).
+AGENT_LIMIT = 6
 
 
 def step_state(name: str, exit_code: int, summary: str) -> str:
+    if name == kinds.AGENT and exit_code == AGENT_LIMIT:
+        return "succeeded_with_errors"
     if exit_code != 0:
         return "failed"
     if name == "fetch" and output.count(summary, "errors"):

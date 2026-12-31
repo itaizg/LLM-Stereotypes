@@ -33,7 +33,7 @@ from typing import Any
 
 import httpx
 
-from crawler import approval
+from crawler import approval, console_plan
 from crawler.config import (
     RUN_ID_PATTERN,
     RunConfig,
@@ -144,10 +144,7 @@ class Factory:
 def _real_model(
     config: RunConfig, env: Mapping[str, str], tools: dict[str, Tool]
 ) -> ChatModel:
-    spec = config.agent_model
-    return chat_model(
-        spec.model, spec.max_output_tokens, env["ANTHROPIC_API_KEY"], tools
-    )
+    return chat_model(config.agent_model, env["ANTHROPIC_API_KEY"], tools)
 
 
 def _real_classifier(config: RunConfig, env: Mapping[str, str]) -> Classifier:
@@ -204,12 +201,20 @@ def build_config(args: argparse.Namespace, run_id: str) -> RunConfig:
 
 def describe(config: RunConfig) -> str:
     b, a, c = config.budget, config.agent_model, config.classifier_model
+    f = a.fallback
+    fallback = (
+        f"{f.model} (${f.price_in_usd_per_mtok}/${f.price_out_usd_per_mtok} per Mtok), "
+        "only for a request the agent model declines"
+        if f
+        else "none"
+    )
     return (
         f"Crawler run {config.run_id}\n"
         f"  budget: {b.max_queries} searches, ${b.max_cost_usd:.2f} of model spend, "
         f"{b.max_iterations} turns (stops at the first; no automatic retry)\n"
         f"  agent model: {a.model} (${a.price_in_usd_per_mtok}/"
         f"${a.price_out_usd_per_mtok} per Mtok in/out)\n"
+        f"  fallback: {fallback}\n"
         f"  classifier: {c.model} (${c.price_in_usd_per_mtok}/"
         f"${c.price_out_usd_per_mtok} per Mtok), at most "
         f"${config.classifier_max_cost_usd:.2f} per call\n"
@@ -256,8 +261,9 @@ async def _crawl(
     keys: dict[Provider, str],
     out_dir: Path,
     exports: list[TraceExport],
+    log: RunLog,
 ) -> RunState:
-    tracing = open_trace(config.run_id, out_dir, env)
+    tracing = open_trace(config.run_id, out_dir, env, log.logger)
     try:
         async with (
             factory.http() as client,
@@ -320,11 +326,11 @@ def _refuse(
     reason: str,
     message: str,
 ) -> None:
-    log.error(f"crawler: {message}; nothing was run")
     out_dir = results_root(env) / run_id
     summary = refusal_summary(run_id, status, reason)
     write_summary(out_dir, summary)
     _write_report(log, out_dir, summary)
+    log.error(f"crawler: {message}; nothing was run")
 
 
 def _install_sigterm() -> Callable[[], None]:
@@ -340,6 +346,53 @@ def _install_sigterm() -> Callable[[], None]:
     return restore
 
 
+@dataclass(frozen=True)
+class Granted:
+    by: str
+    at: datetime
+    approval_id: str | None = None
+
+
+@dataclass(frozen=True)
+class Denied:
+    reason: str
+    why: str = ""
+
+
+def _approval(
+    args: argparse.Namespace,
+    env: Mapping[str, str],
+    config: RunConfig,
+    db: Store,
+    ask: Callable[[str], str | None],
+    now: Callable[[], datetime],
+) -> Granted | Denied:
+    """Who agreed to this run's budget: a standing approval, the console, or a person"""
+    if args.approval == "standing":
+        checked = approval.check(db, config, now())
+        if isinstance(checked, approval.Refusal):
+            return Denied(checked.reason, f": {checked.message()}")
+        return Granted(checked.approved_by, checked.approved_at, checked.approval_id)
+    if args.approval == "console":
+        if refused := console_plan.refusal(args, config):
+            return Denied(refused[0], f": {refused[1]}")
+        return Granted(args.approved_by, now())
+    answer = ask("Approve this budget? [y/N] ")
+    if (answer or "").strip().lower() != "y":
+        return Denied("refused_at_prompt")
+    return Granted(env.get("USER") or getpass.getuser(), now())
+
+
+def _ending(state: RunState, failure: str) -> str:
+    """Why a run that did not complete ended, or ``""``."""
+    if failure:
+        return f"failed: {failure}"
+    if state.escalated_tool is not None:
+        times = state.budget.max_consecutive_failures
+        return f"gave up: {state.escalated_tool} failed {times} times in a row"
+    return ""
+
+
 def cmd_run(
     args: argparse.Namespace,
     env: Mapping[str, str],
@@ -347,13 +400,16 @@ def cmd_run(
     factory: Factory,
     now: Callable[[], datetime],
 ) -> int:
-    standing = args.approval == "standing"
     run_id = args.run_id or new_run_id(now())
     log = RunLog(configure_logging(env), run_id, secret_values(env))
     try:
         if args.run_id and not RUN_ID_PATTERN.match(args.run_id):
             raise UsageError(f"--run-id must look like {new_run_id(now())}")
+        console_plan.check_flags(args)
         config = build_config(args, run_id)
+        if args.plan_json:
+            print(console_plan.plan_json(config))
+            return EXIT_OK
         load_lexicon()
         keys = _require(env, config)
     except (UsageError, LexiconError, ValueError) as error:
@@ -379,35 +435,19 @@ def cmd_run(
         ):
             log.error(f"crawler: run {run_id} already exists")
             return EXIT_USAGE
-        approval_id: str | None = None
-        if standing:
-            checked = approval.check(db, config, now())
-            if isinstance(checked, approval.Refusal):
-                _refuse(
-                    env,
-                    log,
-                    run_id,
-                    "not_approved",
-                    checked.reason,
-                    f"budget not approved: {checked.message()}",
-                )
-                return EXIT_NOT_APPROVED
-            approval_id = checked.approval_id
-            approved_by, approved_at = checked.approved_by, checked.approved_at
-        else:
-            answer = ask("Approve this budget? [y/N] ")
-            if (answer or "").strip().lower() != "y":
-                _refuse(
-                    env,
-                    log,
-                    run_id,
-                    "not_approved",
-                    "refused_at_prompt",
-                    "budget not approved",
-                )
-                return EXIT_NOT_APPROVED
-            approved_at = now()
-            approved_by = env.get("USER") or getpass.getuser()
+        log.keep_in(out_dir / "run.log")
+        granted = _approval(args, env, config, db, ask, now)
+        if isinstance(granted, Denied):
+            _refuse(
+                env,
+                log,
+                run_id,
+                "not_approved",
+                granted.reason,
+                f"budget not approved{granted.why}",
+            )
+            return EXIT_NOT_APPROVED
+        approved_by, approved_at = granted.by, granted.at
         if not db.try_lock(RUN_LOCK):
             _refuse(
                 env,
@@ -433,26 +473,41 @@ def cmd_run(
                 approved_at,
                 memory.available,
                 approved_at,
-                approval_id,
+                granted.approval_id,
             ),
         )
-        state = RunState(config=config, memory=memory, now=now)
+        state = RunState(
+            config=config,
+            memory=memory,
+            now=now,
+            log=log,
+            approved_usd=args.approved_usd,
+        )
         state.queries_tried |= memory.queries_tried()
         state.dead_hosts |= set(memory.dead_hosts(now()))
         status, code = RunStatus.FAILED, EXIT_FAILED
-        terminated = False
+        terminated, failure = False, ""
         exports: list[TraceExport] = []
         restore_sigterm = _install_sigterm()
         try:
             asyncio.run(
                 _crawl(
-                    state, config, env, factory, db, slots_db, keys, out_dir, exports
+                    state,
+                    config,
+                    env,
+                    factory,
+                    db,
+                    slots_db,
+                    keys,
+                    out_dir,
+                    exports,
+                    log,
                 )
             )
             status, code = _status_of(state)
         except (Exception, Terminated) as error:
             terminated = isinstance(error, Terminated)
-            log.error(f"crawler: failed: {redact_secrets(repr(error), secrets)}")
+            failure = redact_secrets(repr(error), secrets)
         finally:
             restore_sigterm()
         db.run(
@@ -488,7 +543,8 @@ def cmd_run(
         "reopened": reopened,
         "provider_switches": [s.as_json() for s in state.provider_switches],
         "memory_available": state.memory.available,
-        "approval_id": approval_id,
+        "fallback_steps": state.fallback_steps,
+        "approval_id": granted.approval_id,
         "terminated": terminated,
         "trace_export": export.as_json(),
     }
@@ -506,6 +562,11 @@ def cmd_run(
             f"crawler: {reopened} approved source(s) changed and are suspended until "
             "re-reviewed; run: pipeline import-decisions --reopen-only"
         )
+    if exports:
+        log.info(export.line())  # final: the link may have been found, or lost, since
+    if why := _ending(state, failure):
+        log.error(f"crawler: {why}")  # last, so that it is the reason a reader shows
+    print(console_plan.result_line(summary), flush=True)
     return code
 
 
@@ -649,11 +710,13 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--provider", choices=[p.value for p in Provider])
     run.add_argument(
         "--approval",
-        choices=["tty", "standing"],
+        choices=["tty", "standing", "console"],
         default="tty",
-        help="approve at the terminal, or rely on the stored standing approval",
+        help="approve at the terminal, rely on the stored standing approval, or take "
+        "the approval given in the run console",
     )
     run.add_argument("--run-id", help="use this run id (the trigger picks it)")
+    console_plan.add_flags(run)
     approve = commands.add_parser(
         "approve", help="give or revoke a 30-day standing budget approval"
     )

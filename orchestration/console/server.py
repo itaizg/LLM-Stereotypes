@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import secrets
+from collections.abc import Mapping
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,14 +20,13 @@ from urllib.parse import parse_qs, urlsplit
 
 from orchestration.console import kinds, views
 from orchestration.console.engine import Engine
-from orchestration.console.judge import JudgeError, ReviewJudge
+from orchestration.console.judge import CommandError, ReviewJudge
 from orchestration.console.paid import (
     Asked,
     BadPlan,
-    JudgeRuns,
     NeedsApproval,
+    PaidRuns,
     Refused,
-    checked_options,
     to_micro,
 )
 from orchestration.console.store import Run, Store
@@ -39,11 +39,17 @@ SHARED = {
     "__BASE_CSS__": "base.css",
     "__BASE_JS__": "base.js",
     "__PAID_JS__": "paid.js",
+    "__KINDS_JS__": "kinds.js",
 }
 MAX_BODY = 64 * 1024
 MAX_EXAMS = 200
 _ID = r"(\d{1,12})"
 _NO_FRAMES = "frame-ancestors 'none'"
+# A sandbox without scripts; a link in the report opens in an ordinary tab.
+_REPORT_RULES = (
+    "sandbox allow-popups allow-popups-to-escape-sandbox; "
+    "style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
+)
 
 
 class ConsoleServer(ThreadingHTTPServer):
@@ -56,14 +62,14 @@ class ConsoleServer(ThreadingHTTPServer):
         engine: Engine,
         home: Path,
         review: ReviewJudge,
-        judges: JudgeRuns,
+        paid: Mapping[str, PaidRuns],
     ) -> None:
         super().__init__(("127.0.0.1", port), Handler)
         self.store = store
         self.engine = engine
         self.home = home
         self.review = review
-        self.judges = judges
+        self.paid = paid
         self.token = secrets.token_urlsafe(24)
 
     @property
@@ -169,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": str(error)})
         except BadPlan as error:
             self._json(HTTPStatus.BAD_GATEWAY, {"error": str(error)})
-        except JudgeError as error:
+        except CommandError as error:
             self._json(error.status, {"error": str(error)})
         except Exception:
             log.exception("request failed: %s", self.command)
@@ -193,12 +199,14 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/review":
             self._json(HTTPStatus.OK, app.review(None))
         elif url.path == "/api/state":
-            view = views.state_view(app.store, app.engine, app.judges)
+            view = views.state_view(app.store, app.engine, app.paid)
             self._json(HTTPStatus.OK, view)
         elif url.path == "/api/options":
-            self._json(HTTPStatus.OK, views.options_view(app.engine))
+            self._json(
+                HTTPStatus.OK, views.options_view(app.engine, app.paid[kinds.AGENT])
+            )
         elif url.path == "/api/judge":
-            judges = app.judges
+            judges = app.paid[kinds.JUDGES]
             self._json(HTTPStatus.OK, judges.form())
         elif match := re.fullmatch(f"/api/runs/{_ID}", url.path):
             self._run(HTTPStatus.OK, int(match[1]))
@@ -232,18 +240,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def _run(self, status: int, run_id: int) -> None:
         app = self.app
-        self._json(status, views.run_view(app.store, self._found(run_id), app.judges))
+        self._json(status, views.run_view(app.store, self._found(run_id), app.paid))
 
     def _report(self, run_id: int) -> None:
-        """As plain text under a policy that loads and runs nothing."""
-        judges = self.app.judges
-        path = judges.report(self._found(run_id))
-        if path is None:
+        """The judges' text, or the agent's page, under a policy that runs nothing.
+
+        The agent's page keeps its own look and its links; it still cannot run a
+        script, send a form or load a file.
+        """
+        run = self._found(run_id)
+        runs = self._paid(run.kind)
+        path = runs.report(run) if runs else None
+        if runs is None or path is None:
             raise _Bad(HTTPStatus.NOT_FOUND, "this run has no report")
-        policy = f"default-src 'none'; sandbox; {_NO_FRAMES}"
-        self._send(
-            HTTPStatus.OK, path.read_bytes(), "text/plain; charset=utf-8", policy
-        )
+        policy = f"default-src 'none'; {_REPORT_RULES}; {_NO_FRAMES}"
+        self._send(HTTPStatus.OK, path.read_bytes(), runs.report_type, policy)
 
     def _log(self, attempt_id: int, start: list[str] | None) -> None:
         app = self.app
@@ -277,32 +288,39 @@ class Handler(BaseHTTPRequestHandler):
         return body
 
     def _start(self, body: dict[str, Any]) -> None:
-        engine, judges = self.app.engine, self.app.judges
-        if body.get("kind") == kinds.JUDGES:
+        engine, runs = self.app.engine, self._paid(body.get("kind"))
+        if runs:
             request_id = _request_id(body)
-            run_id, created = judges.start(
-                body.get("options"), _asked(body), request_id
-            )
+            run_id, created = runs.start(body.get("options"), _asked(body), request_id)
             engine.wake()
         else:
             run_id, created = engine.start_run(*_start_fields(body))
         self._run(HTTPStatus.CREATED if created else HTTPStatus.OK, run_id)
 
     def _plan(self, body: dict[str, Any]) -> object:
-        judges = self.app.judges
         run_id = body.get("resume_run_id")
         if isinstance(run_id, int) and not isinstance(run_id, bool):
-            self._found(run_id)
-            return judges.plan_to_resume(run_id).shown
-        if body.get("kind") != kinds.JUDGES:
-            raise _Bad(HTTPStatus.UNPROCESSABLE_ENTITY, "only judge runs have a plan")
-        return judges.plan(checked_options(body.get("options")), None).shown
+            return self._paid_run(run_id).plan_to_resume(run_id).shown
+        runs = self._paid(body.get("kind"))
+        if runs is None:
+            raise _Bad(HTTPStatus.UNPROCESSABLE_ENTITY, "only a paid run has a plan")
+        return runs.plan(runs.checked(body.get("options")), None).shown
+
+    def _paid(self, kind: object) -> PaidRuns | None:
+        paid = self.app.paid
+        return paid.get(kind) if isinstance(kind, str) else None
+
+    def _paid_run(self, run_id: int) -> PaidRuns:
+        run = self._found(run_id)
+        runs = self._paid(run.kind)
+        if runs is None:
+            raise _Bad(HTTPStatus.CONFLICT, "only a paid run can be resumed")
+        return runs
 
     def _resume(self, run_id: int, body: dict[str, Any]) -> None:
-        engine, judges = self.app.engine, self.app.judges
-        self._found(run_id)
+        engine, runs = self.app.engine, self._paid_run(run_id)
         try:
-            judges.resume(run_id, _asked(body) if body else None)
+            runs.resume(run_id, _asked(body) if body else None)
         except Refused as error:
             raise _Bad(HTTPStatus.CONFLICT, str(error)) from None
         engine.wake()

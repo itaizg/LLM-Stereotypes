@@ -450,6 +450,14 @@ class Store:
             )
         return cursor.rowcount == 1
 
+    def set_facts(self, step_id: int, facts: Mapping[str, object]) -> None:
+        """What a step has already said about itself while it still runs."""
+        with self.session() as db:
+            db.execute(
+                "UPDATE steps SET facts = ? WHERE id = ?",
+                (json.dumps(dict(facts)), step_id),
+            )
+
     def add_attempt(self, step_id: int, log_file: str, *, at: str) -> int:
         with self.session() as db:
             cursor = db.execute(

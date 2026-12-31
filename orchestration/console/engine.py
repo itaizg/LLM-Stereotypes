@@ -5,13 +5,13 @@ from __future__ import annotations
 import logging
 import threading
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from orchestration.console import kinds, output, policy
-from orchestration.console.judge import JudgeError
-from orchestration.console.paid import BadPlan, JudgeRuns, Refused
+from orchestration.console.judge import CommandError
+from orchestration.console.paid import BadPlan, PaidRuns, Refused
 from orchestration.console.process import Clock, Launcher, Running, stamp
 from orchestration.console.store import Run, Step, Store, StoreError
 
@@ -39,14 +39,14 @@ class Engine:
         clock: Clock,
         home: Path,
         exams: Callable[[], tuple[str, ...]],
-        judges: JudgeRuns,
+        paid: Mapping[str, PaidRuns],
     ) -> None:
         self._store = store
         self._launcher = launcher
         self._clock = clock
         self._home = home
         self._exams = exams
-        self._judges = judges
+        self._paid = paid
         self._wake = threading.Event()
         self._stopping = threading.Event()
         self._running: Running | None = None
@@ -222,10 +222,10 @@ class Engine:
             self._pause(error)
 
     def _recheck(self, run: Run) -> str:
-        if run.kind == kinds.JUDGES:
+        if paid := self._paid.get(run.kind):
             try:
-                return self._judges.recheck(run)
-            except (JudgeError, BadPlan) as error:
+                return paid.recheck(run)
+            except (CommandError, BadPlan, Refused) as error:
                 return f"the plan could not be checked again: {error}"
         if not run.exams:
             return ""
@@ -247,7 +247,10 @@ class Engine:
                 self._store.set_step_state(step.id, "waiting", "not_run")
             elif self._store.set_step_state(step.id, "waiting", "running"):
                 label = f"run {run.id}: step {number} of {len(steps)} {step.name}"
-                if self._step(step, f"{label} {step.exam or ''}".rstrip()) == "failed":
+                if (
+                    self._step(run, step, f"{label} {step.exam or ''}".rstrip())
+                    == "failed"
+                ):
                     failed.setdefault(step.exam, step.name)
         self._finish(run)
 
@@ -255,13 +258,13 @@ class Engine:
         return self._cancelled == run_id
 
     def _still_runs(self, step: Step, failed: str) -> bool:
-        """Failed judges leave a log and a cost worth keeping too (FR-044)."""
-        after_judges = step.name == "copy" and failed == kinds.JUDGES
-        return after_judges and self._judges.has_files(step.run_id)
+        """Failed paid work leaves a log and a cost worth keeping too (FR-044)."""
+        paid = self._paid.get(failed)
+        return paid is not None and step.name == "copy" and paid.has_files(step.run_id)
 
-    def _command(self, step: Step) -> list[str]:
-        if step.name in kinds.JUDGE_STEPS:
-            return self._judges.command(step.run_id, step.name)
+    def _command(self, run: Run, step: Step) -> list[str]:
+        if paid := self._paid.get(run.kind):
+            return paid.command(run.id, step.name)
         return kinds.command(step.name, step.exam)
 
     def _finish(self, run: Run) -> None:
@@ -283,7 +286,7 @@ class Engine:
             len(states),
         )
 
-    def _step(self, step: Step, label: str) -> str:
+    def _step(self, run: Run, step: Step, label: str) -> str:
         number = len(self._store.attempts(step.id)) + 1
         log_file = f"logs/{step.run_id}/{step.position}-{step.name}-{number}.log"
         attempt_id = self._store.add_attempt(step.id, log_file, at=self._now())
@@ -296,11 +299,11 @@ class Engine:
                 lines.pending += output.pending_ids([line])
             if stream == "err" and (found := lines.progress.read(line)):
                 self._store.set_progress(attempt_id, *found)
-            if step.name == kinds.JUDGES and (cost := output.cost(line)):
-                self._store.set_actual(step.run_id, *cost)
+            if step.name in self._paid and stream == "err":
+                self._read_paid(step, line)
 
         process = self._launcher.start(
-            self._command(step), self._home / log_file, on_line
+            self._command(run, step), self._home / log_file, on_line
         )
         self._running = process
         try:
@@ -320,6 +323,13 @@ class Engine:
                 why = f"stopped after {kinds.limit_s(step.name) / 60:.0f} minutes"
             return self._cut_off(step, attempt_id, label, ended_by, why)
         return self._record(step, attempt_id, label, code, lines)
+
+    def _read_paid(self, step: Step, line: str) -> None:
+        """What a paid command says while it works: its cost, and where its trace is."""
+        if cost := output.cost(line):
+            self._store.set_actual(step.run_id, *cost)
+        if trace := output.trace(line):
+            self._store.set_facts(step.id, {"trace": trace})
 
     def _wait(self, process: Running, step: Step, label: str) -> tuple[int | None, str]:
         """The exit code and how it ended; no code when the console stopped it."""

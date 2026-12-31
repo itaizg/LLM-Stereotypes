@@ -13,7 +13,7 @@ function planLines(plan) {
   for (const model of plan.models) {
     const price = model.in_usd_per_mtok === null ? "no price"
       : `$${model.in_usd_per_mtok} in and $${model.out_usd_per_mtok} out per million tokens`;
-    list.append(el("li", `${model.model}: ${price}`));
+    list.append(el("li", `${words(model.role)}: ${model.model}, ${price}`));
   }
   const limits = Object.entries(plan.limits).map(([name, value]) => `${words(name)} ${value.toLocaleString()}`);
   if (limits.length) list.append(el("li", "Limits: " + limits.join(", ")));

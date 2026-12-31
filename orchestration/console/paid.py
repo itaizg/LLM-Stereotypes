@@ -1,4 +1,7 @@
-"""Judge runs: what one may cost, who agreed to it, and the commands it runs.
+"""Paid runs: what one may cost, who agreed to it, and the steps around it.
+
+What judge and agent runs share. What only one of them does is in ``judge_runs.py``
+and ``agent_runs.py``; the engine and the server know neither.
 
 Three places keep to the approved amount: nothing joins the queue without an approval,
 the plan is made again just before the start, and the command itself refuses another
@@ -10,12 +13,14 @@ from __future__ import annotations
 import logging
 import math
 import re
+import shlex
 import sys
-from collections.abc import Mapping, Sequence
+from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, ClassVar, Protocol
 
 from orchestration.console import kinds
 from orchestration.console.output import MICRO
@@ -24,15 +29,11 @@ from orchestration.console.store import Approval, Run, Store
 
 log = logging.getLogger(__name__)
 
-RESULTS = Path("results/crawler/evals/judge")  # the judges' own, fixed folder
 DEFAULT_ALLOWANCE_USD = 10
 HIGHEST_USD = 9_999
 APPROVAL_LASTS = timedelta(days=30)
 RESUMABLE = ("failed", "cancelled", "interrupted")
-# A model name becomes an argument of a command: never anything that reads as an option.
-_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}")
 _FINGERPRINT = re.compile(r"[0-9a-f]{64}")
-_RUN_FOLDER = re.compile(r"(?:judge|trial)_\d{8}-\d{6}-r\d{1,12}")
 
 
 class Refused(Exception):
@@ -44,7 +45,7 @@ class BadPlan(Exception):
 
 
 class Ask(Protocol):
-    """Runs one free ``crawler eval judge`` command and returns its JSON."""
+    """Runs one free command of the crawler and returns the JSON it prints."""
 
     def __call__(self, name: str, *flags: str) -> dict[str, Any]: ...
 
@@ -139,61 +140,64 @@ def decide(plan: Plan, asked: Asked, at: str) -> Approval:
     )
 
 
-def checked_options(options: object) -> dict[str, object]:
-    if not isinstance(options, dict) or set(options) != {"model_a", "model_b", "trial"}:
-        raise Refused("a judge run needs model_a, model_b and trial")
-    for name in ("model_a", "model_b"):
-        model = options[name]
-        if not isinstance(model, str) or not _MODEL.fullmatch(model):
-            raise Refused(f"{name} is not a model name")
-    if not isinstance(options["trial"], bool):
-        raise Refused("trial must be true or false")
-    return options
+class PaidRuns(ABC):
+    """Starts, resumes and checks one kind of paid run; the engine runs their steps."""
 
-
-def _flags(options: Mapping[str, object]) -> list[str]:
-    models = ["--model-a", str(options["model_a"]), "--model-b"]
-    models.append(str(options["model_b"]))
-    # The priced models refuse a temperature of their own.
-    fixed = ["--temperature-a", "none", "--temperature-b", "none"]
-    return [*models, *fixed, *(["--trial"] if options["trial"] else [])]
-
-
-class JudgeRuns:
-    """Starts, resumes and checks judge runs; the engine only runs their steps."""
+    kind: ClassVar[str]  # also the name of the step that spends
+    run_folder: ClassVar[re.Pattern[str]]
+    report_file: ClassVar[str]
+    report_type: ClassVar[str]
 
     def __init__(
-        self, store: Store, clock: Clock, ask: Ask, project: Path = PROJECT_ROOT
+        self,
+        store: Store,
+        clock: Clock,
+        ask: Ask,
+        project: Path = PROJECT_ROOT,
+        *,
+        results: Path,
     ) -> None:
         self._store = store
         self._clock = clock
         self._ask = ask
-        self._root = project / RESULTS
+        self._project = project
+        self._results = results  # as the commands get it: they run in the project
+        self._root = project / results
+
+    # --- what each kind decides ---
+
+    @abstractmethod
+    def form(self) -> dict[str, object]:
+        """What the start form offers."""
+
+    @abstractmethod
+    def checked(self, options: object) -> dict[str, object]:
+        """The options if they are ones this console offers, else ``Refused``."""
+
+    @abstractmethod
+    def plan(self, options: Mapping[str, object], external_id: str | None) -> Plan:
+        """A fresh plan of the whole run, or of what is left of a started one."""
+
+    @abstractmethod
+    def _spend(self, run: Run, approval: Approval) -> list[str]:
+        """The command that costs money, without the approval's own flags."""
+
+    @abstractmethod
+    def _copy_flags(self) -> list[str]:
+        """What the copy needs to know besides the run's folder."""
+
+    @abstractmethod
+    def can_resume(self, run: Run) -> str | None:
+        """What resuming would do: the kind's own name, ``copy``, or None."""
+
+    # --- what the page asks for ---
 
     def _now(self) -> str:
         return stamp(self._clock.now())
 
-    # --- what the page asks for ---
-
-    def form(self) -> dict[str, object]:
-        """What the start form offers. The allowance is the same every time (FR-038)."""
-        models = self._ask("models")
-        return {
-            "a": models.get("a", []),
-            "b": models.get("b", []),
-            "last": self._store.last_options(kinds.JUDGES),
-            "allowance_usd": DEFAULT_ALLOWANCE_USD,
-        }
-
-    def plan(self, options: Mapping[str, object], external_id: str | None) -> Plan:
-        """A fresh plan of the whole run, or of what is left of a started one."""
-        resume = self._resume_flags(external_id)
-        found = self._ask("benchmark", *_flags(options), *resume, "--plan-json")
-        return read_plan(found)
-
     def plan_to_resume(self, run_id: int) -> Plan:
-        run = self._resumable(run_id)
-        if self._only_copy(run):
+        run, what = self._resumable(run_id)
+        if what == "copy":
             raise Refused("only the copy is left; it costs nothing")
         return self.plan(run.options, run.external_id)
 
@@ -201,12 +205,12 @@ class JudgeRuns:
         """Queue an approved run; ``(id, False)`` if this request was received before"""
         if found := self._store.find_request(request_id):
             return found, False
-        chosen = checked_options(options)
+        chosen = self.checked(options)
         approval = decide(self.plan(chosen, None), asked, self._now())
         run_id, created = self._store.add_run(
-            kinds.JUDGES,
+            self.kind,
             (),
-            kinds.steps_for(kinds.JUDGES, ()),
+            kinds.steps_for(self.kind, ()),
             request_id=request_id,
             at=self._now(),
             options=chosen,
@@ -217,13 +221,13 @@ class JudgeRuns:
         return run_id, created
 
     def resume(self, run_id: int, asked: Asked | None) -> None:
-        """Queue what is left: only the copy, or the judges with a new approval."""
-        run = self._resumable(run_id)
-        steps, approval = kinds.JUDGE_STEPS, None
-        if self._only_copy(run):
+        """Queue what is left: only the copy, or the paid work with a new approval."""
+        run, what = self._resumable(run_id)
+        steps, approval = kinds.PAID_STEPS[self.kind], None
+        if what == "copy":
             steps = ("copy",)
         elif asked is None:
-            raise Refused("resuming the judges needs an approval")
+            raise Refused("resuming paid work needs an approval")
         else:
             plan = self.plan(run.options, run.external_id)
             approval = decide(plan, asked, self._now())
@@ -232,39 +236,44 @@ class JudgeRuns:
         if approval is not None:
             self._say(run_id, approval)
 
-    def can_resume(self, run: Run) -> str | None:
-        """What resuming would do: ``judges``, ``copy``, or None."""
-        if run.kind != kinds.JUDGES or run.state not in RESUMABLE:
-            return None
-        return "copy" if self._only_copy(run) else kinds.JUDGES
-
     def report(self, run: Run) -> Path | None:
-        """The run's report file, never one outside the judges' own folder."""
+        """The run's report file, never one outside this kind's own folder."""
         folder = self._folder(run.external_id)
         if folder is None:
             return None
-        path = folder / "report.md"
+        path = folder / self.report_file
         inside = path.resolve().is_relative_to(self._root.resolve())
         return path if inside and path.is_file() and not path.is_symlink() else None
 
-    def _resumable(self, run_id: int) -> Run:
+    def upload_command(self, run: Run) -> str | None:
+        """What copies the files of an ended run that this console will not copy."""
+        copied = self._states(run).get("copy") == "succeeded"
+        if copied or run.state not in RESUMABLE or self.can_resume(run):
+            return None
+        if self._folder(run.external_id) is None:
+            return None
+        words = shlex.join(self._copy(run)[1:])
+        return f"uv run --env-file .env --extra pipeline python {words}"
+
+    def _resumable(self, run_id: int) -> tuple[Run, str]:
         run = self._store.run(run_id)
         if run is None:
             raise Refused("no such run")
-        if run.kind != kinds.JUDGES:
-            raise Refused("only a judge run can be resumed")
         if run.state not in RESUMABLE:
             raise Refused("only a failed, stopped or interrupted run can be resumed")
-        return run
+        what = self.can_resume(run)
+        if what is None:
+            raise Refused(f"this {self.kind} run cannot continue; start a new one")
+        return run, what
 
-    def _only_copy(self, run: Run) -> bool:
-        states = {step.name: step.state for step in self._store.steps(run.id)}
-        return states.get(kinds.JUDGES) == "succeeded"
+    def _states(self, run: Run) -> dict[str, str]:
+        return {step.name: step.state for step in self._store.steps(run.id)}
 
     def _say(self, run_id: int, approval: Approval) -> None:
         log.info(
-            "run %d queued: judges, expected $%s, approved up to $%s (%s)",
+            "run %d queued: %s, expected $%s, approved up to $%s (%s)",
             run_id,
+            self.kind,
             in_dollars(approval.expected),
             in_dollars(approval.approved),
             approval.method,
@@ -274,14 +283,14 @@ class JudgeRuns:
 
     def recheck(self, run: Run) -> str:
         """Why an approved run must not start after all, or ``""`` (FR-047)."""
-        if self._only_copy(run):
-            return ""
+        if self._states(run).get(self.kind) != "waiting":
+            return ""  # only the copy is left
         approval = self._store.approval(run.id)
         if approval is None:
             return "this run was never approved"
         given = datetime.fromisoformat(approval.approved_at)
         if self._clock.now() - given > APPROVAL_LASTS:
-            return "the approval is more than 30 days old; resume the run to approve it"
+            return "the approval is more than 30 days old; start or resume it again"
         plan = self.plan(run.options, run.external_id)
         if plan.expected is None or plan.fingerprint != approval.fingerprint:
             return "the models, prices, limits or settings changed since the approval"
@@ -293,30 +302,18 @@ class JudgeRuns:
         return ""
 
     def command(self, run_id: int, step: str) -> list[str]:
-        """The command of one step; the judges' run folder is named on first use."""
+        """The command of one step; the run's folder is named on first use."""
         run = self._store.run(run_id)
         assert run is not None
         if step == "bucket_check":
             return [sys.executable, "-m", "pipeline", "data", "check"]
         if step == "copy":
-            folder = str(RESULTS / (run.external_id or "none"))
-            return [sys.executable, "-m", "pipeline", "data", "push", "--run", folder]
-        return self._judges(run)
-
-    def _judges(self, run: Run) -> list[str]:
+            return self._copy(run)
         approval = self._store.approval(run.id)
         if approval is None:
             raise Refused("this run was never approved")
-        where = self._resume_flags(run.external_id)
-        if not where:
-            if run.external_id is None:
-                prefix = "trial" if run.options["trial"] else "judge"
-                name = f"{prefix}_{self._clock.now():%Y%m%d-%H%M%S}-r{run.id}"
-                self._store.set_external_id(run.id, name)
-            else:
-                name = run.external_id
-            where = ["--run-id", name]
-        agreed = [
+        return [
+            *self._spend(run, approval),
             "--approval",
             "console",
             "--approved-usd",
@@ -326,8 +323,18 @@ class JudgeRuns:
             "--approved-by",
             f"run console ({approval.method})",
         ]
-        command = [sys.executable, "-m", "crawler", "eval", "judge", "benchmark"]
-        return [*command, *_flags(run.options), *where, *agreed]
+
+    def _copy(self, run: Run) -> list[str]:
+        folder = str(self._results / (run.external_id or "none"))
+        command = [sys.executable, "-m", "pipeline", "data", "push", "--run", folder]
+        return [*command, *self._copy_flags()]
+
+    def _name(self, run: Run, name: str) -> str:
+        """The run's own id, saved before anything is written under it."""
+        if run.external_id is not None:
+            return run.external_id
+        self._store.set_external_id(run.id, name)
+        return name
 
     def has_files(self, run_id: int) -> bool:
         run = self._store.run(run_id)
@@ -335,13 +342,8 @@ class JudgeRuns:
 
     def _folder(self, external_id: str | None) -> Path | None:
         """The run's folder if it exists; the name must be one this console makes."""
-        if external_id is None or not _RUN_FOLDER.fullmatch(external_id):
+        if external_id is None or not self.run_folder.fullmatch(external_id):
             return None
         folder = self._root / external_id
         # A link could lead to another run, shown or copied as if it were this one.
         return folder if folder.is_dir() and not folder.is_symlink() else None
-
-    def _resume_flags(self, external_id: str | None) -> Sequence[str]:
-        if self._folder(external_id) is None:
-            return []
-        return ["--resume", str(RESULTS / str(external_id))]

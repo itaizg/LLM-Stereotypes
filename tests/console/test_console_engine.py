@@ -8,7 +8,8 @@ from console_fakes import FakeClock, FakeLauncher, Script
 
 from orchestration.console import kinds
 from orchestration.console.engine import Engine
-from orchestration.console.paid import JudgeRuns, Refused
+from orchestration.console.judge_runs import JudgeRuns
+from orchestration.console.paid import Refused
 from orchestration.console.store import Store, StoreError
 
 EXAMS = ("enem", "sat")
@@ -18,7 +19,8 @@ EXAMS = ("enem", "sat")
 def engine(
     home: Path, launcher: FakeLauncher, clock: FakeClock, judges: JudgeRuns
 ) -> Engine:
-    return Engine(Store(home), launcher, clock, home, lambda: EXAMS, judges)
+    paid = {JudgeRuns.kind: judges}
+    return Engine(Store(home), launcher, clock, home, lambda: EXAMS, paid)
 
 
 def drain(engine: Engine) -> None:
@@ -143,7 +145,8 @@ def test_after_a_restart_the_queue_waits_and_the_cut_run_is_interrupted(
     one = [("catalog", None)]
     waiting, _ = store.add_run("catalog", (), one, request_id="b", at="t")
 
-    engine = Engine(Store(home), launcher, clock, home, lambda: EXAMS, judges)
+    paid = {JudgeRuns.kind: judges}
+    engine = Engine(Store(home), launcher, clock, home, lambda: EXAMS, paid)
 
     assert not engine.run_next()
     assert launcher.commands == []
@@ -159,7 +162,14 @@ def test_a_run_whose_exam_left_the_catalog_fails_and_the_next_starts(
     home: Path, launcher: FakeLauncher, clock: FakeClock, judges: JudgeRuns
 ) -> None:
     exams = ["enem", "sat"]
-    engine = Engine(Store(home), launcher, clock, home, lambda: tuple(exams), judges)
+    engine = Engine(
+        Store(home),
+        launcher,
+        clock,
+        home,
+        lambda: tuple(exams),
+        {JudgeRuns.kind: judges},
+    )
     gone, _ = engine.start_run("fetch", ["enem"], "a")
     kept, _ = engine.start_run("fetch", ["sat"], "b")
     exams.remove("enem")
