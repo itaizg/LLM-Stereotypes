@@ -13,10 +13,10 @@ from console_client import assert_guarded, post
 from console_fakes import FakeAsk, FakeClock, FakeLauncher, Script
 
 from orchestration.console.engine import Engine
-from orchestration.console.judge import JudgeError
+from orchestration.console.judge import CommandError
+from orchestration.console.judge_runs import JudgeRuns
 from orchestration.console.paid import (
     Asked,
-    JudgeRuns,
     NeedsApproval,
     Refused,
     to_micro,
@@ -40,7 +40,8 @@ def asked(allowance: float = 10, expected: float = 1.5, approve: bool = False) -
 def engine(
     home: Path, launcher: FakeLauncher, clock: FakeClock, judges: JudgeRuns
 ) -> Engine:
-    return Engine(Store(home), launcher, clock, home, lambda: ("sat",), judges)
+    paid = {JudgeRuns.kind: judges}
+    return Engine(Store(home), launcher, clock, home, lambda: ("sat",), paid)
 
 
 @pytest.fixture
@@ -341,7 +342,7 @@ def test_a_plan_that_cannot_be_made_again_starts_nothing_and_blocks_nothing(
     judges: JudgeRuns, engine: Engine, ask: FakeAsk, launcher: FakeLauncher, home: Path
 ) -> None:
     judges.start(OPTIONS, asked(), "x")
-    ask.error = JudgeError(HTTPStatus.CONFLICT, "no recordings")
+    ask.error = CommandError(HTTPStatus.CONFLICT, "no recordings")
 
     assert engine.run_next()
 

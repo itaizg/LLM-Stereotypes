@@ -16,13 +16,16 @@ from orchestration.console.process import PROJECT_ROOT
 EXAM_KINDS = ("acquisition", "fetch")
 KINDS = ("catalog", *EXAM_KINDS)
 JUDGES = "judges"
-JUDGE_STEPS = ("bucket_check", JUDGES, "copy")
+AGENT = "agent"
+# The step that spends has its kind's own name.
+PAID_STEPS = {kind: ("bucket_check", kind, "copy") for kind in (AGENT, JUDGES)}
+CRAWLER = (sys.executable, "-m", "crawler")
 _PER_EXAM = {"acquisition": ("discover", "candidates", "fetch"), "fetch": ("fetch",)}
 # An exam id becomes an argument of a command: never anything that reads as an option.
 _EXAM_ID = re.compile(r"[a-z][a-z0-9_]{0,63}")
 LOOKUP_TIMEOUT_S = 60
 # After this a step is stopped, so that nothing blocks the queue for ever (FR-016).
-_LIMITS_S = {"bucket_check": 120.0, "copy": 1800.0}
+_LIMITS_S = {"bucket_check": 120.0, "copy": 1800.0, AGENT: 3 * 3600.0}
 LONGEST_S = 6 * 3600.0
 # The start of a command's summary line, where it is not the step's own name.
 _SUMMARIES = {"bucket_check": "data check", "copy": "run results"}
@@ -43,8 +46,8 @@ def summary_prefix(step: str) -> str:
 def steps_for(kind: str, exams: Sequence[str]) -> list[tuple[str, str | None]]:
     if kind == "catalog":
         return [("catalog", None)]
-    if kind == JUDGES:
-        return [(name, None) for name in JUDGE_STEPS]
+    if kind in PAID_STEPS:
+        return [(name, None) for name in PAID_STEPS[kind]]
     return [(name, exam) for exam in exams for name in _PER_EXAM[kind]]
 
 

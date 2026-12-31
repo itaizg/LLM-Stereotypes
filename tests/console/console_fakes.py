@@ -112,6 +112,30 @@ PLAN: dict[str, Any] = {
 }
 
 
+AGENT_PLAN: dict[str, Any] = {
+    "command": "crawler run",
+    "expected_usd": 1.0,
+    "unknown_cost_reason": None,
+    "models": [
+        {
+            "role": role,
+            "model": model,
+            "tier": None,
+            "in_usd_per_mtok": price,
+            "out_usd_per_mtok": 5 * price,
+        }
+        for role, model, price in (
+            ("agent", "claude-opus-5-5", 4.0),
+            ("agent_fallback", "claude-opus-5", 5.0),
+            ("classifier", "claude-haiku-5-5", 0.1),
+        )
+    ],
+    "limits": {"max_cost_usd": 1.0, "max_queries": 20, "max_iterations": 15},
+    "notes": ["Search requests are limited by number and are not in the cost."],
+    "fingerprint": "c" * 64,
+}
+
+
 @dataclass
 class FakeAsk:
     """The crawler's free commands: a plan a test can change, and the model list."""

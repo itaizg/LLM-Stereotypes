@@ -1,4 +1,4 @@
-"""The free ``crawler eval judge`` commands whose JSON the console passes on.
+"""The crawler's free commands whose JSON the console passes on.
 
 The rules about labels, prices and plans are the crawler's. The console may not import
 it, so it runs a command and passes the JSON on (spec 007, contracts/review-page.md;
@@ -11,15 +11,14 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from http import HTTPStatus
 from typing import Any
 
 from orchestration.console import output
-from orchestration.console.kinds import PROJECT_ROOT
+from orchestration.console.kinds import CRAWLER, PROJECT_ROOT
 
-COMMAND = (sys.executable, "-m", "crawler", "eval", "judge")
+COMMAND = (*CRAWLER, "eval", "judge")
 LIMIT_S = 120
 VIEWS = ("queue", "recorded", "spot_check", "check_reference")
 LABELS = ("exam_file", "hub", "irrelevant")
@@ -31,7 +30,7 @@ _REFUSALS = {2: HTTPStatus.UNPROCESSABLE_ENTITY, 7: HTTPStatus.CONFLICT}
 ReviewJudge = Callable[[dict[str, Any] | None], dict[str, Any]]
 
 
-class JudgeError(Exception):
+class CommandError(Exception):
     def __init__(self, status: HTTPStatus, message: str) -> None:
         super().__init__(message)
         self.status = status
@@ -64,19 +63,23 @@ def _checked(save: dict[str, Any]) -> str:
     elif not all(map(_is_answer, answers)):
         problem = "an answer is an exam, a url and a known label"
     if problem:
-        raise JudgeError(HTTPStatus.UNPROCESSABLE_ENTITY, problem)
+        raise CommandError(HTTPStatus.UNPROCESSABLE_ENTITY, problem)
     return json.dumps(save)
 
 
 def ask(
-    masker: output.Masker, name: str, *flags: str, sent: str = ""
+    masker: output.Masker,
+    name: str,
+    *flags: str,
+    sent: str = "",
+    command: Sequence[str] = COMMAND,
 ) -> dict[str, Any]:
-    """The JSON one free ``crawler eval judge`` command prints, or a ``JudgeError``."""
+    """The JSON one free command of the crawler prints, or a ``CommandError``."""
     try:
         # An argument list, no shell: this interpreter, a fixed command, checked flags.
         # nosemgrep: dangerous-subprocess-use-audit
         done = subprocess.run(  # noqa: S603 - this interpreter, no shell
-            [*COMMAND, name, *flags],
+            [*command, name, *flags],
             cwd=PROJECT_ROOT,
             input=sent,
             capture_output=True,
@@ -86,19 +89,19 @@ def ask(
             check=False,
         )
     except subprocess.TimeoutExpired:
-        raise JudgeError(
+        raise CommandError(
             HTTPStatus.BAD_GATEWAY,
             f"the {name} command took longer than {LIMIT_S} seconds and was stopped; "
             "reload the page to see what was saved",
         ) from None
     except OSError as error:
-        raise JudgeError(
+        raise CommandError(
             HTTPStatus.BAD_GATEWAY, f"the {name} command did not start: {error}"
         ) from None
     if done.returncode != 0:
         reason = output.headline(masker.mask(done.stderr).splitlines())
-        reason = reason.removeprefix("crawler eval judge: ")
-        raise JudgeError(
+        reason = reason.removeprefix("crawler eval judge: ").removeprefix("crawler: ")
+        raise CommandError(
             _REFUSALS.get(done.returncode, HTTPStatus.BAD_GATEWAY),
             reason or f"the {name} command failed (exit code {done.returncode})",
         )
@@ -107,7 +110,7 @@ def ask(
     except ValueError:
         answer = None
     if not isinstance(answer, dict):
-        raise JudgeError(
+        raise CommandError(
             HTTPStatus.BAD_GATEWAY, f"the {name} command did not print its JSON"
         )
     return answer

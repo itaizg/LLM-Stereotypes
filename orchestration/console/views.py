@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
 
 from orchestration.console.engine import Engine
 from orchestration.console.kinds import CatalogError
 from orchestration.console.output import MICRO
-from orchestration.console.paid import JudgeRuns
+from orchestration.console.paid import PaidRuns
 from orchestration.console.store import Approval, Run, Step, Store
 
 LOG_CHUNK = 256 * 1024
@@ -45,23 +46,30 @@ def _approval(approval: Approval, before: int) -> dict[str, object]:
     }
 
 
-def run_view(store: Store, run: Run, judges: JudgeRuns) -> dict[str, object]:
+def run_view(store: Store, run: Run, paid: Mapping[str, PaidRuns]) -> dict[str, object]:
     fields: dict[str, object] = asdict(run)
     del fields["request_id"]
     approval = store.approval(run.id)
     fields["approval"] = (
         _approval(approval, store.spent_before(run.id)) if approval else None
     )
-    fields["resume"] = judges.can_resume(run)
-    fields["report"] = judges.report(run) is not None
-    fields["steps"] = [_step(store, step) for step in store.steps(run.id)]
+    runs = paid.get(run.kind)
+    fields["resume"] = runs.can_resume(run) if runs else None
+    fields["report"] = runs is not None and runs.report(run) is not None
+    fields["upload"] = runs.upload_command(run) if runs else None
+    steps = store.steps(run.id)
+    found = [step.facts["trace"] for step in steps if "trace" in step.facts]
+    fields["trace"] = found[-1] if found else None
+    fields["steps"] = [_step(store, step) for step in steps]
     return fields
 
 
-def state_view(store: Store, engine: Engine, judges: JudgeRuns) -> dict[str, object]:
+def state_view(
+    store: Store, engine: Engine, paid: Mapping[str, PaidRuns]
+) -> dict[str, object]:
     running = store.running()
     return {
-        "active": run_view(store, running[0], judges) if running else None,
+        "active": run_view(store, running[0], paid) if running else None,
         "queue": [
             {
                 "id": run.id,
@@ -78,11 +86,12 @@ def state_view(store: Store, engine: Engine, judges: JudgeRuns) -> dict[str, obj
     }
 
 
-def options_view(engine: Engine) -> dict[str, object]:
+def options_view(engine: Engine, agent: PaidRuns) -> dict[str, object]:
     try:
-        return {"exams": engine.exams(), "catalog_error": None}
+        exams = {"exams": engine.exams(), "catalog_error": None}
     except CatalogError as error:
-        return {"exams": [], "catalog_error": str(error)}
+        exams = {"exams": [], "catalog_error": str(error)}
+    return {**exams, "agent": agent.form()}
 
 
 def log_view(home: Path, log_file: str, start: int | None) -> dict[str, object]:

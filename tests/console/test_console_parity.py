@@ -12,7 +12,7 @@ from console_fakes import FakeAsk, FakeClock, FakeLauncher
 
 from orchestration.console import kinds, output
 from orchestration.console.engine import Engine
-from orchestration.console.paid import JudgeRuns
+from orchestration.console.judge_runs import JudgeRuns
 from orchestration.console.store import Store
 
 FIXTURE = Path(__file__).parents[1] / "fixtures/orchestration_acquisition_argv.json"
@@ -23,7 +23,7 @@ def issued(launcher: FakeLauncher, home: Path, *runs: str) -> list[list[str]]:
     exams = tuple(CONTRACT["exams"])
     store, clock = Store(home), FakeClock()
     judges = JudgeRuns(store, clock, FakeAsk())
-    engine = Engine(store, launcher, clock, home, lambda: exams, judges)
+    engine = Engine(store, launcher, clock, home, lambda: exams, {"judges": judges})
     for number, kind in enumerate(runs):
         chosen = exams if kind in kinds.EXAM_KINDS else ()
         engine.start_run(kind, chosen, str(number))

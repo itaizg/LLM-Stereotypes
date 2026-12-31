@@ -225,7 +225,12 @@ class SubprocessLauncher:
     def _child_env(self) -> dict[str, str]:
         # Passed on unchanged but for one setting: unbuffered, or a pipe would hold
         # back the lines until the command ends.
-        return {**os.environ, "PYTHONUNBUFFERED": "1"}
+        # The console reads the crawler's text lines, whatever the environment prefers.
+        return {
+            **os.environ,
+            "PYTHONUNBUFFERED": "1",
+            "CRAWLER_LOG_FORMAT": "text",
+        }
 
     def orphan_pid(self) -> int | None:
         """The id of a step this launcher did not start that still holds the lock."""
